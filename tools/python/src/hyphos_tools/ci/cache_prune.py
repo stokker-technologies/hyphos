@@ -83,11 +83,16 @@ def run(request: Request | None = None) -> int:
         if len(entries) < 100:
             break
         page += 1
+    pruned = {cache["id"] for cache in superseded(caches, closed)}
+    print(f"Prune Caches: Listed {len(caches)}, Pruning {len(pruned)}", flush=True)
     released = 0
-    for cache in superseded(caches, closed):
-        call("DELETE", f"repos/{repository}/actions/caches/{cache['id']}")
-        released += cache.get("size_in_bytes", 0)
-        print(f"Prune Cache: {cache['ref']} {cache['key']}", flush=True)
+    for cache in caches:
+        decision = "Prune" if cache["id"] in pruned else "Keep"
+        size = cache.get("size_in_bytes", 0)
+        print(f"{decision} Cache: {cache['ref']} {cache['key']} ({size / 2**20:.0f} MiB, {cache['created_at']})", flush=True)
+        if cache["id"] in pruned:
+            call("DELETE", f"repos/{repository}/actions/caches/{cache['id']}")
+            released += size
     print(f"Prune Caches: Released {released / 2**30:.1f} GiB", flush=True)
     return 0
 
