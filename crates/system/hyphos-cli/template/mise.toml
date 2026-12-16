@@ -26,5 +26,8 @@ run = "hyphos build -F firmware"
 
 [tasks.flash]
 description = "Flash a Node Image Onto the Selected Node Over USB"
-usage = 'arg "<device>" help="USB Device Identifier of the Node"\narg "[image]" help="Node Image to Flash" default="{{name}}-node-blink"'
+usage = '''
+arg "<device>" help="USB Device Identifier of the Node"
+arg "[image]" help="Node Image to Flash" default="{{name}}-node-blink"
+'''
 run = "hyphos --device {{usage.device}} flash {{usage.image}}"
