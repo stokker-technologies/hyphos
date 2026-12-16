@@ -28,7 +28,6 @@ use embassy_time::{Delay, Duration, Timer};
 use embedded_graphics::{
     Pixel,
     geometry::{OriginDimensions, Size},
-    mono_font::ascii::{FONT_6X10, FONT_10X20},
     pixelcolor::{Rgb565, raw::RawU16},
     prelude::{DrawTarget, RawData},
 };
@@ -37,7 +36,7 @@ use embedded_hal_async::{i2c::I2c, spi::SpiDevice};
 use sky_ili9341::{AsyncBuilder, AsyncDisplay, AsyncSpiInterface, ColorOrder, Orientation};
 
 // Local Imports
-use crate::display::{self, Controls, Metrics, Palette, Panel, SnapshotReceiver};
+use crate::display::{self, Controls, Layout, Metrics, Panel, SnapshotReceiver, Theme};
 use crate::hardware::{HardwareError, Idle, Reservation};
 use hyphos_core::peripheral::{Capabilities, Claim, Electrical, Level, Role};
 use hyphos_protocol::contract::Metadata;
@@ -85,10 +84,18 @@ const BAND_HEIGHT: usize = 10;
 const BAND_BYTES: usize = WIDTH * BAND_HEIGHT * 2;
 const TOUCH_PRESSURE_MIN: u16 = 100;
 const TOUCH_HORIZONTAL_MIDPOINT: u16 = 2_000;
-const BACKGROUND: Rgb565 = Rgb565::new(2, 3, 3);
-const FOREGROUND: Rgb565 = Rgb565::new(28, 57, 27);
-const MUTED: Rgb565 = Rgb565::new(16, 31, 16);
-const ACCENT: Rgb565 = Rgb565::new(5, 35, 29);
+// The Stokker dark theme Dokime and Harmos share, in RGB565.
+const THEME: Theme<Rgb565> = Theme {
+    background: rgb(0x11, 0x11, 0x11),
+    surface: rgb(0x1A, 0x1A, 0x1A),
+    border: rgb(0x3B, 0x3A, 0x37),
+    foreground: rgb(0xDD, 0xD9, 0xC8),
+    muted: rgb(0xA0, 0x9D, 0x91),
+    pending: rgb(0xD0, 0xAA, 0x63),
+    positive: rgb(0xA7, 0xB1, 0x78),
+    negative: rgb(0xDC, 0x77, 0x70),
+};
+const BACKGROUND: Rgb565 = THEME.background;
 
 /* === Macros === */
 
@@ -302,22 +309,14 @@ fn metrics() -> Metrics<Rgb565> {
         width: WIDTH,
         height: HEIGHT,
         band_height: BAND_HEIGHT,
-        title_font: &FONT_10X20,
-        body_font: &FONT_6X10,
-        palette: Palette {
-            background: BACKGROUND,
-            foreground: FOREGROUND,
-            muted: MUTED,
-            accent: ACCENT,
-        },
-        margin: 10,
-        header_height: 40,
-        rows_start: 48,
-        row_pitch: 24,
-        footer_height: 46,
-        separators: true,
+        layout: Layout::Detailed,
+        theme: THEME,
         refresh_interval: Duration::from_secs(1),
     }
+}
+
+const fn rgb(red: u8, green: u8, blue: u8) -> Rgb565 {
+    Rgb565::new(red >> 3, green >> 2, blue >> 3)
 }
 
 async fn read_touch<I: I2c>(i2c: &mut I) -> Option<u16> {
@@ -472,7 +471,7 @@ mod tests {
     #[test]
     fn band_accepts_render() {
         let mut snapshot = crate::display::Snapshot::default();
-        let _ = snapshot.local.title.push_str("Local 273282");
+        snapshot.local.identity = crate::display::Identity::new(273_282, "Gateway");
         let order = crate::display::PageOrder::new(&snapshot);
         let metrics = metrics();
         let rendered = crate::display::compose(&snapshot, &order, crate::display::Page::Local, 0, &metrics);

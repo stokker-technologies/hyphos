@@ -76,7 +76,7 @@ impl Node for Sidecar {
 
     type Events = ();
 
-    const METADATA: Metadata = Metadata::new("hyphos.sidecar", "Sidecar").description("Two auxiliary GPIOs.");
+    const METADATA: Metadata = Metadata::new("hyphos.sidecar", "Sidecar").description("Two auxiliary GPIOs.").tags(&["gpio"]);
 
     const VERSION: FirmwareVersion = FirmwareVersion::parse(env!("CARGO_PKG_VERSION"));
 

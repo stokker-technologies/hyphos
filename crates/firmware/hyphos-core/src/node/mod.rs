@@ -808,7 +808,7 @@ where
 
     fn publish_ui(&mut self) {
         let inner = &mut *self.inner;
-        let mut local = LocalPage::new(self.shared.identity.node, R::METADATA.identifier);
+        let mut local = LocalPage::new(self.shared.identity.node, R::METADATA);
 
         let nearby_count = inner.events.peers.iter().count();
         let mut rows = StatusRows::new();

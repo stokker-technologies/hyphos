@@ -7,16 +7,23 @@
  * ***
  */
 
-// The status display shared by every wing with a screen: the page model, the band renderer every panel drives, and
-// the projection from the node's status snapshots. Each wing file holds its own panel driver.
+// The status display shared by every wing with a screen: the page model, the renderer every panel drives, and the
+// projection from the node's status snapshots. Each wing file holds its own panel driver.
+//
+// Every page opens with the node's identity in the Harmos and Dokime metadata shape: its label as the title, then its
+// dotted identifier, description and tags, beside the node id.
 
 /* === Modules === */
 
 mod projection;
+mod render;
 
 /* === Re-Exports === */
 
 pub use projection::project;
+pub use render::{Layout, Theme};
+
+pub(crate) use render::draw_page;
 
 #[cfg(target_arch = "arm")]
 pub use rp2040::Display;
@@ -33,15 +40,7 @@ use core::fmt::Write as _;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::watch::{Receiver as WatchReceiver, Watch};
 use embassy_time::{Duration, Instant, Timer};
-use embedded_graphics::{
-    Drawable,
-    geometry::Point,
-    mono_font::{MonoFont, MonoTextStyle},
-    pixelcolor::PixelColor,
-    prelude::{DrawTarget, Primitive},
-    primitives::{Line, PrimitiveStyle},
-    text::{Baseline, Text, TextStyleBuilder},
-};
+use embedded_graphics::{pixelcolor::PixelColor, prelude::DrawTarget};
 
 // Local Imports
 
@@ -49,29 +48,29 @@ use embedded_graphics::{
 
 pub const MAX_STATUS_ROWS: usize = 7;
 pub const MAX_NEARBY_PAGES: usize = 8;
+pub const MAX_TAGS: usize = 4;
 pub const TITLE_LENGTH: usize = 32;
+pub const IDENTIFIER_LENGTH: usize = 32;
+pub const DESCRIPTION_LENGTH: usize = 64;
+pub const TAG_LENGTH: usize = 16;
 pub const LABEL_LENGTH: usize = 16;
 pub const VALUE_LENGTH: usize = 24;
 pub const SNAPSHOT_CONSUMERS: usize = 1;
 
-// Capacity for a fully composed page before any panel-geometry truncation.
-// `compose` builds a local page from `2 + MAX_STATUS_ROWS` rows (`Last
-// Request`/`Last Response` plus every status row) and a nearby page from
-// `3 + MAX_STATUS_ROWS` rows (`Last Seen` plus every status row plus the
-// same two activity rows) — both share `MAX_STATUS_ROWS` for their status
-// rows today, so the nearby shape's `+3` is this constant's bound.
-// Composition never silently overflows this; `compose` separately
-// truncates to what the panel can actually show.
-const MAX_PAGE_ROWS: usize = MAX_STATUS_ROWS + 3;
+// Capacity for a fully composed page before any panel-geometry truncation. A local page is the call row plus every
+// status row; a nearby page adds `Last Seen`, so its `+2` is this constant's bound. `compose` separately truncates to
+// what the panel can actually show.
+const MAX_PAGE_ROWS: usize = MAX_STATUS_ROWS + 2;
 const INPUT_POLL: Duration = Duration::from_millis(50);
-const LOCAL_BADGE: &str = "Ready";
-const NEARBY_BADGE: &str = "Nearby";
 
 /* === Macros === */
 
 /* === Type Aliases === */
 
 pub type Title = heapless::String<TITLE_LENGTH>;
+pub type Identifier = heapless::String<IDENTIFIER_LENGTH>;
+pub type Description = heapless::String<DESCRIPTION_LENGTH>;
+pub type Tag = heapless::String<TAG_LENGTH>;
 pub type Label = heapless::String<LABEL_LENGTH>;
 pub type Value = heapless::String<VALUE_LENGTH>;
 pub type SnapshotWatch = Watch<CriticalSectionRawMutex, Snapshot, SNAPSHOT_CONSUMERS>;
@@ -79,32 +78,49 @@ pub type SnapshotReceiver = WatchReceiver<'static, CriticalSectionRawMutex, Snap
 
 /* === Structs === */
 
+/// Who a page is about, in the Harmos metadata shape: label, identifier, description and tags, plus the node id.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct Identity {
+    pub id: u32,
+
+    /// Human-readable title, such as `Gateway`.
+    pub label: Title,
+
+    /// Dotted identifier, such as `hyphos.gateway`; empty while unknown.
+    pub identifier: Identifier,
+
+    pub description: Description,
+
+    pub tags: heapless::Vec<Tag, MAX_TAGS>,
+}
+
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct Row {
     pub label: Label,
 
     pub value: Value,
+
+    pub tone: Tone,
 }
 
+/// The last call a page's node took part in, summarized as one value and its outcome.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct Activity {
-    pub request: Value,
+    pub summary: Value,
 
-    pub response: Value,
+    pub tone: Tone,
 }
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct LocalPage {
-    pub title: Title,
+    pub identity: Identity,
 
     pub rows: heapless::Vec<Row, MAX_STATUS_ROWS>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct NearbyPage {
-    pub id: u32,
-
-    pub title: Title,
+    pub identity: Identity,
 
     pub rows: heapless::Vec<Row, MAX_STATUS_ROWS>,
 
@@ -129,17 +145,7 @@ pub struct Controls {
     pub next: bool,
 }
 
-#[derive(Clone, Copy, Debug)]
-pub struct Palette<C> {
-    pub background: C,
-
-    pub foreground: C,
-
-    pub muted: C,
-
-    pub accent: C,
-}
-
+/// What a panel is: its size, how it lays pages out and the colors it draws them in.
 #[derive(Clone, Copy, Debug)]
 pub struct Metrics<C> {
     pub width: usize,
@@ -148,31 +154,17 @@ pub struct Metrics<C> {
 
     pub band_height: usize,
 
-    pub title_font: &'static MonoFont<'static>,
+    pub layout: Layout,
 
-    pub body_font: &'static MonoFont<'static>,
-
-    pub palette: Palette<C>,
-
-    pub margin: i32,
-
-    pub header_height: i32,
-
-    pub rows_start: i32,
-
-    pub row_pitch: i32,
-
-    pub footer_height: i32,
-
-    pub separators: bool,
+    pub theme: Theme<C>,
 
     pub refresh_interval: Duration,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct RenderedPage {
-    title: Title,
-    badge: &'static str,
+    identity: Identity,
+    scope: Scope,
     rows: heapless::Vec<Row, MAX_PAGE_ROWS>,
     index: usize,
     count: usize,
@@ -190,6 +182,25 @@ pub(crate) struct PageOrder {
 }
 
 /* === Enums === */
+
+/// How a value reads at a glance; panels with color tint it, monochrome panels mark failures.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum Tone {
+    #[default]
+    Neutral,
+
+    Pending,
+
+    Positive,
+
+    Negative,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Scope {
+    Local,
+    Nearby,
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Page {
@@ -218,10 +229,21 @@ pub trait Panel {
 
 /* === Implementations === */
 
+impl Identity {
+    #[must_use]
+    pub fn new(id: u32, label: &str) -> Self {
+        Self {
+            id,
+            label: text(label),
+            ..Self::default()
+        }
+    }
+}
+
 impl Snapshot {
     #[must_use]
     pub fn nearby_page(&self, id: u32) -> Option<&NearbyPage> {
-        self.nearby.iter().find(|page| page.id == id)
+        self.nearby.iter().find(|page| page.identity.id == id)
     }
 }
 
@@ -253,7 +275,7 @@ impl PageOrder {
         let mut ordered: [Option<u32>; MAX_NEARBY_PAGES] = [None; MAX_NEARBY_PAGES];
         let mut len = 0;
         for page in &snapshot.nearby {
-            let id = page.id;
+            let id = page.identity.id;
             let mut insert_at = len;
             while insert_at > 0 && ordered[insert_at - 1].is_some_and(|current| current > id) {
                 ordered[insert_at] = ordered[insert_at - 1];
@@ -338,172 +360,103 @@ pub(crate) fn compose<C: PixelColor>(
     let index = order.index(page).unwrap_or(0);
     let count = order.len();
     let budget = visible_rows(metrics);
+    let mut rows: heapless::Vec<Row, MAX_PAGE_ROWS> = heapless::Vec::new();
+    // Rows are pushed in the order they should win when the panel's geometry cannot show them all; the list is built
+    // in full (never silently dropped by `Vec` capacity) and only then cut to what `metrics` can render.
     if let Page::Nearby(id) = page
         && let Some(nearby) = snapshot.nearby_page(id)
     {
-        let mut rows: heapless::Vec<Row, MAX_PAGE_ROWS> = heapless::Vec::new();
         let _ = rows.push(Row {
             label: text("Last Seen"),
             value: age_value(now_ms, nearby.last_seen_ms),
+            tone: Tone::Neutral,
         });
+        let _ = rows.push(call_row(&nearby.activity));
         for row in &nearby.rows {
             let _ = rows.push(row.clone());
         }
-        let _ = rows.push(Row {
-            label: text("Last Request"),
-            value: nearby.activity.request.clone(),
-        });
-        let _ = rows.push(Row {
-            label: text("Last Response"),
-            value: nearby.activity.response.clone(),
-        });
-        // Rows are pushed in the order they should win when the panel's
-        // geometry cannot show them all; the row list is built in full
-        // above (never silently dropped by `Vec` capacity) and only then
-        // cut to what `metrics` can actually render.
         rows.truncate(budget);
         return RenderedPage {
-            title: nearby.title.clone(),
-            badge: NEARBY_BADGE,
+            identity: nearby.identity.clone(),
+            scope: Scope::Nearby,
             rows,
             index,
             count,
         };
     }
-    let mut rows: heapless::Vec<Row, MAX_PAGE_ROWS> = heapless::Vec::new();
-    let _ = rows.push(Row {
-        label: text("Last Request"),
-        value: snapshot.activity.request.clone(),
-    });
-    let _ = rows.push(Row {
-        label: text("Last Response"),
-        value: snapshot.activity.response.clone(),
-    });
+    let _ = rows.push(call_row(&snapshot.activity));
     for row in &snapshot.local.rows {
         let _ = rows.push(row.clone());
     }
-    // The local page pushes activity before status rows, so the same
-    // tail-truncation keeps activity and lets the panel's row budget bound
-    // how many trailing status rows are shown.
     rows.truncate(budget);
     RenderedPage {
-        title: snapshot.local.title.clone(),
-        badge: LOCAL_BADGE,
+        identity: snapshot.local.identity.clone(),
+        scope: Scope::Local,
         rows,
         index,
         count,
     }
 }
 
-fn visible_rows<C: PixelColor>(metrics: &Metrics<C>) -> usize {
-    let footer_top = coordinate(metrics.height) - metrics.footer_height;
-    let available = (footer_top - metrics.rows_start).max(0);
-    if metrics.row_pitch <= 0 {
-        return 0;
+fn call_row(activity: &Activity) -> Row {
+    Row {
+        label: text("Call"),
+        value: activity.summary.clone(),
+        tone: activity.tone,
     }
-    usize::try_from(available / metrics.row_pitch).unwrap_or(0)
+}
+
+fn visible_rows<C: PixelColor>(metrics: &Metrics<C>) -> usize {
+    let layout = metrics.layout;
+    let footer_top = coordinate(metrics.height) - layout.footer_height();
+    let available = (footer_top - layout.rows_start()).max(0);
+    usize::try_from(available / layout.row_pitch()).unwrap_or(0)
 }
 
 fn band_dirty<C: PixelColor>(current: &RenderedPage, previous: &RenderedPage, band_y: usize, metrics: &Metrics<C>) -> bool {
+    let layout = metrics.layout;
     let band_height = metrics.band_height.max(1);
     let overlaps = |region_y: i32, region_height: i32| {
         let band_y = coordinate(band_y);
         let band_height = coordinate(band_height);
         band_y < region_y + region_height && band_y + band_height > region_y
     };
-    if overlaps(0, metrics.header_height) && (current.title != previous.title || current.badge != previous.badge) {
+    let position_changed = current.index != previous.index || current.count != previous.count;
+    let header_changed =
+        current.identity != previous.identity || current.scope != previous.scope || (layout.position_in_header() && position_changed);
+    if header_changed && overlaps(0, layout.rows_start()) {
         return true;
     }
     let rows = current.rows.len().max(previous.rows.len());
     for index in 0..rows {
         if current.rows.get(index) != previous.rows.get(index)
-            && overlaps(metrics.rows_start + coordinate(index) * metrics.row_pitch, metrics.row_pitch)
+            && overlaps(layout.rows_start() + coordinate(index) * layout.row_pitch(), layout.row_pitch())
         {
             return true;
         }
     }
-    (current.index != previous.index || current.count != previous.count)
-        && overlaps(coordinate(metrics.height) - metrics.footer_height, metrics.footer_height)
-}
-
-pub(crate) fn draw_page<D: DrawTarget>(target: &mut D, metrics: &Metrics<D::Color>, page: &RenderedPage) {
-    let _ = target.clear(metrics.palette.background);
-    let top = TextStyleBuilder::new().baseline(Baseline::Top).build();
-    let width = coordinate(metrics.width);
-    let height = coordinate(metrics.height);
-
-    // Header: title, badge, optional separator.
-    let title_style = MonoTextStyle::new(metrics.title_font, metrics.palette.foreground);
-    let title_y = (metrics.header_height - font_height(metrics.title_font)).max(0) / 2;
-    let _ = Text::with_text_style(&page.title, Point::new(metrics.margin, title_y), title_style, top).draw(target);
-    let badge_style = MonoTextStyle::new(metrics.body_font, metrics.palette.muted);
-    let badge_y = (metrics.header_height - font_height(metrics.body_font)).max(0) / 2;
-    let badge_x = width - metrics.margin - text_width(metrics.body_font, page.badge.len());
-    let _ = Text::with_text_style(page.badge, Point::new(badge_x, badge_y), badge_style, top).draw(target);
-    if metrics.separators {
-        let y = metrics.header_height - 2;
-        let _ = Line::new(Point::new(metrics.margin, y), Point::new(width - metrics.margin - 1, y))
-            .into_styled(PrimitiveStyle::with_stroke(metrics.palette.muted, 1))
-            .draw(target);
-    }
-
-    // Rows: label left, value right.
-    let label_style = MonoTextStyle::new(metrics.body_font, metrics.palette.muted);
-    let value_style = MonoTextStyle::new(metrics.body_font, metrics.palette.foreground);
-    for (index, row) in page.rows.iter().enumerate() {
-        let y = metrics.rows_start + coordinate(index) * metrics.row_pitch;
-        let _ = Text::with_text_style(&row.label, Point::new(metrics.margin, y), label_style, top).draw(target);
-        let value_x = width - metrics.margin - text_width(metrics.body_font, row.value.len());
-        let _ = Text::with_text_style(&row.value, Point::new(value_x, y), value_style, top).draw(target);
-    }
-
-    // Footer: navigation arrows and the page indicator.
-    let footer_top = height - metrics.footer_height;
-    if metrics.separators {
-        let _ = Line::new(Point::new(metrics.margin, footer_top), Point::new(width - metrics.margin - 1, footer_top))
-            .into_styled(PrimitiveStyle::with_stroke(metrics.palette.muted, 1))
-            .draw(target);
-    }
-    let previous_color = if page.index > 0 { metrics.palette.accent } else { metrics.palette.muted };
-    let next_color = if page.index + 1 < page.count { metrics.palette.accent } else { metrics.palette.muted };
-    let arrow_y = footer_top + (metrics.footer_height - font_height(metrics.title_font)).max(0) / 2;
-    let left_style = MonoTextStyle::new(metrics.title_font, previous_color);
-    let right_style = MonoTextStyle::new(metrics.title_font, next_color);
-    let _ = Text::with_text_style("<", Point::new(metrics.margin, arrow_y), left_style, top).draw(target);
-    let arrow_x = width - metrics.margin - text_width(metrics.title_font, 1);
-    let _ = Text::with_text_style(">", Point::new(arrow_x, arrow_y), right_style, top).draw(target);
-    let mut indicator = heapless::String::<16>::new();
-    let _ = write!(indicator, "{} / {}", page.index + 1, page.count);
-    let indicator_x = (width - text_width(metrics.body_font, indicator.len())) / 2;
-    let indicator_y = footer_top + (metrics.footer_height - font_height(metrics.body_font)).max(0) / 2;
-    let indicator_style = MonoTextStyle::new(metrics.body_font, metrics.palette.foreground);
-    let _ = Text::with_text_style(&indicator, Point::new(indicator_x, indicator_y), indicator_style, top).draw(target);
+    position_changed && overlaps(coordinate(metrics.height) - layout.footer_height(), layout.footer_height())
 }
 
 fn age_value(now_ms: u64, last_seen_ms: u64) -> Value {
     let mut value = Value::new();
     let age_ms = now_ms.saturating_sub(last_seen_ms);
     if age_ms < 1_000 {
-        let _ = value.push_str("<1 s");
+        let _ = value.push_str("Now");
     } else {
-        let _ = write!(value, "{} s", age_ms / 1_000);
+        let _ = write!(value, "{} s ago", age_ms / 1_000);
     }
     value
 }
 
-fn text<const N: usize>(value: &str) -> heapless::String<N> {
+pub(crate) fn text<const N: usize>(value: &str) -> heapless::String<N> {
     let mut out = heapless::String::new();
-    let _ = out.push_str(value);
+    for character in value.chars() {
+        if out.push(character).is_err() {
+            break;
+        }
+    }
     out
-}
-
-fn font_height(font: &MonoFont<'_>) -> i32 {
-    i32::try_from(font.character_size.height).unwrap_or(i32::MAX)
-}
-
-fn text_width(font: &MonoFont<'_>, characters: usize) -> i32 {
-    let advance = font.character_size.width + font.character_spacing;
-    coordinate(characters) * i32::try_from(advance).unwrap_or(i32::MAX)
 }
 
 fn coordinate(value: usize) -> i32 {
@@ -635,12 +588,13 @@ mod rp2040 {
 
 #[cfg(test)]
 mod tests {
+    use embedded_graphics::pixelcolor::BinaryColor;
+
     use super::*;
 
     fn nearby(id: u32) -> NearbyPage {
         NearbyPage {
-            id,
-            title: text("Peer"),
+            identity: Identity::new(id, "Node"),
             rows: heapless::Vec::new(),
             activity: Activity::default(),
             last_seen_ms: 0,
@@ -650,7 +604,7 @@ mod tests {
     fn snapshot_with_nearby() -> Snapshot {
         let mut snapshot = Snapshot {
             local: LocalPage {
-                title: text("Local"),
+                identity: Identity::new(100_000, "Local"),
                 rows: heapless::Vec::new(),
             },
             activity: Activity::default(),
@@ -660,51 +614,30 @@ mod tests {
         snapshot
     }
 
-    fn tft_like_metrics() -> Metrics<embedded_graphics::pixelcolor::BinaryColor> {
-        use embedded_graphics::pixelcolor::BinaryColor;
+    fn metrics(layout: Layout, width: usize, height: usize, band_height: usize) -> Metrics<BinaryColor> {
         Metrics {
-            width: 320,
-            height: 240,
-            band_height: 10,
-            title_font: &embedded_graphics::mono_font::ascii::FONT_10X20,
-            body_font: &embedded_graphics::mono_font::ascii::FONT_6X10,
-            palette: Palette {
-                background: BinaryColor::Off,
-                foreground: BinaryColor::On,
-                muted: BinaryColor::On,
-                accent: BinaryColor::On,
-            },
-            margin: 10,
-            header_height: 40,
-            rows_start: 48,
-            row_pitch: 24,
-            footer_height: 46,
-            separators: true,
+            width,
+            height,
+            band_height,
+            layout,
+            theme: Theme::monochrome(BinaryColor::Off, BinaryColor::On),
             refresh_interval: Duration::from_secs(1),
         }
     }
 
-    fn oled_like_metrics() -> Metrics<embedded_graphics::pixelcolor::BinaryColor> {
-        use embedded_graphics::pixelcolor::BinaryColor;
-        Metrics {
-            width: 128,
-            height: 64,
-            band_height: 64,
-            title_font: &embedded_graphics::mono_font::ascii::FONT_5X7,
-            body_font: &embedded_graphics::mono_font::ascii::FONT_5X7,
-            palette: Palette {
-                background: BinaryColor::Off,
-                foreground: BinaryColor::On,
-                muted: BinaryColor::On,
-                accent: BinaryColor::On,
-            },
-            margin: 1,
-            header_height: 8,
-            rows_start: 8,
-            row_pitch: 8,
-            footer_height: 8,
-            separators: false,
-            refresh_interval: Duration::from_secs(1),
+    fn tft_like_metrics() -> Metrics<BinaryColor> {
+        metrics(Layout::Detailed, 320, 240, 10)
+    }
+
+    fn oled_like_metrics() -> Metrics<BinaryColor> {
+        metrics(Layout::Compact, 128, 64, 64)
+    }
+
+    fn row(label: &str, value: &str) -> Row {
+        Row {
+            label: text(label),
+            value: text(value),
+            tone: Tone::Neutral,
         }
     }
 
@@ -743,71 +676,91 @@ mod tests {
     #[test]
     fn local_page_rows() {
         let mut snapshot = snapshot_with_nearby();
-        let _ = snapshot.local.rows.push(Row {
-            label: text("Channels"),
-            value: text("1:Free"),
-        });
+        let _ = snapshot.local.rows.push(row("Channels", "1:Free"));
         let order = PageOrder::new(&snapshot);
         let rendered = compose(&snapshot, &order, Page::Local, 0, &tft_like_metrics());
-        assert_eq!(rendered.badge, "Ready");
-        assert_eq!(rendered.rows[0].label.as_str(), "Last Request");
-        assert_eq!(rendered.rows[1].label.as_str(), "Last Response");
-        assert_eq!(rendered.rows[2].label.as_str(), "Channels");
+        assert_eq!(rendered.scope, Scope::Local);
+        assert_eq!(rendered.identity.label.as_str(), "Local");
+        assert_eq!(rendered.rows[0].label.as_str(), "Call");
+        assert_eq!(rendered.rows[1].label.as_str(), "Channels");
         assert_eq!(rendered.index, 0);
         assert_eq!(rendered.count, 2);
     }
 
     #[test]
+    fn nearby_page_rows() {
+        let snapshot = snapshot_with_nearby();
+        let order = PageOrder::new(&snapshot);
+        let rendered = compose(&snapshot, &order, Page::Nearby(200_000), 3_500, &oled_like_metrics());
+        assert_eq!(rendered.scope, Scope::Nearby);
+        assert_eq!(rendered.rows[0].value.as_str(), "3 s ago");
+        assert_eq!(rendered.rows[1].label.as_str(), "Call");
+    }
+
+    #[test]
     fn row_value_bands() {
         let mut snapshot = snapshot_with_nearby();
-        let _ = snapshot.local.rows.push(Row {
-            label: text("RTT Last / Mean"),
-            value: text("N/A"),
-        });
+        let _ = snapshot.local.rows.push(row("RTT Last / Mean", "N/A"));
         let order = PageOrder::new(&snapshot);
         let metrics = tft_like_metrics();
         let previous = compose(&snapshot, &order, Page::Local, 0, &metrics);
         let mut current = previous.clone();
-        current.rows[2].value = text("86 / 87 ms");
+        current.rows[1].value = text("86 / 87 ms");
 
         let dirty: heapless::Vec<usize, 24> =
             (0..metrics.height).step_by(metrics.band_height).filter(|band| band_dirty(&current, &previous, *band, &metrics)).collect();
 
-        // Row 2 occupies the region starting at 48 + 2 * 24 = 96.
-        assert_eq!(dirty.as_slice(), &[90, 100, 110]);
+        // Row 1 occupies the region starting at 94 + 1 * 16 = 110.
+        assert_eq!(dirty.as_slice(), &[110, 120]);
+    }
+
+    #[test]
+    fn identity_redraws_header() {
+        let snapshot = snapshot_with_nearby();
+        let order = PageOrder::new(&snapshot);
+        let metrics = tft_like_metrics();
+        let previous = compose(&snapshot, &order, Page::Local, 0, &metrics);
+        let mut current = previous.clone();
+        let _ = current.identity.tags.push(text("mesh"));
+
+        let dirty: heapless::Vec<usize, 24> =
+            (0..metrics.height).step_by(metrics.band_height).filter(|band| band_dirty(&current, &previous, *band, &metrics)).collect();
+
+        assert_eq!(dirty.as_slice(), &[0, 10, 20, 30, 40, 50, 60, 70, 80, 90]);
     }
 
     #[test]
     fn both_shipped_rows() {
-        assert_eq!(visible_rows(&tft_like_metrics()), 6);
-        assert_eq!(visible_rows(&oled_like_metrics()), 6);
+        assert_eq!(visible_rows(&tft_like_metrics()), 7);
+        assert_eq!(visible_rows(&oled_like_metrics()), 5);
     }
 
     #[test]
     fn local_page_budget() {
         const LABELS: [&str; MAX_STATUS_ROWS] = ["Row0", "Row1", "Row2", "Row3", "Row4", "Row5", "Row6"];
         let mut snapshot = snapshot_with_nearby();
-        // Fill the driver model's full lossless capacity (`MAX_STATUS_ROWS`
-        // status rows, e.g. every chassis row plus a synthesized `Channels`
-        // row) so the panel's physical budget, not the projection, is what
+        // Fill the driver model's full lossless capacity so the panel's physical budget, not the projection, is what
         // decides which rows are shown.
         for label in LABELS {
-            let _ = snapshot.local.rows.push(Row { label: text(label), value: text("x") });
+            let _ = snapshot.local.rows.push(row(label, "x"));
         }
-        assert_eq!(snapshot.local.rows.len(), MAX_STATUS_ROWS);
 
         let order = PageOrder::new(&snapshot);
-        let metrics = tft_like_metrics();
+        let metrics = oled_like_metrics();
         let budget = visible_rows(&metrics);
         let rendered = compose(&snapshot, &order, Page::Local, 0, &metrics);
 
         assert_eq!(rendered.rows.len(), budget);
-        assert_eq!(rendered.rows[0].label.as_str(), "Last Request");
-        assert_eq!(rendered.rows[1].label.as_str(), "Last Response");
-        // Status rows fill the remaining budget in push order (earliest
-        // status rows win); the trailing ones are the documented drop.
-        for (offset, row) in rendered.rows[2..].iter().enumerate() {
+        assert_eq!(rendered.rows[0].label.as_str(), "Call");
+        // Status rows fill the remaining budget in push order; the trailing ones are the documented drop.
+        for (offset, row) in rendered.rows[1..].iter().enumerate() {
             assert_eq!(row.label.as_str(), LABELS[offset]);
         }
+    }
+
+    #[test]
+    fn text_stops_at_capacity() {
+        let tag: heapless::String<4> = text("telemetry");
+        assert_eq!(tag.as_str(), "tele");
     }
 }

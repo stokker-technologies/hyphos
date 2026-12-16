@@ -120,7 +120,7 @@ impl<L: OutputPin + 'static> Node for Blink<L> {
     type Config = ();
     type Operations = (Set, Toggle);
     type Events = ();
-    const METADATA: Metadata = Metadata::new("{{crate}}.blink", "Blink").description("Lights an LED on request.");
+    const METADATA: Metadata = Metadata::new("{{crate}}.blink", "Blink").description("Lights an LED on request.").tags(&["led"]);
     const VERSION: FirmwareVersion = FirmwareVersion::parse(env!("CARGO_PKG_VERSION"));
 }
 

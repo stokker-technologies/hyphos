@@ -142,6 +142,25 @@ and never frees pins for auxiliary use. Dropping an unused bundle retains its
 idle configuration. Peripheral residents are still explicitly spawned by the
 image's `main`; `board::Display::spawn` starts a screen wing's pages.
 
+### Status Screens
+
+Both screen wings show one page for the node itself, then one per nearby
+node, most recently seen first. Every page opens with the node's identity in
+the Harmos and Dokime metadata shape: its label as the title (`Gateway`), its
+dotted identifier (`hyphos.gateway`), its description and its tags, beside
+the six-digit node id. A nearby node is known only by its id until its
+identifier is learned, so its page is titled `Node`.
+
+- TFT FeatherWing V2 (`Layout::Detailed`, 320x240, Stokker dark theme): a
+  raised header with label, identifier, description and tag chips (`+N` when
+  they overflow), then the `Call` row and the status rows, and a footer with
+  arrows and page dots. The last call's outcome is tinted: amber pending,
+  green OK, red failed. Touch the left or right half to page.
+- OLED FeatherWing (`Layout::Compact`, 128x64): an inverted title bar with
+  the label and page position, the identifier and node id under it, then up
+  to five rows. Description and tags do not fit and are left out; a failed
+  call shows inverted. Buttons A and C page.
+
 ### Controlling Sidecar Through Gateway
 
 With the gateway connected over USB:
