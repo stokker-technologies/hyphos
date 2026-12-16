@@ -119,11 +119,12 @@ fn local_identity(metadata: &Metadata, id: NodeId) -> display::Identity {
     identity
 }
 
-// A peer is known only by its id and, once learned, its identifier; its label, description and tags live in its own
-// firmware.
+// A gateway learns a peer's label and identifier when it describes the peer; its description and tags stay in the
+// peer's own firmware. Until then the peer is known only by its id.
 fn nearby_identity(page: &hyphos_core::ui::NearbyPage) -> display::Identity {
-    let mut identity = display::Identity::new(page.id.0, "Node");
-    identity.identifier = display::text(page.label.as_str());
+    let label = if page.label.is_empty() { "Node" } else { page.label.as_str() };
+    let mut identity = display::Identity::new(page.id.0, label);
+    identity.identifier = display::text(page.identifier.as_str());
     identity
 }
 
@@ -183,7 +184,10 @@ fn activity(activity: Option<RequestActivity>, viewpoint: NodeId, observer: Node
 mod tests {
     use hyphos_core::node::Origin;
     use hyphos_core::ui::{LocalPage, NearbyPage};
-    use hyphos_protocol::node::{NodeLabel, RequestId};
+    use hyphos_protocol::{
+        node::{NodeLabel, RequestId},
+        nodes::NodeIdentifier,
+    };
 
     use super::*;
 
@@ -195,7 +199,8 @@ mod tests {
     fn nearby(id: u32, last_seen_ms: u64) -> NearbyPage {
         NearbyPage {
             id: NodeId(id),
-            label: NodeLabel::try_from("hyphos.rotator").unwrap(),
+            identifier: NodeIdentifier::try_from("hyphos.rotator").unwrap(),
+            label: NodeLabel::try_from("Rotator").unwrap(),
             last_seen_ms,
         }
     }
@@ -239,9 +244,24 @@ mod tests {
         let view = project(&snapshot);
         assert_eq!(view.activity.summary.as_str(), "To 273282 Failed");
         assert_eq!(view.activity.tone, display::Tone::Negative);
-        assert_eq!(view.nearby[0].identity.label.as_str(), "Node");
+        assert_eq!(view.nearby[0].identity.label.as_str(), "Rotator");
         assert_eq!(view.nearby[0].identity.identifier.as_str(), "hyphos.rotator");
         assert_eq!(view.nearby[0].activity.summary.as_str(), "From 566114 Failed");
+    }
+
+    #[test]
+    fn undescribed_peer_titles() {
+        let mut snapshot = Snapshot::new(LocalPage::new(LOCAL, GATEWAY));
+        snapshot.upsert_nearby(NearbyPage {
+            id: PEER,
+            identifier: NodeIdentifier::new(),
+            label: NodeLabel::new(),
+            last_seen_ms: 0,
+        });
+
+        let view = project(&snapshot);
+        assert_eq!(view.nearby[0].identity.label.as_str(), "Node");
+        assert!(view.nearby[0].identity.identifier.is_empty());
     }
 
     #[test]

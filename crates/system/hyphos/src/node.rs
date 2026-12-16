@@ -760,6 +760,7 @@ mod tests {
         info.identifier = crate::kinds::node_identifier(if coordinator { crate::kinds::GATEWAY } else { "hyphos.sidecar" }).unwrap();
         NodeDescription {
             info,
+            label: "Sidecar".try_into().unwrap(),
             peripherals: heapless::Vec::new(),
             operations: hyphos_protocol::operation::OperationSet::EMPTY,
         }

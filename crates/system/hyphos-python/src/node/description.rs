@@ -127,6 +127,12 @@ impl PyNodeDescription {
         PyNodeInfo::wrap(self.inner.info.clone())
     }
 
+    /// The node's human-readable label from its metadata, such as `Gateway`.
+    #[getter]
+    fn label(&self) -> &str {
+        &self.inner.label
+    }
+
     /// Every declared peripheral's state in boot order; `node.peripherals()` names them.
     #[getter]
     fn peripherals(&self) -> Vec<PyPeripheralStatus> {
@@ -140,7 +146,12 @@ impl PyNodeDescription {
     }
 
     fn __repr__(&self) -> String {
-        format!("NodeDescription(id=NodeId({}), peripherals={})", self.inner.info.id.0, self.inner.peripherals.len())
+        format!(
+            "NodeDescription(id=NodeId({}), label={:?}, peripherals={})",
+            self.inner.info.id.0,
+            self.inner.label.as_str(),
+            self.inner.peripherals.len()
+        )
     }
 }
 

@@ -20,7 +20,10 @@
 // Third Party Imports
 
 // Local Imports
-use hyphos_protocol::node::{NodeId, NodeLabel};
+use hyphos_protocol::{
+    node::{NodeId, NodeLabel},
+    nodes::NodeIdentifier,
+};
 
 /* === Constants === */
 
@@ -37,6 +40,10 @@ pub const NEARBY_TIMEOUT_MS: u64 = 60_000;
 pub struct Record {
     pub id: NodeId,
 
+    /// The peer's dotted identifier, such as `hyphos.rotator`; empty until a gateway describes it.
+    pub identifier: NodeIdentifier,
+
+    /// The peer's label, such as `Rotator`; empty until a gateway describes it.
     pub label: NodeLabel,
 
     pub last_seen_ms: u64,
@@ -57,6 +64,7 @@ impl Record {
     pub fn sighted(id: NodeId, now_ms: u64) -> Self {
         Self {
             id,
+            identifier: NodeIdentifier::new(),
             label: NodeLabel::new(),
             last_seen_ms: now_ms,
         }
@@ -131,12 +139,14 @@ mod tests {
     fn sightings_refresh_descriptions() {
         let mut peers = Peers::<4>::new();
         let mut record = Record::sighted(NodeId(200_000), 10);
+        record.identifier = NodeIdentifier::try_from("hyphos.rotator").unwrap();
         record.label = NodeLabel::try_from("Rotator").unwrap();
         peers.update(record);
 
         peers.observe(NodeId(200_000), 20);
 
         let record = peers.iter().next().unwrap();
+        assert_eq!(record.identifier.as_str(), "hyphos.rotator");
         assert_eq!(record.label.as_str(), "Rotator");
         assert_eq!(record.last_seen_ms, 20);
     }

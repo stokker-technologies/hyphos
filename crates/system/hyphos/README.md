@@ -141,7 +141,9 @@ priority below 64 (such as `hyphos.rotator.stop`), and tracks every forwarded
 call that answers `Active` until it settles, so new operations need no
 Gateway changes.
 
-`node.describe` returns the runtime operations a node serves
+`node.describe` returns the node's label from its metadata
+(`NodeDescription::label`, such as `Gateway`, at most 24 bytes; a gateway
+shows it on its nearby-node screen pages), the runtime operations a node serves
 (`NodeDescription::operations`) and the state of each declared peripheral in
 boot order (`NodeDescription::peripherals`: required or optional, and ready,
 absent or faulted); `node.peripheral { index }` names one
@@ -162,7 +164,7 @@ packet; `length: 0` asks for the link's full window. The fingerprint is the
 FNV-1a hash of the whole encoding, so hosts fetch a descriptor once per
 firmware build and only on demand.
 
-Wire version 23 keeps the frame header (version, request ID, destination) and
+Wire version 24 keeps the frame header (version, request ID, destination) and
 these rules:
 
 - A new runtime operation is a new table row with an unused identifier. Older

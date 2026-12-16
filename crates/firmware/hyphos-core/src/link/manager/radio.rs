@@ -558,7 +558,8 @@ impl<'a, L: Link> Radio<'a, L> {
             .node
             .observe(LinkEvent::Nearby(peers::Record {
                 id,
-                label: record.description.info.identifier.as_str().try_into().expect("node identifiers fit node labels"),
+                identifier: record.description.info.identifier.clone(),
+                label: record.description.label.clone(),
                 last_seen_ms: record.last_seen_ms,
             }))
             .await;
@@ -833,6 +834,8 @@ mod tests {
                 firmware: RUNTIME_VERSION,
             },
 
+            label: "Sidecar".try_into().unwrap(),
+
             peripherals: heapless::Vec::new(),
 
             operations: hyphos_protocol::operation::OperationSet::EMPTY,
@@ -888,6 +891,8 @@ mod tests {
                 id: source,
                 firmware: RUNTIME_VERSION,
             },
+
+            label: "Sidecar".try_into().unwrap(),
 
             peripherals: heapless::Vec::new(),
 

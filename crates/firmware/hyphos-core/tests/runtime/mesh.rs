@@ -149,6 +149,7 @@ impl Leaf {
                     id: self.id,
                     firmware: RUNTIME_VERSION,
                 },
+                label: "Sidecar".try_into().unwrap(),
                 peripherals: heapless::Vec::new(),
                 operations: hyphos_protocol::operation::OperationSet::EMPTY,
             })

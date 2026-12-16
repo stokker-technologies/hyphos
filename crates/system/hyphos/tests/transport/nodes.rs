@@ -50,6 +50,7 @@ async fn connected_enum_identity() {
             info.identifier = hyphos::kinds::node_identifier(kind).unwrap();
             hyphos_protocol::node::Response::Description(hyphos_protocol::node::NodeDescription {
                 info,
+                label: "Sidecar".try_into().unwrap(),
                 peripherals: heapless::Vec::new(),
                 operations: hyphos_protocol::operation::OperationSet::EMPTY,
             })
@@ -92,6 +93,7 @@ async fn remote_handle_correlation() {
         for request in requests.into_iter().rev() {
             let response = hyphos_protocol::node::Response::Description(hyphos_protocol::node::NodeDescription {
                 info: testing::info(request.destination),
+                label: "Sidecar".try_into().unwrap(),
                 peripherals: heapless::Vec::new(),
                 operations: hyphos_protocol::operation::OperationSet::EMPTY,
             });
@@ -116,6 +118,7 @@ async fn remote_handle_correlation() {
             request.request_id,
             hyphos_protocol::node::Response::Description(hyphos_protocol::node::NodeDescription {
                 info: testing::info(NodeId(100_001)),
+                label: "Sidecar".try_into().unwrap(),
                 peripherals: heapless::Vec::new(),
                 operations: hyphos_protocol::operation::OperationSet::EMPTY,
             })
