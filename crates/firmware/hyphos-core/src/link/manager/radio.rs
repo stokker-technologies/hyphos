@@ -815,7 +815,7 @@ mod tests {
     use super::*;
     use crate::link::manager::MAX_TRACKED_INVOCATIONS;
     use crate::testing::motion_request;
-    use hyphos_protocol::{motion, node::LaneSet};
+    use hyphos_protocol::{node::LaneSet, testing::motion};
 
     fn active(invocation: InvocationId) -> InvocationSnapshot {
         InvocationSnapshot::active(invocation, 0x40, LaneSet::one(LaneId(0)))
@@ -830,7 +830,7 @@ mod tests {
     fn describe(id: u32) -> NodeDescription {
         NodeDescription {
             info: NodeInfo {
-                identifier: hyphos_protocol::nodes::node_identifier(hyphos_protocol::nodes::SIDECAR).unwrap(),
+                identifier: hyphos_protocol::nodes::node_identifier("hyphos.sidecar").unwrap(),
                 id: NodeId(id),
                 firmware: RUNTIME_VERSION,
             },
@@ -886,7 +886,7 @@ mod tests {
         let source = NodeId(123_456);
         let description = NodeDescription {
             info: NodeInfo {
-                identifier: hyphos_protocol::nodes::node_identifier(hyphos_protocol::nodes::SIDECAR).unwrap(),
+                identifier: hyphos_protocol::nodes::node_identifier("hyphos.sidecar").unwrap(),
                 id: source,
                 firmware: RUNTIME_VERSION,
             },
@@ -1101,7 +1101,7 @@ mod responder_tests {
 
     #[test]
     fn fitting_event_unchanged() {
-        let mut outgoing = envelope_with_event(hyphos_protocol::motion::Timing::default());
+        let mut outgoing = envelope_with_event(hyphos_protocol::testing::motion::Timing::default());
         shed_oversized_event(&mut outgoing);
         let Message::Response { event, .. } = &outgoing.message else {
             unreachable!();
@@ -1111,7 +1111,7 @@ mod responder_tests {
 
     #[test]
     fn oversized_pair_response() {
-        let wide = hyphos_protocol::motion::Timing {
+        let wide = hyphos_protocol::testing::motion::Timing {
             duration_ms: u32::MAX,
             steps: u32::MAX,
             delayed_steps: u32::MAX,
@@ -1136,14 +1136,14 @@ mod responder_tests {
         assert!(mesh::encode(&outgoing, &mut probe).is_ok());
     }
 
-    fn envelope_with_event(timing: hyphos_protocol::motion::Timing) -> Envelope {
+    fn envelope_with_event(timing: hyphos_protocol::testing::motion::Timing) -> Envelope {
         use hyphos_protocol::contract::{NodeEvent, OPERATION_BASE};
-        use hyphos_protocol::motion::{Event as MotionEvent, Target};
         use hyphos_protocol::node::{AuxGpioMode, EventId, InvocationId, LaneId, NodeInfo, NodeStatus, RUNTIME_VERSION, RequestId};
+        use hyphos_protocol::testing::motion::{Event as MotionEvent, Target};
         use hyphos_protocol::wire::{Event, EventPayload, Response};
         let status = NodeStatus {
             info: NodeInfo {
-                identifier: hyphos_protocol::nodes::node_identifier(hyphos_protocol::nodes::SIDECAR).unwrap(),
+                identifier: hyphos_protocol::nodes::node_identifier("hyphos.sidecar").unwrap(),
                 id: NodeId(566_114),
                 firmware: RUNTIME_VERSION,
             },

@@ -122,23 +122,6 @@ pub fn gateway(node: NodeHandle) -> crate::GatewayNode {
 }
 
 #[must_use]
-pub fn sidecar(node: NodeHandle) -> crate::SidecarNode {
-    let crate::ConnectedNode::Sidecar(node) = crate::ConnectedNode::from_verified(node, crate::kinds::SIDECAR) else { unreachable!() };
-    node
-}
-
-#[must_use]
-pub fn rotator(node: NodeHandle) -> crate::RotatorNode {
-    let crate::ConnectedNode::Rotator(node) = crate::ConnectedNode::from_verified(node, crate::kinds::ROTATOR) else { unreachable!() };
-    node
-}
-
-#[must_use]
-pub fn axes_bundle(node: &NodeHandle, lanes: Vec<crate::motion::Description>) -> crate::AxesGuard {
-    crate::motion::axes_bundle(node, lanes)
-}
-
-#[must_use]
 pub fn connected() -> (Connection, DuplexStream) {
     let (host, device) = tokio::io::duplex(4096);
     let (reader, writer) = tokio::io::split(host);
@@ -184,7 +167,7 @@ pub fn status(node: NodeId) -> NodeStatus {
 #[must_use]
 pub fn info(node: NodeId) -> NodeInfo {
     NodeInfo {
-        identifier: crate::kinds::node_identifier(crate::kinds::SIDECAR).expect("valid kind"),
+        identifier: crate::kinds::node_identifier("hyphos.sidecar").expect("valid kind"),
         id: node,
         firmware: RUNTIME_VERSION,
     }

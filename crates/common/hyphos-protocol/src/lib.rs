@@ -22,6 +22,8 @@ pub mod diagnostics;
 pub mod error;
 pub mod nodes;
 pub mod peripheral;
+#[cfg(any(test, feature = "testing"))]
+pub mod testing;
 pub mod usb;
 pub mod wire;
 
@@ -29,7 +31,7 @@ pub mod wire;
 
 pub use error::{Error, Result};
 pub use postcard_schema as schema;
-pub use wire::{gateway, gpio, motion, node};
+pub use wire::{gateway, gpio, node};
 
 #[doc(hidden)]
 pub mod __private {
@@ -73,7 +75,7 @@ mod tests {
 
     #[test]
     fn versions_match() {
-        assert_eq!(PROTOCOL_VERSION, 22);
+        assert_eq!(PROTOCOL_VERSION, 23);
         let major = env!("CARGO_PKG_VERSION_MAJOR").parse::<u8>().unwrap();
         let minor = env!("CARGO_PKG_VERSION_MINOR").parse::<u8>().unwrap();
         let patch = env!("CARGO_PKG_VERSION_PATCH").parse::<u8>().unwrap();

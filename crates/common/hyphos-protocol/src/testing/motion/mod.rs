@@ -7,7 +7,7 @@
  * ***
  */
 
-// Position-controlled motion capability.
+// A stepper-style motion contract the library's own tests exercise; real nodes define their own operations.
 
 /* === Modules === */
 
@@ -182,7 +182,7 @@ impl Operation for MoveTo {
 
     type Response = ();
 
-    const METADATA: Metadata = Metadata::new("hyphos.motion.move_to", "Move to").description("Moves one lane to an absolute target.");
+    const METADATA: Metadata = Metadata::new("fixture.motion.move_to", "Move to").description("Moves one lane to an absolute target.");
 
     const WRITE: bool = true;
 }
@@ -192,7 +192,7 @@ impl Operation for MoveRelative {
 
     type Response = ();
 
-    const METADATA: Metadata = Metadata::new("hyphos.motion.move_relative", "Move relative").description("Moves one lane by a delta.");
+    const METADATA: Metadata = Metadata::new("fixture.motion.move_relative", "Move relative").description("Moves one lane by a delta.");
 
     const WRITE: bool = true;
 }
@@ -203,7 +203,7 @@ impl Operation for MoveTogether {
     type Response = ();
 
     const METADATA: Metadata =
-        Metadata::new("hyphos.motion.move_together", "Move together").description("Starts absolute moves on several lanes at once.");
+        Metadata::new("fixture.motion.move_together", "Move together").description("Starts absolute moves on several lanes at once.");
 
     const WRITE: bool = true;
 }
@@ -213,7 +213,7 @@ impl Operation for Stop {
 
     type Response = ();
 
-    const METADATA: Metadata = Metadata::new("hyphos.motion.stop", "Stop").description("Cancels a lane's motion and stops it.");
+    const METADATA: Metadata = Metadata::new("fixture.motion.stop", "Stop").description("Cancels a lane's motion and stops it.");
 
     const WRITE: bool = true;
 
@@ -225,7 +225,7 @@ impl Operation for SetHome {
 
     type Response = ();
 
-    const METADATA: Metadata = Metadata::new("hyphos.motion.set_home", "Set home").description("Homes a lane at its current position.");
+    const METADATA: Metadata = Metadata::new("fixture.motion.set_home", "Set home").description("Homes a lane at its current position.");
 
     const WRITE: bool = true;
 }
@@ -235,13 +235,13 @@ impl Operation for Configure {
 
     type Response = Response;
 
-    const METADATA: Metadata = Metadata::new("hyphos.motion.configure", "Configure").description("Configures every stepper lane.");
+    const METADATA: Metadata = Metadata::new("fixture.motion.configure", "Configure").description("Configures every stepper lane.");
 
     const WRITE: bool = true;
 }
 
 impl contract::Event for Event {
-    const METADATA: Metadata = Metadata::new("hyphos.motion.event", "Motion event").description("A lane's motion settled.");
+    const METADATA: Metadata = Metadata::new("fixture.motion.event", "Motion event").description("A lane's motion settled.");
 }
 
 impl Settings {

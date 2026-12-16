@@ -732,7 +732,7 @@ mod tests {
 
     #[test]
     fn context_clears_lane() {
-        // A laneless call cancels the work on a lane and completes once the lane is idle, as `motion.stop` does.
+        // A laneless call cancels the work on a lane and completes once the lane is idle, as a motor stop does.
         let harness = Harness::new();
         let mut workers = harness.workers();
         let (hold, _) = harness.call::<Hold>(1, &1, 128);

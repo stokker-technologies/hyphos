@@ -51,10 +51,7 @@ pub(crate) struct Args {
 /* === Public Functions === */
 
 pub(crate) async fn run(node: &NodeHandle, args: Args) -> Result<()> {
-    let invocation = hyphos::SidecarNode::from_handle(node.clone())
-        .await?
-        .pulse_gpio(AuxGpioId(args.gpio), Duration::from_millis(u64::from(args.duration_ms)))
-        .await?;
+    let invocation = node.pulse_aux_gpio(AuxGpioId(args.gpio), Duration::from_millis(u64::from(args.duration_ms))).await?;
     // Exiting releases this host's lease, which cancels running work, so wait for the pulse to end.
     let snapshot = invocation.completed().await?;
     println!("pulsed node {:06} gpio={} pulse_ms={} state={:?}", node.id().0, args.gpio, args.duration_ms, snapshot.state);

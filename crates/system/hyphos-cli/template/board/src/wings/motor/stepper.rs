@@ -22,10 +22,11 @@ use embassy_futures::select::{Either, select};
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::channel::{Channel, Receiver, Sender};
 use embassy_time::{Duration, Instant, Timer};
+use postcard_schema::Schema;
+use serde::{Deserialize, Serialize};
 
 // Local Imports
 use super::plan::{Axis, Direction, Plan, normalize_heading};
-use hyphos_protocol::motion::{Mechanics, Microsteps, Power, Timing};
 use hyphos_protocol::node::InvocationId;
 
 /* === Constants === */
@@ -47,6 +48,52 @@ pub type CompletionSender = Sender<'static, CriticalSectionRawMutex, Completion,
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Duty(u8);
+
+/// How a motor turns: full steps per revolution, the microstep mode and its direction.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, Schema)]
+pub struct Mechanics {
+    pub full_steps: u16,
+
+    pub microsteps: Microsteps,
+
+    pub reversed: bool,
+}
+
+/// Coil duty in percent while moving and while holding.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, Schema)]
+pub struct Power {
+    pub moving: u8,
+
+    pub holding: u8,
+}
+
+/// How punctually one move's steps went out.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize, Schema)]
+pub struct Timing {
+    pub duration_ms: u32,
+
+    pub steps: u32,
+
+    pub delayed_steps: u32,
+
+    pub maximum_lateness_us: u32,
+
+    pub delayed_100_to_250_us: u32,
+
+    pub delayed_250_to_500_us: u32,
+
+    pub delayed_500_to_1000_us: u32,
+
+    pub delayed_over_1000_us: u32,
+
+    pub maximum_consecutive_delayed_steps: u32,
+
+    pub schedule_rebases: u32,
+
+    pub maximum_output_queue_us: u32,
+
+    pub maximum_i2c_update_us: u32,
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Config {
@@ -115,6 +162,13 @@ struct Active {
 
 /* === Enums === */
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, Schema)]
+pub enum Microsteps {
+    Four,
+
+    Eight,
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Command {
     Move(Move),
@@ -153,6 +207,30 @@ pub trait StepperDriver {
 }
 
 /* === Implementations === */
+
+impl Microsteps {
+    #[must_use]
+    pub const fn count(self) -> u32 {
+        match self {
+            Self::Four => 4,
+            Self::Eight => 8,
+        }
+    }
+}
+
+impl Mechanics {
+    #[must_use]
+    pub const fn is_valid(self) -> bool {
+        self.full_steps > 0
+    }
+}
+
+impl Power {
+    #[must_use]
+    pub const fn is_valid(self) -> bool {
+        self.moving > 0 && self.moving <= 100 && self.holding <= 100
+    }
+}
 
 impl Duty {
     pub const ZERO: Self = Self(0);

@@ -41,11 +41,10 @@ use embedded_hal_async::i2c::I2c;
 use hyphos_board_feather_rp2040::{
     bus::I2cBatch,
     wings::motor::{
-        Direction, Duty, StepperDriver,
+        Direction, Duty, Microsteps, StepperDriver,
         pca9685::{OutputUnavailable, Wing, WingError},
     },
 };
-use hyphos_protocol::motion::Microsteps;
 
 /* === Constants === */
 

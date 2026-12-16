@@ -17,10 +17,10 @@
 
 **Control embedded nodes over USB and LoRa from Rust or Python.**
 
-Hyphos connects an engineering workstation to RP2040 boards that run
-motion and GPIO operations. Connect a node directly over USB, or use a Gateway to
-reach Rotator and Sidecar nodes over LoRa. The firmware owns timing, queued
-work, cancellation, and cleanup; your application uses typed handles.
+Hyphos connects an engineering workstation to RP2040 boards that run the
+operations you write for them. Connect a node directly over USB, or use a
+Gateway to reach nodes over LoRa. The firmware owns timing, queued work,
+cancellation, and cleanup; your application calls operations by name or typed.
 
 ## Features
 
@@ -31,14 +31,14 @@ work, cancellation, and cleanup; your application uses typed handles.
 
 - **Typed Host APIs** [host]
 
-  Discover Gateway, Rotator, and Sidecar nodes and connect to their concrete
-  Rust or Python handles. Python bindings include type stubs and asynchronous
-  invocation handles.
+  Discover nodes over USB, reach mesh nodes through a Gateway, and call their
+  operations from Rust or Python. Python bindings include type stubs and
+  asynchronous invocation handles.
 
 - **Extensible Nodes**
 
   A node is a Rust type listing the operations it serves, such as
-  `hyphos.motion.move_to`, each a type with its own request, response, and
+  `hyphos.gpio.pulse`, each a type with its own request, response, and
   rules; no macros. Nodes report their operations and schema fingerprints,
   the Gateway forwards operations unchanged, and hosts call them typed or by
   identifier with a JSON body.
@@ -56,12 +56,12 @@ work, cancellation, and cleanup; your application uses typed handles.
   USB outranks a gateway, and expiry pauses while work runs; releasing the
   lease cancels its work and runs the node's `finalize`.
 
-- **Motion And GPIO**
+- **GPIO**
 
-  Configure two Rotator stepper axes, one lane each, with speed, acceleration, and duty
-  limits. Sidecar provides two independent GPIOs with high-impedance, high,
-  low, and firmware-timed pulse invocations. Motion is open loop and requires
-  homing after each restart.
+  The library ships one operation contract of its own: auxiliary GPIOs with
+  high-impedance, high, low, and firmware-timed pulse invocations. Anything
+  else, such as the example Rotator's stepper motion, is the node's own
+  operations.
 
 - **Diagnostics**
 
@@ -114,8 +114,9 @@ Install the local extension after the build:
 mise run dev:python
 ```
 
-Run this example with a directly attached Sidecar. It discovers that node,
-starts a 250 ms pulse, and waits until execution and cleanup have finished:
+Run this example with a directly attached Sidecar (the example node that
+serves the GPIO operations). It discovers that node, starts a 250 ms pulse,
+and waits until execution and cleanup have finished:
 
 ```python
 import asyncio
@@ -125,11 +126,11 @@ import hyphos
 
 
 async def main():
-    devices = await hyphos.discover(hyphos.NodeKind.SIDECAR)
+    devices = await hyphos.discover("hyphos.sidecar")
     if not devices:
         raise RuntimeError("Connect a Sidecar over USB")
     sidecar = await devices[0].connect()
-    assert isinstance(sidecar, hyphos.SidecarNode)
+    assert isinstance(sidecar, hyphos.NodeHandle)
 
     invocation = await sidecar.pulse_gpio(
         hyphos.AuxGpioId(1), timedelta(milliseconds=250)
@@ -147,12 +148,10 @@ describe result handling and gateway connections. The
 exercise native exports, discovery errors, and asynchronous behavior without
 physical devices. This pulse example requires the matching board and firmware.
 
-The [Rotator sweep](crates/system/hyphos-python/examples/rotator_sweep.py)
-configures and homes both axes, then runs opposed relative moves. The
-[motor tuning example](crates/system/hyphos-python/examples/motor_tuning.py)
-explores motion settings. Both control physical hardware; read the
-[motor setup](examples/feather/board/README.md#motor-setup)
-before running them.
+The [Rotator sweep](examples/feather/nodes/rotator/sweep.py) configures and
+homes both axes, then sweeps them together, calling the Rotator's own
+`hyphos.rotator.*` operations by name. It controls physical hardware; read the
+[motor setup](examples/feather/board/README.md#motor-setup) before running it.
 
 ### Rust
 
@@ -270,7 +269,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for setup, validation, and pull requests.
 Hyphos is developed by [Stokker Technologies](https://github.com/stokker-technologies).
 
 Hyphos is in active development before 1.0. Pin the revision you use and
-expect API changes before 1.0. The wire protocol is version **22** and requires
+expect API changes before 1.0. The wire protocol is version **23** and requires
 an exact match between host software and every participating board.
 
 Native Linux and Windows CI validates host behavior and wheel imports. Linux

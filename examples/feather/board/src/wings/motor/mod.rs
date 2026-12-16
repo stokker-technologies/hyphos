@@ -21,7 +21,7 @@ mod stepper;
 pub use plan::{Axis, Direction, Plan, nearest_heading_target, normalize_heading};
 pub use stepper::{
     COMMAND_DEPTH, COMPLETION_DEPTH, Command, CommandReceiver, Commands, Completion, CompletionSender, Completions, Config, Duty, Handle,
-    Move, Outcome, Rejected, StepTiming, Stepper, StepperDriver,
+    Mechanics, Microsteps, Move, Outcome, Power, Rejected, StepTiming, Stepper, StepperDriver, Timing,
 };
 
 #[cfg(target_arch = "arm")]

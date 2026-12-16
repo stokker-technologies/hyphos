@@ -93,8 +93,6 @@ def test_exception_category_base() -> None:
 
 def test_node_kinds() -> None:
     assert hyphos.NodeKind.GATEWAY == "hyphos.gateway"
-    assert hyphos.NodeKind.ROTATOR == "hyphos.rotator"
-    assert hyphos.NodeKind.SIDECAR == "hyphos.sidecar"
     assert not hasattr(hyphos, "Node")
     assert not hasattr(hyphos, "Gateway")
 

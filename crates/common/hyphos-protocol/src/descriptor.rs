@@ -293,8 +293,8 @@ mod tests {
     use super::*;
     use crate::{
         contract::Event,
-        motion,
         node::{self, NodeId, RequestId, SessionId},
+        testing::motion,
         wire::{
             PROTOCOL_VERSION,
             mesh::{self, Envelope, MAX_PACKET_SIZE, Message},

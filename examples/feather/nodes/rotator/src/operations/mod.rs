@@ -6,7 +6,7 @@
  *
  * ***
  */
-
+// The rotator's operation handlers, one file per operation; their contract lives in `contract.rs`.
 // The rotator's operations: the `hyphos.motion` contract, one file per operation.
 
 /* === Modules === */
@@ -17,6 +17,7 @@ mod move_to;
 mod move_together;
 mod set_home;
 mod stop;
+mod timing;
 
 /* === Re-Exports === */
 

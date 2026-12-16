@@ -21,13 +21,11 @@
 use pyo3::prelude::*;
 
 // Local Imports
-use crate::node::PyLaneId;
 use crate::{
     error::map_error,
-    node::{PyAuxGpioId, PyAuxGpioMode, PyDeviceSelector, PyNodeHandle, PyNodeId, PyNodeInfo},
+    node::{PyNodeHandle, PyNodeInfo},
     runtime::awaitable,
 };
-use hyphos::LaneId;
 
 /* === Constants === */
 
@@ -37,23 +35,13 @@ use hyphos::LaneId;
 
 /* === Structs === */
 
-/// Node kinds this release builds; any dotted label is valid.
+/// Node identifiers the library knows; any dotted identifier is valid.
 #[pyclass(name = "NodeKind", module = "hyphos", frozen)]
 pub(crate) struct PyNodeKind;
 
 #[pyclass(name = "DiscoveredNode", module = "hyphos", frozen, skip_from_py_object)]
 pub(crate) struct PyDiscoveredNode {
     inner: hyphos::DiscoveredNode,
-}
-
-#[pyclass(name = "SidecarNode", module = "hyphos", frozen, skip_from_py_object)]
-pub(crate) struct PySidecarNode {
-    inner: hyphos::SidecarNode,
-}
-
-#[pyclass(name = "RotatorNode", module = "hyphos", frozen, skip_from_py_object)]
-pub(crate) struct PyRotatorNode {
-    inner: hyphos::RotatorNode,
 }
 
 /* === Enums === */
@@ -65,11 +53,7 @@ pub(crate) struct PyRotatorNode {
 #[pymethods]
 impl PyNodeKind {
     #[classattr]
-    const SIDECAR: &'static str = hyphos::kinds::SIDECAR;
-    #[classattr]
     const GATEWAY: &'static str = hyphos::kinds::GATEWAY;
-    #[classattr]
-    const ROTATOR: &'static str = hyphos::kinds::ROTATOR;
 }
 
 #[pymethods]
@@ -95,70 +79,6 @@ impl PyDiscoveredNode {
     }
 }
 
-#[pymethods]
-impl PySidecarNode {
-    #[staticmethod]
-    fn connect<'py>(py: Python<'py>, selector: &PyDeviceSelector) -> PyResult<Bound<'py, PyAny>> {
-        let selector = selector.inner.clone();
-        awaitable(py, async move { hyphos::SidecarNode::connect(selector).await.map(|inner| Self { inner }) })
-    }
-    #[getter]
-    fn id(&self) -> PyNodeId {
-        PyNodeId::wrap(self.inner.id())
-    }
-    #[getter]
-    fn node(&self) -> PyNodeHandle {
-        PyNodeHandle::wrap(self.inner.node().clone())
-    }
-    fn set_gpio<'py>(&self, py: Python<'py>, gpio: &PyAuxGpioId, mode: &PyAuxGpioMode) -> PyResult<Bound<'py, PyAny>> {
-        let node = self.inner.clone();
-        let gpio = gpio.inner;
-        let mode = mode.inner;
-        awaitable(py, async move { node.set_gpio(gpio, mode).await })
-    }
-    fn pulse_gpio<'py>(&self, py: Python<'py>, gpio: &PyAuxGpioId, duration: std::time::Duration) -> PyResult<Bound<'py, PyAny>> {
-        let node = self.inner.clone();
-        let gpio = gpio.inner;
-        awaitable(py, async move { node.pulse_gpio(gpio, duration).await.map(crate::node::PyInvocation::wrap) })
-    }
-}
-
-#[pymethods]
-impl PyRotatorNode {
-    fn lanes<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        let node = self.inner.clone();
-        awaitable(py, async move {
-            node.lanes().await.map(|lanes| lanes.into_iter().map(crate::motion::PyDescription::wrap).collect::<Vec<_>>())
-        })
-    }
-    #[pyo3(signature = (lanes = None))]
-    fn axes<'py>(&self, py: Python<'py>, lanes: Option<Vec<Py<PyLaneId>>>) -> PyResult<Bound<'py, PyAny>> {
-        let node = self.inner.clone();
-        let lanes: Option<Vec<LaneId>> = lanes.map(|ids| ids.iter().map(|id| id.borrow(py).inner).collect());
-        awaitable(py, async move { node.axes(lanes.as_deref()).await.map(crate::motion::PyAxesGuard::wrap) })
-    }
-    #[pyo3(signature = (*steppers))]
-    fn configure<'py>(&self, py: Python<'py>, steppers: Vec<Py<crate::motion::PyStepperConfig>>) -> PyResult<Bound<'py, PyAny>> {
-        let node = self.inner.clone();
-        let steppers: Vec<hyphos::StepperConfig> = steppers.into_iter().map(|config| config.borrow(py).inner).collect();
-        awaitable(py, async move { node.configure(&steppers).await })
-    }
-
-    #[staticmethod]
-    fn connect<'py>(py: Python<'py>, selector: &PyDeviceSelector) -> PyResult<Bound<'py, PyAny>> {
-        let selector = selector.inner.clone();
-        awaitable(py, async move { hyphos::RotatorNode::connect(selector).await.map(|inner| Self { inner }) })
-    }
-    #[getter]
-    fn id(&self) -> PyNodeId {
-        PyNodeId::wrap(self.inner.id())
-    }
-    #[getter]
-    fn node(&self) -> PyNodeHandle {
-        PyNodeHandle::wrap(self.inner.node().clone())
-    }
-}
-
 /* === Public Functions === */
 
 #[pyfunction]
@@ -175,9 +95,7 @@ pub(crate) fn discover(py: Python<'_>, identifier: Option<String>) -> PyResult<B
 
 pub(crate) fn wrap_connected(py: Python<'_>, node: hyphos::ConnectedNode) -> PyResult<Py<PyAny>> {
     match node {
-        hyphos::ConnectedNode::Sidecar(inner) => Py::new(py, PySidecarNode { inner }).map(Py::into_any),
         hyphos::ConnectedNode::Gateway(inner) => Py::new(py, crate::gateway::PyGatewayNode::wrap(inner)).map(Py::into_any),
-        hyphos::ConnectedNode::Rotator(inner) => Py::new(py, PyRotatorNode { inner }).map(Py::into_any),
         hyphos::ConnectedNode::Generic(inner) => Py::new(py, PyNodeHandle::wrap(inner)).map(Py::into_any),
     }
 }

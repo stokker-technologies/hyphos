@@ -61,7 +61,7 @@ pub use error::{Error, Result};
 mod testing {
     use hyphos_protocol::{
         contract::{OPERATION_BASE, Operation, OperationCall},
-        motion,
+        testing::motion,
         wire::Request,
     };
 

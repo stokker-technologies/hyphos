@@ -78,6 +78,7 @@ embedded-storage = { workspace = true }
 
 [dev-dependencies]
 # Local
+hyphos-protocol = { workspace = true, features = ["testing"] }
 
 # Git
 

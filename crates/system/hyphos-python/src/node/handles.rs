@@ -24,8 +24,8 @@ use pyo3::prelude::*;
 
 // Local Imports
 use super::{
-    PyBootloader, PyDeviceSelector, PyInvocationId, PyInvocationSnapshot, PyJournalEntry, PyJournalPage, PyLeaseStatus, PyNodeDescription,
-    PyNodeDiagnostics, PyNodeId, PyNodeStatus, PyPeripheralReport,
+    PyAuxGpioId, PyAuxGpioMode, PyBootloader, PyDeviceSelector, PyInvocationId, PyInvocationSnapshot, PyJournalEntry, PyJournalPage,
+    PyLeaseStatus, PyNodeDescription, PyNodeDiagnostics, PyNodeId, PyNodeStatus, PyPeripheralReport,
 };
 use crate::runtime::awaitable;
 
@@ -107,6 +107,20 @@ impl PyNodeHandle {
     fn identify<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         let node = self.inner.clone();
         awaitable(py, async move { node.identify().await })
+    }
+
+    /// Sets an auxiliary GPIO through `hyphos.gpio.configure`.
+    fn set_gpio<'py>(&self, py: Python<'py>, gpio: &PyAuxGpioId, mode: &PyAuxGpioMode) -> PyResult<Bound<'py, PyAny>> {
+        let node = self.inner.clone();
+        let (gpio, mode) = (gpio.inner, mode.inner);
+        awaitable(py, async move { node.configure_aux_gpio(gpio, mode).await })
+    }
+
+    /// Starts a pulse through `hyphos.gpio.pulse`; the invocation settles when the pulse ends.
+    fn pulse_gpio<'py>(&self, py: Python<'py>, gpio: &PyAuxGpioId, duration: Duration) -> PyResult<Bound<'py, PyAny>> {
+        let node = self.inner.clone();
+        let gpio = gpio.inner;
+        awaitable(py, async move { node.pulse_aux_gpio(gpio, duration).await.map(PyInvocation::wrap) })
     }
 
     fn diagnostics<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
@@ -246,7 +260,7 @@ impl PyNodeHandle {
         })
     }
 
-    /// Calls an operation by identifier, such as `hyphos.motion.stop`, with a JSON-compatible body.
+    /// Calls an operation by identifier, such as `hyphos.gpio.pulse`, with a JSON-compatible body.
     #[pyo3(signature = (operation, body = None))]
     fn operation<'py>(&self, py: Python<'py>, operation: String, body: Option<&Bound<'py, PyAny>>) -> PyResult<Bound<'py, PyAny>> {
         let body = match body {

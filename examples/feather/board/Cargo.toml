@@ -42,6 +42,8 @@ heapless = { workspace = true }
 pwm-pca9685 = { workspace = true }
 
 # Serialization
+postcard-schema = { workspace = true, features = ["derive"] }
+serde = { workspace = true }
 
 # Configuration
 

@@ -144,12 +144,12 @@ mod tests {
         contract::{Catalog, NodeEvent, OPERATION_BASE, OperationCall},
         diagnostics::{JOURNAL_PAGE_SIZE, JournalEntry, JournalEvent, JournalPage},
         gateway::{self, NODE_PAGE_SIZE, NodePage},
-        motion::{
+        node::{self, AuxGpioMode, InvocationId, LaneId, NodeDescription, NodeInfo, NodeStatus, NodeSummary, RUNTIME_VERSION},
+        peripheral::{self, PeripheralState, PeripheralStatus},
+        testing::motion::{
             Configuration, Configure, Event as MotionEvent, Limits, Mechanics, Microsteps, MoveTo, Power, Settings, StepperConfiguration,
             Target, Timing,
         },
-        node::{self, AuxGpioMode, InvocationId, LaneId, NodeDescription, NodeInfo, NodeStatus, NodeSummary, RUNTIME_VERSION},
-        peripheral::{self, PeripheralState, PeripheralStatus},
         wire::EventPayload,
     };
 
@@ -194,7 +194,7 @@ mod tests {
     fn current_rotator_status() -> NodeStatus {
         NodeStatus {
             info: NodeInfo {
-                identifier: crate::nodes::node_identifier(crate::nodes::SIDECAR).unwrap(),
+                identifier: crate::nodes::node_identifier("hyphos.sidecar").unwrap(),
                 id: ROTATOR,
                 firmware: RUNTIME_VERSION,
             },
@@ -378,7 +378,7 @@ mod tests {
         // exchange -- the hardware regression this test locks shut.
         let status = NodeStatus {
             info: NodeInfo {
-                identifier: crate::nodes::node_identifier(crate::nodes::SIDECAR).unwrap(),
+                identifier: crate::nodes::node_identifier("hyphos.sidecar").unwrap(),
                 id: ROTATOR,
                 firmware: RUNTIME_VERSION,
             },
@@ -456,7 +456,7 @@ mod tests {
         // the same shape a real rotator's enrollment response carries.
         let description = NodeDescription {
             info: NodeInfo {
-                identifier: crate::nodes::node_identifier(crate::nodes::SIDECAR).unwrap(),
+                identifier: crate::nodes::node_identifier("hyphos.sidecar").unwrap(),
                 id: ROTATOR,
                 firmware: RUNTIME_VERSION,
             },
@@ -530,85 +530,10 @@ mod tests {
         assert!(entry_length <= worst_case_length);
     }
 
-    #[test]
-    fn motion_completed_risk() {
-        let entry = JournalEntry {
-            sequence: u32::MAX,
-            timestamp_ms: (1_u64 << 42) - 1,
-            event: JournalEvent::MotionCompleted {
-                lane: LaneId(u8::MAX),
-                invocation: InvocationId(u32::MAX),
-                requested: Target::Rotational { microdegrees: i32::MIN },
-                actual: Target::Rotational { microdegrees: i32::MAX },
-                timing: Timing {
-                    duration_ms: u32::MAX,
-                    steps: u32::MAX,
-                    delayed_steps: u32::MAX,
-                    maximum_lateness_us: u32::MAX,
-                    delayed_100_to_250_us: u32::MAX,
-                    delayed_250_to_500_us: u32::MAX,
-                    delayed_500_to_1000_us: u32::MAX,
-                    delayed_over_1000_us: u32::MAX,
-                    maximum_consecutive_delayed_steps: u32::MAX,
-                    schedule_rebases: u32::MAX,
-                    maximum_output_queue_us: u32::MAX,
-                    maximum_i2c_update_us: u32::MAX,
-                },
-            },
-        };
-        let mut buffer = [0_u8; 256];
-        let entry_length = postcard::to_slice(&entry, &mut buffer).unwrap().len();
-        std::println!(
-            "motion_completed_worst_case_entry_bytes={entry_length} \
-             packet_budget_bytes={MAX_PACKET_SIZE}"
-        );
-        assert!(entry_length > MAX_PACKET_SIZE / JOURNAL_PAGE_SIZE);
-    }
-
-    #[test]
-    fn motion_completed_budget() {
-        let entry = JournalEntry {
-            sequence: 5_000_000,
-            timestamp_ms: 3_600_000,
-            event: JournalEvent::MotionCompleted {
-                lane: LaneId(2),
-                invocation: InvocationId(5_000_000),
-                requested: Target::Rotational { microdegrees: 10_000_000 },
-                actual: Target::Rotational { microdegrees: 9_999_640 },
-                timing: Timing {
-                    duration_ms: 250,
-                    steps: 400,
-                    delayed_steps: 0,
-                    maximum_lateness_us: 80,
-                    delayed_100_to_250_us: 0,
-                    delayed_250_to_500_us: 0,
-                    delayed_500_to_1000_us: 0,
-                    delayed_over_1000_us: 0,
-                    maximum_consecutive_delayed_steps: 0,
-                    schedule_rebases: 0,
-                    maximum_output_queue_us: 0,
-                    maximum_i2c_update_us: 220,
-                },
-            },
-        };
-        let mut buffer = [0_u8; 256];
-        let entry_length = postcard::to_slice(&entry, &mut buffer).unwrap().len();
-        std::println!(
-            "motion_completed_realistic_entry_bytes={entry_length} \
-             packet_budget_bytes={MAX_PACKET_SIZE}"
-        );
-        // A single realistic entry, not just a per-page share of the budget:
-        // over a mesh-relayed `ReadJournal` this still has to coexist with
-        // the envelope and (when `JOURNAL_PAGE_SIZE` > 1) a sibling entry,
-        // so comfortable headroom below the whole packet budget, not merely
-        // under it, is the honest bar.
-        assert!(entry_length < MAX_PACKET_SIZE / 2);
-    }
-
     fn rotator_summary(id: u32) -> NodeSummary {
         NodeSummary {
             info: NodeInfo {
-                identifier: crate::nodes::node_identifier(crate::nodes::SIDECAR).unwrap(),
+                identifier: crate::nodes::node_identifier("hyphos.sidecar").unwrap(),
                 id: NodeId(id),
                 firmware: RUNTIME_VERSION,
             },
@@ -697,7 +622,7 @@ mod tests {
         // The rotator's catalog, events included, fits one page.
         assert!(
             Catalog {
-                operations: crate::motion::OPERATIONS,
+                operations: crate::testing::motion::OPERATIONS,
                 events: &[<MotionEvent as crate::contract::Event>::DEFINITION]
             }
             .page(0)

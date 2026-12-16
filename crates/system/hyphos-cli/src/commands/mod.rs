@@ -22,7 +22,6 @@ mod flash;
 mod gpio;
 mod gpio_pulse;
 mod identify;
-mod move_to;
 mod new;
 mod nodes;
 mod record;
@@ -105,8 +104,6 @@ enum Command {
     Build(build::Args),
     Flash(flash::Args),
 
-    Move(move_to::Args),
-
     Nodes(nodes::Args),
 
     Bench(bench::Args),
@@ -154,7 +151,6 @@ impl Cli {
             Command::Gpio(args) => gpio::run(&node, args).await,
             Command::GpioPulse(args) => gpio_pulse::run(&node, args).await,
             Command::Restart(args) => restart::run(&node, args).await,
-            Command::Move(args) => move_to::run(&node, args).await,
             Command::Nodes(_) | Command::Bench(_) | Command::Build(_) | Command::Flash(_) | Command::New(_) => {
                 unreachable!("nodes, bench, build, flash, and new dispatch before target connection")
             }

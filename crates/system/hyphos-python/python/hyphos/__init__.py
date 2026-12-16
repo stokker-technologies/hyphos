@@ -29,7 +29,6 @@
 # ***
 from hyphos import gateway as gateway
 from hyphos import journal as journal
-from hyphos import motion as motion
 from hyphos import node as node
 from hyphos._native import AmbiguousDeviceError as AmbiguousDeviceError
 from hyphos._native import AuxGpioId as AuxGpioId
@@ -64,9 +63,6 @@ from hyphos._native import NodeUnreachableError as NodeUnreachableError
 from hyphos._native import NotFoundError as NotFoundError
 from hyphos._native import OperationError as OperationError
 from hyphos._native import ProtocolMismatchError as ProtocolMismatchError
-from hyphos._native import RotatorNode as RotatorNode
-from hyphos._native import SidecarNode as SidecarNode
-from hyphos._native import StepperConfig as StepperConfig
 from hyphos._native import TimeoutError as TimeoutError
 from hyphos._native import TransportError as TransportError
 from hyphos._native import UnauthorizedError as UnauthorizedError
@@ -115,9 +111,6 @@ __all__ = [
     "NotFoundError",
     "OperationError",
     "ProtocolMismatchError",
-    "RotatorNode",
-    "SidecarNode",
-    "StepperConfig",
     "TimeoutError",
     "TransportError",
     "UnauthorizedError",
@@ -128,7 +121,6 @@ __all__ = [
     "discover",
     "gateway",
     "journal",
-    "motion",
     "node",
     "usb_devices",
 ]

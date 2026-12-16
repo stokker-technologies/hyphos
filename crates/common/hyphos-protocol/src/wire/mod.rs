@@ -16,7 +16,6 @@ mod conversion;
 pub mod gateway;
 pub mod gpio;
 pub mod mesh;
-pub mod motion;
 pub mod node;
 pub mod operation;
 
@@ -38,7 +37,7 @@ use crate::{
 
 /* === Constants === */
 
-pub const PROTOCOL_VERSION: u8 = 22;
+pub const PROTOCOL_VERSION: u8 = 23;
 
 /* === Macros === */
 

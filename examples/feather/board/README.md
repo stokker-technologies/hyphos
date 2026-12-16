@@ -164,7 +164,7 @@ unchanged, including a high-impedance request to a reserved pin.
 
 #### Firmware-Timed Pulses
 
-`SidecarNode::pulse_gpio` runs `hyphos.gpio.pulse` on the selected pin's lane.
+`NodeHandle::pulse_aux_gpio` runs `hyphos.gpio.pulse` on the selected pin's lane.
 The pulse reads the pin allocation: with `Pull::Up` it drives low, awaits its
 local timer, then releases to high impedance with a pulled-up high idle. With
 `Pull::None` or `Pull::Down`, it drives high then low. A cancelled pulse's
@@ -407,10 +407,10 @@ events it emits, and its lanes:
 ```rust
 impl hyphos::Node for Rotator {
     type Config = ();
-    type Operations = (motion::MoveTo, motion::MoveRelative, motion::MoveTogether, motion::Stop, motion::SetHome, motion::Configure);
+    type Operations = (MoveTo, MoveRelative, MoveTogether, Stop, SetHome, Configure, ReadTiming);
     type Events = ();
 
-    const METADATA: hyphos::Metadata = hyphos::Metadata::new(hyphos::kinds::ROTATOR, "Rotator");
+    const METADATA: hyphos::Metadata = hyphos::Metadata::new("hyphos.rotator", "Rotator");
     const LANES: &'static [hyphos::Lane] = &[Lane::new("hyphos.rotator.axis_1", "Axis 1"), Lane::new("hyphos.rotator.axis_2", "Axis 2")];
 }
 ```
@@ -455,7 +455,7 @@ and never replaces the call's own result.
 `Context` carries the call's `invocation()`, `lanes()`, `origin()`,
 `request_id()`, `node_id()`, and `diagnostics()`, the node's stored `config()`,
 and two lane controls: `cancel(lanes)` cancels the work on those lanes, and
-`idle(lanes).await` waits until they are free. `hyphos.motion.stop` holds no
+`idle(lanes).await` waits until they are free. `hyphos.rotator.stop` holds no
 lane, so it never queues behind the move it stops: it cancels the axis's lane,
 waits for that move's cleanup, then stops the motor itself.
 
@@ -500,16 +500,28 @@ auxiliary GPIOs, keeps its configuration in memory, and exits on `restart`.
 
 ### Rotator
 
+The Rotator owns its whole contract in `nodes/rotator/src/contract.rs`: the
+`hyphos.rotator.*` operations and their request and response types, built on
+the motor wing's `Mechanics`, `Microsteps`, `Power` and `Timing`. Nothing about
+motion lives in the Hyphos library; hosts call these operations by name
+(`node.operation("hyphos.rotator.move_to", ...)`) or typed, with the rotator
+crate as a dependency. [`sweep.py`](../nodes/rotator/sweep.py) drives it from
+Python.
+
 The Rotator holds each axis (its motor endpoint, completion queue,
 configuration, and position) behind one lock, on its own lane. A move holds its
 axis's lane and lock until the motor reports the move settled. If it is
 cancelled, cleanup sends a stop with a distinct control identity and awaits
 that exact acknowledgment, so a late move completion cannot be mistaken for
-it; a failed stop leaves the axis faulted until reboot.
-`hyphos.motion.move_together` holds both lanes, validates both moves under
+it; a failed stop leaves the axis faulted until reboot. `hyphos.rotator.move_to`
+and `move_relative` answer `Reached { microdegrees }`, where the axis settled,
+and `hyphos.rotator.timing { lane }` reads how punctually that axis's last
+completed move stepped (`Timing`), kept outside the axis lock so it never
+waits on a running move.
+`hyphos.rotator.move_together` holds both lanes, validates both moves under
 both locks, and starts both motors at one requested instant as one invocation;
 that shared deadline is not a hardware simultaneity guarantee.
-`hyphos.motion.configure` holds both lanes and checks both driver mailboxes
+`hyphos.rotator.configure` holds both lanes and checks both driver mailboxes
 before changing either.
 
 ### Guaranteed Entry Points And Middleware
@@ -908,7 +920,7 @@ colliding on every sweep for a boot's lifetime.
 
 ### Soak Discipline
 
-A 10-minute hardware soak (`rotator_sweep.py --angle 10 --dwell 0.2`,
+A 10-minute hardware soak (`nodes/rotator/sweep.py --angle 10 --dwell 0.2 --cycles 300`,
 continuously reversing both axes) is the mandatory validation for any
 change touching mesh or routing behavior before it lands. Code review
 and unit tests catch a real class of defects; they have not caught every

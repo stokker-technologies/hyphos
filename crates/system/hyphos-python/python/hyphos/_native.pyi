@@ -9,7 +9,6 @@
 # === Imports === #
 
 # Standard Library Imports
-from datetime import timedelta
 from types import ModuleType
 from typing import ClassVar, final
 
@@ -27,21 +26,6 @@ from hyphos.journal import Metadata as Metadata
 from hyphos.journal import Record as Record
 from hyphos.journal import event_name as event_name
 from hyphos.journal import now_us as now_us
-from hyphos.motion import AxesGuard as AxesGuard
-from hyphos.motion import Axis as Axis
-from hyphos.motion import Delta as Delta
-from hyphos.motion import Description as Description
-from hyphos.motion import Kind as Kind
-from hyphos.motion import StepperConfig as StepperConfig
-from hyphos.motion import Target as Target
-from hyphos.motion import Timing as Timing
-from hyphos.motion.wire import Configuration as Configuration
-from hyphos.motion.wire import Limits as Limits
-from hyphos.motion.wire import Mechanics as Mechanics
-from hyphos.motion.wire import Microsteps as Microsteps
-from hyphos.motion.wire import Power as Power
-from hyphos.motion.wire import Settings as Settings
-from hyphos.motion.wire import StepperConfiguration as StepperConfiguration
 from hyphos.node import AUX_GPIO_COUNT as AUX_GPIO_COUNT
 from hyphos.node import JOURNAL_PAGE_SIZE as JOURNAL_PAGE_SIZE
 from hyphos.node import MAX_LANES as MAX_LANES
@@ -93,15 +77,10 @@ __all__ = [
     "AuxGpioId",
     "AuxGpioMode",
     "AuxGpioRejectedError",
-    "AxesGuard",
-    "Axis",
     "Bootloader",
     "BusyError",
-    "Configuration",
     "ConflictError",
     "Cursor",
-    "Delta",
-    "Description",
     "DeviceNotFoundError",
     "DeviceSelector",
     "DiscoveredNode",
@@ -122,15 +101,11 @@ __all__ = [
     "JournalEvent",
     "JournalPage",
     "JournalSummary",
-    "Kind",
     "LaneId",
     "Lease",
     "LeaseStatus",
     "LeasedError",
-    "Limits",
-    "Mechanics",
     "Metadata",
-    "Microsteps",
     "NodeDescription",
     "NodeDiagnostics",
     "NodeHandle",
@@ -146,18 +121,10 @@ __all__ = [
     "PeripheralReport",
     "PeripheralState",
     "PeripheralStatus",
-    "Power",
     "ProtocolMismatchError",
     "Record",
     "RequestDiagnostics",
-    "RotatorNode",
-    "Settings",
-    "SidecarNode",
-    "StepperConfig",
-    "StepperConfiguration",
-    "Target",
     "TimeoutError",
-    "Timing",
     "TransportError",
     "UnauthorizedError",
     "UnavailableError",
@@ -169,7 +136,6 @@ __all__ = [
     "event_name",
     "gateway",
     "journal",
-    "motion",
     "node",
     "now_us",
     "usb_devices",
@@ -181,8 +147,6 @@ gateway: ModuleType
 
 journal: ModuleType
 
-motion: ModuleType
-
 node: ModuleType
 
 # === Types === #
@@ -191,9 +155,7 @@ node: ModuleType
 
 @final
 class NodeKind:
-    SIDECAR: ClassVar[str]
     GATEWAY: ClassVar[str]
-    ROTATOR: ClassVar[str]
 
 @final
 class DiscoveredNode:
@@ -203,30 +165,7 @@ class DiscoveredNode:
     def kind(self) -> str: ...
     @property
     def port(self) -> str: ...
-    async def connect(self) -> SidecarNode | GatewayNode | RotatorNode | NodeHandle: ...
-
-@final
-class SidecarNode:
-    @staticmethod
-    async def connect(selector: DeviceSelector) -> SidecarNode: ...
-    @property
-    def id(self) -> NodeId: ...
-    @property
-    def node(self) -> NodeHandle: ...
-    async def set_gpio(self, gpio: AuxGpioId, mode: AuxGpioMode) -> None: ...
-    async def pulse_gpio(self, gpio: AuxGpioId, duration: timedelta) -> Invocation: ...
-
-@final
-class RotatorNode:
-    async def lanes(self) -> list[Description]: ...
-    async def configure(self, *steppers: StepperConfig) -> None: ...
-    @staticmethod
-    async def connect(selector: DeviceSelector) -> RotatorNode: ...
-    @property
-    def id(self) -> NodeId: ...
-    @property
-    def node(self) -> NodeHandle: ...
-    async def axes(self, lanes: list[LaneId] | None = None) -> AxesGuard: ...
+    async def connect(self) -> GatewayNode | NodeHandle: ...
 
 class HyphosError(Exception): ...
 class DeviceNotFoundError(HyphosError): ...

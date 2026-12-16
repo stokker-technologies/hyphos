@@ -11,7 +11,6 @@
 
 /* === Modules === */
 
-mod dispatcher;
 mod rtt;
 
 /* === Re-Exports === */
@@ -45,8 +44,6 @@ pub(crate) struct Args {
 #[derive(Debug, Subcommand)]
 enum Command {
     Rtt(rtt::Args),
-
-    Dispatcher(dispatcher::Args),
 }
 
 /* === Traits === */
@@ -58,7 +55,6 @@ enum Command {
 pub(crate) async fn run(target: &Target, args: Args) -> Result<()> {
     match args.command {
         Command::Rtt(args) => rtt::run(target, args).await,
-        Command::Dispatcher(args) => dispatcher::run(args).await,
     }
 }
 

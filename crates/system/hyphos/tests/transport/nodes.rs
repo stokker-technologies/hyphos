@@ -43,7 +43,7 @@ use hyphos::testing;
 
 #[tokio::test(start_paused = true)]
 async fn connected_enum_identity() {
-    for kind in [hyphos::kinds::GATEWAY, hyphos::kinds::ROTATOR, hyphos::kinds::SIDECAR, "acme.lamp"] {
+    for kind in [hyphos::kinds::GATEWAY, "hyphos.rotator", "hyphos.sidecar", "acme.lamp"] {
         let (connection, device) = testing::connected();
         let server = testing::respond(device, move |_| {
             let mut info = testing::info(NodeId(123_456));
@@ -58,10 +58,8 @@ async fn connected_enum_identity() {
         let handle = testing::node(connection, NodeId(123_456), false);
         let description = handle.describe().await.unwrap();
         let typed = testing::typed(handle.clone(), description.info.identifier());
-        assert_eq!(matches!(typed, ConnectedNode::Generic(_)), kind == "acme.lamp");
+        assert_eq!(matches!(typed, ConnectedNode::Generic(_)), kind != hyphos::kinds::GATEWAY);
         assert_eq!(typed.node().id(), NodeId(123_456));
-        assert_eq!(SidecarNode::from_handle(handle.clone()).await.is_ok(), kind == hyphos::kinds::SIDECAR);
-        assert_eq!(RotatorNode::from_handle(handle.clone()).await.is_ok(), kind == hyphos::kinds::ROTATOR);
         drop(typed);
         drop(handle);
         server.await.unwrap();
@@ -78,7 +76,7 @@ async fn remote_handle_correlation() {
         let mut calls = Vec::new();
         for index in 1..=leaf_count {
             let node = gateway.remote(NodeId(100_000 + index));
-            calls.push(tokio::spawn(async move { SidecarNode::from_handle(node).await }));
+            calls.push(tokio::spawn(async move { node.describe().await.map(|description| description.info.id) }));
         }
 
         let mut requests = Vec::new();
@@ -100,19 +98,18 @@ async fn remote_handle_correlation() {
             testing::send_response(&mut device, request.request_id, response.into()).await;
         }
         for (index, call) in calls.into_iter().enumerate() {
-            let sidecar = call.await.unwrap().unwrap();
-            assert_eq!(sidecar.id(), NodeId(100_001 + u32::try_from(index).unwrap()));
+            assert_eq!(call.await.unwrap().unwrap(), NodeId(100_001 + u32::try_from(index).unwrap()));
         }
 
-        // Typed Conversion Propagates A Radio Refusal; An Explicit Read Retry Can Succeed.
+        // A Describe Propagates A Radio Refusal; An Explicit Read Retry Can Succeed.
         let node = gateway.remote(NodeId(100_001));
-        let failed = tokio::spawn(async move { SidecarNode::from_handle(node).await });
+        let failed = tokio::spawn(async move { node.describe().await.map(|description| description.info.id) });
         let request = testing::read_request(&mut device).await;
         testing::send_response(&mut device, request.request_id, hyphos_protocol::error::Error::Unavailable.into()).await;
         assert!(matches!(failed.await.unwrap(), Err(Error::Unavailable)));
 
         let node = gateway.remote(NodeId(100_001));
-        let retry = tokio::spawn(async move { SidecarNode::from_handle(node).await });
+        let retry = tokio::spawn(async move { node.describe().await.map(|description| description.info.id) });
         let request = testing::read_request(&mut device).await;
         testing::send_response(
             &mut device,
@@ -125,6 +122,6 @@ async fn remote_handle_correlation() {
             .into(),
         )
         .await;
-        assert_eq!(retry.await.unwrap().unwrap().id(), NodeId(100_001));
+        assert_eq!(retry.await.unwrap().unwrap(), NodeId(100_001));
     }
 }

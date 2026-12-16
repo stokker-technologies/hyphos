@@ -659,8 +659,8 @@ fn silence_seconds(now_ms: u64, last_seen_ms: u64) -> u16 {
 #[cfg(test)]
 mod tests {
     use hyphos_protocol::{
-        motion,
         node::{self, NodeInfo, RUNTIME_VERSION},
+        testing::motion,
     };
 
     use super::*;
@@ -673,7 +673,7 @@ mod tests {
 
     fn info(id: u32) -> NodeInfo {
         NodeInfo {
-            identifier: hyphos_protocol::nodes::node_identifier(hyphos_protocol::nodes::SIDECAR).unwrap(),
+            identifier: hyphos_protocol::nodes::node_identifier("hyphos.sidecar").unwrap(),
             id: NodeId(id),
             firmware: RUNTIME_VERSION,
         }

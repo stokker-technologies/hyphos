@@ -44,17 +44,16 @@ use hyphos_core::{
     peripheral::{self, Optional, Required},
 };
 use hyphos_node_rotator::{LANES, Rotator};
-use hyphos_protocol::motion::{Mechanics, Microsteps, Power};
 
 /* === Constants === */
 
 const UNCONFIGURED: motor::Config = motor::Config {
-    mechanics: Mechanics {
+    mechanics: motor::Mechanics {
         full_steps: 200,
-        microsteps: Microsteps::Four,
+        microsteps: motor::Microsteps::Four,
         reversed: false,
     },
-    power: Power { moving: 0, holding: 0 },
+    power: motor::Power { moving: 0, holding: 0 },
 };
 static NODE: StaticCell<node::Runtime<Rotator, board::Storage, board::Platform>> = StaticCell::new();
 static LINKS: StaticCell<Links> = StaticCell::new();

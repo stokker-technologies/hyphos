@@ -133,7 +133,7 @@ impl PyNodeDescription {
         self.inner.peripherals.iter().map(|status| PyPeripheralStatus { inner: *status }).collect()
     }
 
-    /// The names of the operations this node serves, such as `motion.move_to`.
+    /// The names of the operations this node serves, such as `hyphos.gpio.pulse`.
     #[getter]
     fn operations(&self) -> Vec<&'static str> {
         self.inner.operations.iter().map(|operation| operation.name).collect()

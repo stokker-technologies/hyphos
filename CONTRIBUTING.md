@@ -86,7 +86,7 @@ Compile and test tasks may run concurrently; the workstation's global configurat
 
 - [Host Contracts](crates/system/hyphos/README.md) — discovery, typed Rust/Python APIs, transport, and operation ownership.
 - [Board And Firmware Guide](examples/feather/board/README.md) — wiring, safety, node authoring, and field diagnostics.
-- [Python Examples](crates/system/hyphos-python/examples/) — Rotator sweep and tuning workflows.
+- [Rotator Sweep](examples/feather/nodes/rotator/sweep.py) — calling a node's own operations by name from Python.
 - [Public Rust Facade](crates/system/hyphos/src/lib.rs) — the host and firmware API exports.
 - [Wire Contract](crates/common/hyphos-protocol/src/lib.rs) — the shared versioned protocol.
 

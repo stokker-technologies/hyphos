@@ -21,7 +21,7 @@
 use pyo3::prelude::*;
 
 // Local Imports
-use super::{PyInvocationId, PyLaneId, PyNodeId};
+use super::{PyInvocationId, PyNodeId};
 use hyphos::node::{JournalEntry, JournalEvent, JournalPage};
 
 /* === Constants === */
@@ -73,8 +73,7 @@ impl PyJournalEvent {
     #[getter]
     const fn peer(&self) -> Option<PyNodeId> {
         match self.inner {
-            JournalEvent::MotionAccepted { peer, .. }
-            | JournalEvent::EventQueued { peer, .. }
+            JournalEvent::EventQueued { peer, .. }
             | JournalEvent::EventReturned { peer, .. }
             | JournalEvent::RequestRetried { peer, .. }
             | JournalEvent::MeshRoundTrip { peer, .. }
@@ -82,18 +81,14 @@ impl PyJournalEvent {
             | JournalEvent::MeshResponseSent { peer, .. }
             | JournalEvent::MeshTransmit { peer, .. } => Some(PyNodeId::wrap(peer)),
             JournalEvent::NodeEvicted { node } | JournalEvent::InvocationCacheSaturated { node, .. } => Some(PyNodeId::wrap(node)),
-            JournalEvent::PeripheralState { .. }
-            | JournalEvent::MotionStopped { .. }
-            | JournalEvent::MotionCompleted { .. }
-            | JournalEvent::I2cBaudApplied { .. } => None,
+            JournalEvent::PeripheralState { .. } | JournalEvent::I2cBaudApplied { .. } => None,
         }
     }
 
     #[getter]
     const fn request_id(&self) -> Option<u32> {
         match self.inner {
-            JournalEvent::MotionAccepted { request_id, .. }
-            | JournalEvent::EventReturned { request_id, .. }
+            JournalEvent::EventReturned { request_id, .. }
             | JournalEvent::RequestRetried { request_id, .. }
             | JournalEvent::MeshRoundTrip { request_id, .. }
             | JournalEvent::MeshRequestReceived { request_id, .. }
@@ -103,56 +98,20 @@ impl PyJournalEvent {
             | JournalEvent::NodeEvicted { .. }
             | JournalEvent::PeripheralState { .. }
             | JournalEvent::InvocationCacheSaturated { .. }
-            | JournalEvent::MotionStopped { .. }
-            | JournalEvent::MotionCompleted { .. }
             | JournalEvent::I2cBaudApplied { .. } => None,
-        }
-    }
-
-    #[getter]
-    const fn lane(&self) -> Option<PyLaneId> {
-        match self.inner {
-            JournalEvent::MotionAccepted { lane, .. }
-            | JournalEvent::MotionStopped { lane, .. }
-            | JournalEvent::MotionCompleted { lane, .. } => Some(PyLaneId::wrap(lane)),
-            _ => None,
         }
     }
 
     #[getter]
     const fn invocation(&self) -> Option<PyInvocationId> {
         match self.inner {
-            JournalEvent::MotionAccepted { invocation, .. }
-            | JournalEvent::InvocationCacheSaturated { invocation, .. }
-            | JournalEvent::MotionStopped { invocation, .. }
-            | JournalEvent::MotionCompleted { invocation, .. } => Some(PyInvocationId::wrap(invocation)),
-            _ => None,
-        }
-    }
-
-    #[getter]
-    const fn requested(&self) -> Option<crate::motion::PyTarget> {
-        match self.inner {
-            JournalEvent::MotionCompleted { requested, .. } => Some(crate::motion::PyTarget::wrap(requested)),
-            _ => None,
-        }
-    }
-
-    #[getter]
-    const fn actual(&self) -> Option<crate::motion::PyTarget> {
-        match self.inner {
-            JournalEvent::MotionCompleted { actual, .. } => Some(crate::motion::PyTarget::wrap(actual)),
+            JournalEvent::InvocationCacheSaturated { invocation, .. } => Some(PyInvocationId::wrap(invocation)),
             _ => None,
         }
     }
 
     const fn involves(&self, node: &PyNodeId) -> bool {
         self.inner.involves(node.inner)
-    }
-
-    #[getter]
-    fn timing(&self) -> Option<crate::motion::PyTiming> {
-        hyphos::motion::timing_of(&self.inner).map(crate::motion::PyTiming::wrap)
     }
 
     #[getter]

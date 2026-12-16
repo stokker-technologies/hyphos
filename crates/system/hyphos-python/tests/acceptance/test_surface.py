@@ -24,8 +24,6 @@ import pytest
 import hyphos
 import hyphos.gateway
 import hyphos.journal
-import hyphos.motion
-import hyphos.motion.wire
 import hyphos.node
 
 # Type Checking Imports
@@ -34,7 +32,7 @@ import hyphos.node
 
 # === Constants === #
 
-MODULES = [hyphos, hyphos.gateway, hyphos.journal, hyphos.motion, hyphos.motion.wire, hyphos.node]
+MODULES = [hyphos, hyphos.gateway, hyphos.journal, hyphos.node]
 
 # === Types === #
 
