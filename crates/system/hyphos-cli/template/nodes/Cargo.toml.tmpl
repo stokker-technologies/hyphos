@@ -29,6 +29,9 @@ hyphos-build = { workspace = true }
 
 [dev-dependencies]
 critical-section = { workspace = true, features = ["std"] }
+# Host builds keep code that logs through defmt; this links a no-op logger in its place (MSVC refuses the test
+# binaries without it, as their debug links keep unused code).
+defmt = { workspace = true, features = ["unstable-test"] }
 embassy-time = { workspace = true, features = ["generic-queue-8", "mock-driver"] }
 hyphos-core = { workspace = true, features = ["std"] }
 postcard = { workspace = true, features = ["alloc"] }

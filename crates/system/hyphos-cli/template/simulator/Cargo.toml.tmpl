@@ -5,8 +5,9 @@ edition.workspace = true
 license.workspace = true
 publish = false
 
-# Host only (Linux and macOS): serves the node behind a pseudo-terminal for the CLI and the Python package.
-[dependencies]
+# Host only: serves the node behind a pseudo-terminal for the CLI and the Python package. Pseudo-terminals are
+# Linux and macOS only; on Windows the binary builds, says so and exits (use WSL there).
+[target.'cfg(unix)'.dependencies]
 {{name}}-nodes = { workspace = true }
 hyphos-core = { workspace = true, features = ["simulator"] }
 
