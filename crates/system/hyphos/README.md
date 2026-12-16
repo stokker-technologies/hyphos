@@ -23,8 +23,9 @@ use the default features.
 
 Boards, peripherals, drivers, and nodes belong to the consumer. The in-repo
 consumer is [`examples/feather`](../../../examples/feather/README.md): the
-Feather RP2040 RFM95 board, its wings and drivers, and the gateway, rotator,
-and sidecar nodes. It uses only the library crates above.
+Feather RP2040 RFM95 board with its wings, and one crate per node: the blink
+and gateway starters that `hyphos new` copies, the rotator and the sidecar. It
+uses only the library crates above.
 
 ## Identity, Nodes, And Operations
 
@@ -68,8 +69,8 @@ The Rust catalog locations are:
 | Runtime requests and responses | `hyphos-protocol/src/wire/mod.rs` | `node.rs`, `gateway.rs` |
 | Operation and event contract | `hyphos-protocol/src/contract.rs` | `wire/motion/mod.rs`, `wire/gpio.rs` |
 | Runtime operation identifiers | `hyphos-protocol/src/wire/operation.rs` | One table row per runtime operation |
-| Node operation handlers | `examples/feather/nodes/src/nodes/<node>/operations/mod.rs` | One file per operation |
-| FeatherWings | `examples/feather/board/src/wings/mod.rs` | Wing-specific wiring files |
+| Node operation handlers | `examples/feather/nodes/<node>/src/lib.rs` | One file per operation under `operations/` |
+| FeatherWings | `examples/feather/board/src/wings/mod.rs` | One file per wing: wiring, declaration, driver |
 
 ### Operations And Invocations
 

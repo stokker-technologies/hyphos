@@ -1,5 +1,28 @@
 # Feather RP2040 Board And Firmware
 
+## Layout
+
+The crate is organized by physical board, one file each with its pins, its
+peripheral declaration, its driver and, inside an `rp2040` module, the RP2040
+side that touches pads and buses:
+
+| Path | Contents |
+| --- | --- |
+| `src/feather.rs` | The Feather itself: header pin map, `Board::start`, the pad plan that quiesces every header pad, the red LED, restart and pad parking |
+| `src/radio.rs` | The onboard RFM95: peripheral declaration, reset and interrupt lines, SPI device and LoRa link |
+| `src/wings/oled.rs` | OLED FeatherWing: wiring, declaration, SH1107 panel driver, resources |
+| `src/wings/tft_v2.rs` | TFT FeatherWing V2: wiring, declaration, ILI9341 panel and TSC2007 touch driver, resources |
+| `src/wings/motor/` | Motor FeatherWing: wiring and declaration (`mod.rs`), PCA9685 driver, stepper engine, motion planning |
+| `src/hardware.rs` | The runtime `Hardware` declaration and its validation |
+| `src/auxiliary.rs` | Auxiliary GPIO allocation, authorization and pads |
+| `src/bus.rs` | Shared I2C and SPI buses and the RP2040 I2C1 baud fix |
+| `src/display/` | The status pages every screen wing shows, and their projection from node snapshots |
+| `src/usb.rs`, `src/status_led.rs` | USB CDC with bootloader entry, and the status pixel |
+
+Nodes live beside it in `examples/feather/nodes/`, one crate per node with its
+library (`src/lib.rs`, testable on the host) and its RP2040 image
+(`src/main.rs`).
+
 ## Hardware And GPIO Safety
 
 Every firmware image declares its physical attachments before the board
@@ -47,6 +70,7 @@ its claims.
 
 | Image | Declared Hardware | Auxiliary Outputs | Drive | Pull | Idle Level | Pulse Polarity |
 | --- | --- | --- | --- | --- | --- | --- |
+| Blink | Onboard radio, red LED (D13) | None | — | — | — | — |
 | Gateway | Onboard radio, TFT FeatherWing V2 | None | — | — | — | — |
 | Rotator | Onboard radio, Motor FeatherWing | None | — | — | — | — |
 | Sidecar | Onboard radio, OLED FeatherWing | GPIO 1 = D11, GPIO 2 = D12 | 12 mA | Up | High (high impedance with pull-up) | Active low, then release |
@@ -64,8 +88,9 @@ impedance.
 
 ### Fixed Node Hardware
 
-Each binary declares its wing through the Rust `wings::Wing` catalog:
-Gateway uses TFT V2, Rotator uses Motor, and Sidecar uses OLED. Ordinary build
+Each image declares its wing through the Rust `wings::Wing` catalog:
+Gateway uses TFT V2, Rotator uses Motor, and Sidecar uses OLED; Blink claims
+only the red LED. Ordinary build
 and flash tasks always use these declarations; there are no display-selection
 feature flags. A different physical stack requires changing its declaration.
 
@@ -78,17 +103,18 @@ mise run build --hardware-unknown
 mise run package --profile dev
 ```
 
-The diagnostic override is limited to the development profile. Flash an
+`--hardware-unknown` enables the board crate's `hardware-unknown` feature,
+which makes `Hardware::validate` discard whatever the image declared. The
+diagnostic override is limited to the development profile. Flash an
 existing image explicitly through `mise run dev:cli -- flash <image.uf2>`.
 UF2 paths are reused, so retain diagnostic builds separately if needed.
 CI packages normal images.
 
 ### Declaring Custom Wiring
 
-Composition roots build a `Hardware` declaration and call `validate()` before
-`Board::start`. Wing definitions live in the board crate, alongside the pin
-mapping they describe. Portable display and motor behavior remains in
-`hyphos-drivers`.
+Each image's `main` builds a `Hardware` declaration and calls `validate()`
+before `Board::start`. Each wing's file holds its wiring, its declaration and
+its driver, next to the pin map they describe.
 
 ```rust
 let hardware = board::Hardware::new()
@@ -109,12 +135,12 @@ wing declaration. The complete plan is checked against the onboard radio and
 other declarations before it changes any pad. A TFT and OLED using their
 standard D9 pins conflict and cannot start together.
 
-Only validated, owned TFT/OLED/motor bundles can be taken from the board. They
+Only validated, owned TFT/OLED/motor bundles and the red LED can be taken from the board. They
 expose presence checks and panel construction without exposing mutable raw
 GPIO handles. A failed presence check never tries a different display driver
 and never frees pins for auxiliary use. Dropping an unused bundle retains its
 idle configuration. Peripheral residents are still explicitly spawned by the
-composition root.
+image's `main`; `board::Display::spawn` starts a screen wing's pages.
 
 ### Controlling Sidecar Through Gateway
 
@@ -239,10 +265,12 @@ recompiling. The archive contains:
 ```text
 LICENSE
 README.txt
+hyphos-node-blink.uf2
 hyphos-node-gateway.uf2
 hyphos-node-rotator.uf2
 hyphos-node-sidecar.uf2
 debug/
+  hyphos-node-blink.elf
   hyphos-node-gateway.elf
   hyphos-node-rotator.elf
   hyphos-node-sidecar.elf
@@ -269,7 +297,7 @@ mise run dev:cli -- flash target/package/firmware/hyphos-node-sidecar.uf2
 cross-compiles each binary for `thumbv6m-none-eabi` in release and writes
 `target/hyphos/<binary>.uf2`. `hyphos flash <binary>` then takes the
 binary's name in place of a path, for example
-`mise run dev:cli -- build -p hyphos-nodes -F firmware` followed by
+`mise run dev:cli -- build -p 'hyphos-node-*' -F firmware` followed by
 `mise run dev:cli -- flash hyphos-node-sidecar`. Outside this repository,
 install the same tool with mise from the GitHub release (the
 `[tools."github:stokker-technologies/hyphos"]` entry in the root
@@ -315,12 +343,13 @@ the BOOTSEL button; every later flash needs neither.
 
 Custom nodes live in their own repository. `hyphos new <directory>`
 (installed with mise) writes a workspace pinned to the installed release,
-with a `mise.toml` that pins the same command and runs its `test`, `build`,
-`flash` and `simulate` tasks: copies of this board and its drivers to adapt to your hardware, a
-`nodes` crate with a demo node, its RP2040 image and host tests, and a
-`simulator` crate that serves the node behind a pseudo-terminal. Its
-third-party versions are the ones that Hyphos release builds with; move them
-together with Hyphos.
+with a `mise.toml` that pins the same command and Rust and runs its `test`,
+`build` and `flash` tasks. It holds a copy of this board to adapt to your
+hardware, and two starter nodes copied from `examples/feather/nodes/`, named
+after the directory: `nodes/blink`, two operations on the red LED with host
+tests, and `nodes/gateway`. Each folder under `nodes/` is one node crate with
+its own image; copy one to add a node. Its third-party versions are the ones
+that Hyphos release builds with; move them together with Hyphos.
 
 Each node declares `const VERSION: FirmwareVersion =
 FirmwareVersion::parse(env!("CARGO_PKG_VERSION"));`, so it reports its own
@@ -333,8 +362,8 @@ and response types derive `serde`'s `Serialize` and `Deserialize` and
 
 Each firmware library exports `Error` and `Result<T>`. Domain errors stay in their
 own modules and become typed causes at crate boundaries. Board hardware
-validation, driver connection, boot registration, and firmware display
-composition return their owning crate's root error.
+validation, driver connection and boot registration return their owning
+crate's root error.
 
 `hyphos_core::Error<E>` retains a flash device's concrete error without allocation;
 `E` must implement `Debug` and be `'static` when wrapped at that boundary.
@@ -361,10 +390,10 @@ invocation record. Firmware authors depend on `hyphos` with
 The Sidecar holds one lock per GPIO and declares one lane per GPIO:
 
 ```rust
---8<-- "examples/feather/nodes/src/nodes/sidecar/mod.rs"
+--8<-- "examples/feather/nodes/sidecar/src/lib.rs"
 ```
 
-Its composition root, `examples/feather/nodes/src/bin/sidecar.rs`, declares OLED
+Its image, `examples/feather/nodes/sidecar/src/main.rs`, declares OLED
 wiring and two auxiliary pins, validates that plan, starts the board, initializes
 Sidecar with the pins the board granted, and starts the shared runtime residents.
 A pin the board did not grant stays `None`, and calls on it answer
@@ -406,7 +435,7 @@ time, in priority order and then arrival order.
 One file per operation lives in the node's `operations/` module:
 
 ```rust
---8<-- "examples/feather/nodes/src/nodes/sidecar/operations/pulse.rs"
+--8<-- "examples/feather/nodes/sidecar/src/operations/pulse.rs"
 ```
 
 `lanes(&request)` runs at admission and names the lanes the call holds;
@@ -504,17 +533,19 @@ See [Request Pipeline](#request-pipeline) for ordering.
    deriving `Serialize`, `Deserialize`, and `Schema`, and any rule constants
    that differ from the defaults (`USB`, `MESH`, `WRITE`, `PRIORITY`,
    `TIMEOUT`). Its key and fingerprint derive at compile time.
-2. Add the node implementation, its `operations/` module with one
-   `Handle<O>` file per operation, under `examples/feather/nodes/src/nodes/`. Set
+2. Copy `examples/feather/nodes/blink` to a new folder under
+   `examples/feather/nodes/` and rename its package. Its `src/lib.rs` holds the
+   node, with an `operations/` module of one `Handle<O>` file per operation
+   once it has several. Set
    `METADATA` to a new dotted identifier, list its operations in `Operations`,
    and declare its `LANES`. Hold its hardware as normal Rust fields behind
    locks.
-3. Add a composition root that declares the complete hardware assembly and
+3. In its `src/main.rs`, declare the complete hardware assembly and
    takes each resource once, composes the runtime and the link manager into
-   statics, and ends in `Firmware::new(runtime, links).run().await`. Register
-   the firmware binary and its build artifact. The package's `build.rs` calls
+   statics, and ends in `Firmware::new(runtime, links).run().await`. Add the crate to the
+   workspace members and its name to the firmware packaging. Its `build.rs` calls
    `hyphos_build::configure()`, which writes the RP2040 `memory.x` and
-   links the binaries with `cortex-m-rt` and `defmt`.
+   links the image with `cortex-m-rt` and `defmt`.
 4. Hosts need no rebuild to reach the node: it connects as
    `ConnectedNode::Generic`, and `NodeHandle::call` (Rust) or
    `operation` with a registered descriptor (Rust, Python) drives its
@@ -701,7 +732,7 @@ Rotator places both stepper timing residents and the MotorWing bus resident on
 core 1. A stepper computes deadlines and issues driver commands; the wing resident
 can combine pending I2C writes while preserving each axis's step accounting.
 Core 0 remains responsible for transport and invocation orchestration. Core affinity is
-explicit in `examples/feather/nodes/src/bin/rotator.rs`.
+explicit in `examples/feather/nodes/rotator/src/main.rs`.
 
 A call waiting for a timer or driver completion yields to Embassy. Blocking work
 still blocks its executor and must be kept out of operation handlers. Interrupt
@@ -713,7 +744,7 @@ event catalog.
 
 The runtime owns the worker pool and all invocation storage; each worker is a
 state machine the compiler sizes to the largest operation future. Nodes are
-plain values built in the composition root and handed to
+plain values built in the image's `main` and handed to
 `node::Runtime::compose`. No task registry, spawned worker, or manual
 handle/runner wiring is required.
 

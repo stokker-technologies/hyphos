@@ -10,8 +10,10 @@ members = [
   "crates/system/hyphos-python",
   "crates/firmware/hyphos-core",
   "examples/feather/board",
-  "examples/feather/drivers",
-  "examples/feather/nodes",
+  "examples/feather/nodes/blink",
+  "examples/feather/nodes/gateway",
+  "examples/feather/nodes/rotator",
+  "examples/feather/nodes/sidecar",
 ]
 default-members = [
   "crates/common/hyphos-protocol",
@@ -21,7 +23,7 @@ default-members = [
   "crates/system/hyphos-cli",
   "crates/system/hyphos-python",
   "crates/firmware/hyphos-core",
-  "examples/feather/drivers",
+  "examples/feather/board",
 ]
 
 # === Workspace Package === #
@@ -40,7 +42,6 @@ hyphos = { path = "crates/system/hyphos", default-features = false, version = "0
 hyphos-build = { path = "crates/system/hyphos-build", version = "0.1.0" }
 hyphos-board-feather-rp2040 = { path = "examples/feather/board", version = "0.1.0" }
 hyphos-core = { path = "crates/firmware/hyphos-core", version = "0.1.0" }
-hyphos-drivers = { path = "examples/feather/drivers", version = "0.1.0" }
 hyphos-protocol = { path = "crates/common/hyphos-protocol", version = "0.1.0" }
 
 # Git

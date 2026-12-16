@@ -121,12 +121,12 @@ def main() -> None:
             "--target",
             TARGET,
             "--package",
-            "hyphos-nodes",
+            "hyphos-node-*",
             "--features",
             "firmware",
         ]
         if options.hardware_unknown:
-            arguments[-1] = "firmware,hardware-unknown"
+            arguments[-1] = "firmware,hyphos-board-feather-rp2040/hardware-unknown"
         command = ["cargo", "build", *arguments]
         subprocess.run(
             command,
@@ -140,7 +140,7 @@ def main() -> None:
         )
         directory = "debug" if profile == "dev" else profile
         with temporary.directory() as staging:
-            for node in ("gateway", "rotator", "sidecar"):
+            for node in ("blink", "gateway", "rotator", "sidecar"):
                 source = ROOT / "target" / TARGET / directory / f"hyphos-node-{node}"
                 shutil.copy2(source, staging / source.name)
             paths.replace(ROOT, staging, destination / "firmware", origin=staging)

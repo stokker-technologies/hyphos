@@ -42,6 +42,7 @@ pub struct Hardware {
     tft: Option<TftV2>,
     oled: Option<Oled>,
     motor: bool,
+    red_led: bool,
     auxiliary: [Option<Auxiliary>; 4],
     error: Option<HardwareError>,
 }
@@ -150,6 +151,7 @@ impl Hardware {
             tft: None,
             oled: None,
             motor: false,
+            red_led: false,
             auxiliary: [None; 4],
             error: None,
         }
@@ -191,6 +193,12 @@ impl Hardware {
         self.motor = true;
         self
     }
+    /// Claims the onboard red LED on D13, which `Board::take_red_led` then hands out as an output.
+    #[must_use]
+    pub const fn red_led(mut self) -> Self {
+        self.red_led = true;
+        self
+    }
     #[must_use]
     pub fn auxiliary(mut self, id: AuxGpioId, allocation: Auxiliary) -> Self {
         if let Some(slot) = id.0.checked_sub(1).and_then(|n| self.auxiliary.get_mut(usize::from(n))) {
@@ -203,11 +211,20 @@ impl Hardware {
         }
         self
     }
+    /// Checks the declaration and plans every pad. Images built with the `hardware-unknown` feature replace it with
+    /// [`Hardware::unknown`] whatever the node declared, so they bring up USB diagnostics only.
     pub fn validate(self) -> crate::Result<ValidatedHardware> {
+        let this = if cfg!(feature = "hardware-unknown") { Self::unknown() } else { self };
+        this.validate_declared()
+    }
+
+    fn validate_declared(self) -> crate::Result<ValidatedHardware> {
         if let Some(error) = self.error {
             return Err(error.into());
         }
-        if !self.known && (self.tft.is_some() || self.oled.is_some() || self.motor || self.auxiliary.iter().any(Option::is_some)) {
+        if !self.known
+            && (self.tft.is_some() || self.oled.is_some() || self.motor || self.red_led || self.auxiliary.iter().any(Option::is_some))
+        {
             return Err(HardwareError::UnknownAllocation.into());
         }
         let mut reservation = Reservation::new();
@@ -219,6 +236,10 @@ impl Hardware {
         }
         if self.motor {
             Motor::standard().reserve(&mut reservation)?;
+        }
+        if self.red_led {
+            // The LED pulls current through its resistor when driven high; a pulled-down pad keeps it dark.
+            reservation.pin(crate::feather::RED_LED, Idle::PullDown)?;
         }
         let mut access = [AuxGpioAccess::NotAllocated; 4];
         for (index, pin) in AUXILIARY_PINS.into_iter().enumerate() {
@@ -275,6 +296,10 @@ impl ValidatedHardware {
     #[cfg(target_arch = "arm")]
     pub(crate) const fn oled(&self) -> Option<Oled> {
         self.hardware.oled
+    }
+    #[cfg(target_arch = "arm")]
+    pub(crate) const fn red_led(&self) -> bool {
+        self.hardware.red_led
     }
     #[cfg(any(target_arch = "arm", test))]
     pub(crate) fn initial(&self, index: usize) -> AuxGpioMode {
@@ -354,7 +379,7 @@ mod tests {
 
     /// The pad plan a wing reserves at run time is exactly what its build-time claims declare.
     fn reservation_matches(reserve: impl FnOnce(&mut Reservation) -> Result<(), HardwareError>, claims: &[Claim]) {
-        use crate::peripherals::FeatherRp2040Rfm95;
+        use crate::feather::FeatherRp2040Rfm95;
         let mut reserved = Reservation::new();
         let fixed = reserved.used;
         reserve(&mut reserved).unwrap();
@@ -381,16 +406,22 @@ mod tests {
     }
 
     #[test]
+    fn red_led_parks_dark() {
+        let plan = Hardware::new().red_led().validate().unwrap();
+        assert_eq!(plan.idle(crate::feather::RED_LED), Idle::PullDown);
+        assert!(Hardware::unknown().red_led().validate().is_err());
+    }
+
+    #[test]
     fn wings_match_claims() {
-        use crate::peripherals::{MOTOR_CLAIMS, OLED_CLAIMS, TFT_CLAIMS};
-        reservation_matches(|reservation| TftV2::standard().reserve(reservation), TFT_CLAIMS);
-        reservation_matches(|reservation| Oled::standard().reserve(reservation), OLED_CLAIMS);
+        reservation_matches(|reservation| TftV2::standard().reserve(reservation), crate::wings::tft_v2::CLAIMS);
+        reservation_matches(|reservation| Oled::standard().reserve(reservation), crate::wings::oled::CLAIMS);
         let mut motor = Reservation::new();
         Motor::standard().reserve(&mut motor).unwrap();
         let addresses: std::vec::Vec<u8> = (0..128).filter(|address| motor.addresses[usize::from(*address)]).collect();
         assert_eq!(
             addresses,
-            MOTOR_CLAIMS
+            crate::wings::motor::CLAIMS
                 .iter()
                 .filter_map(|claim| match claim {
                     Claim::I2c { address } => Some(*address),

@@ -7,11 +7,17 @@
  * ***
  */
 
-// Owned auxiliary GPIO state and authorization, exercised with real mutation seams.
+// Auxiliary GPIO: the pins a node declares, the authorization every change passes, and on the RP2040 the pads behind them.
 
 /* === Modules === */
 
 /* === Re-Exports === */
+
+#[cfg(target_arch = "arm")]
+pub use rp2040::AuxiliaryPin;
+
+#[cfg(target_arch = "arm")]
+pub(crate) use rp2040::State;
 
 /* === Imports === */
 
@@ -105,6 +111,119 @@ impl<P: Pin> AuxiliaryGpio<P> {
 /* === Public Functions === */
 
 /* === Private Functions === */
+
+#[cfg(target_arch = "arm")]
+mod rp2040 {
+    /* === Modules === */
+
+    /* === Re-Exports === */
+
+    /* === Imports === */
+
+    // Standard Library Imports
+    use core::{cell::RefCell, mem::ManuallyDrop};
+
+    // Third Party Imports
+    use embassy_rp::gpio::Flex;
+    use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
+
+    // Local Imports
+    use super::{AuxiliaryGpio, Pin};
+    use crate::hardware::{Auxiliary, Drive, Pull};
+    use hyphos_protocol::{
+        error::Error,
+        node::{AuxGpioId, AuxGpioMode},
+    };
+
+    /* === Constants === */
+
+    /* === Macros === */
+
+    /* === Type Aliases === */
+
+    type Pins = AuxiliaryGpio<ManuallyDrop<Flex<'static>>>;
+
+    /* === Structs === */
+
+    pub(crate) struct State {
+        pins: Mutex<CriticalSectionRawMutex, RefCell<Pins>>,
+    }
+
+    pub struct AuxiliaryPin {
+        state: &'static State,
+        id: AuxGpioId,
+    }
+
+    /* === Enums === */
+
+    /* === Traits === */
+
+    /* === Implementations === */
+
+    impl State {
+        pub(crate) fn new(pins: Pins) -> Self {
+            Self { pins: Mutex::new(RefCell::new(pins)) }
+        }
+        pub(crate) fn with<T>(&self, action: impl FnOnce(&mut Pins) -> T) -> T {
+            self.pins.lock(|pins| {
+                let mut pins = pins.borrow_mut();
+
+                action(&mut pins)
+            })
+        }
+        pub(crate) fn take(&'static self, id: AuxGpioId) -> Result<AuxiliaryPin, Error> {
+            self.with(|pins| pins.claim(id)).map_err(|reason| Error::AuxGpio { gpio: id, reason })?;
+            Ok(AuxiliaryPin { state: self, id })
+        }
+    }
+
+    impl AuxiliaryPin {
+        #[must_use]
+        pub fn allocation(&self) -> Auxiliary {
+            self.state.with(|pins| pins.allocation(self.id))
+        }
+
+        pub fn set(&mut self, mode: AuxGpioMode) -> Result<(), Error> {
+            self.state.with(|pins| pins.configure(self.id, mode)).map_err(|reason| Error::AuxGpio { gpio: self.id, reason })
+        }
+    }
+
+    impl Pin for ManuallyDrop<Flex<'_>> {
+        fn configure(&mut self, drive: Drive, pull: Pull) {
+            self.set_drive_strength(match drive {
+                Drive::Ma2 => embassy_rp::gpio::Drive::_2mA,
+                Drive::Ma4 => embassy_rp::gpio::Drive::_4mA,
+                Drive::Ma8 => embassy_rp::gpio::Drive::_8mA,
+                Drive::Ma12 => embassy_rp::gpio::Drive::_12mA,
+            });
+            self.set_pull(match pull {
+                Pull::None => embassy_rp::gpio::Pull::None,
+                Pull::Up => embassy_rp::gpio::Pull::Up,
+                Pull::Down => embassy_rp::gpio::Pull::Down,
+            });
+        }
+        fn set_mode(&mut self, mode: AuxGpioMode) {
+            let pin = self;
+            match mode {
+                AuxGpioMode::HighImpedance => pin.set_as_input(),
+                AuxGpioMode::DriveHigh => {
+                    pin.set_high();
+                    pin.set_as_output();
+                }
+                AuxGpioMode::DriveLow => {
+                    pin.set_low();
+                    pin.set_as_output();
+                }
+            }
+        }
+    }
+
+    /* === Public Functions === */
+
+    /* === Private Functions === */
+
+    /* === Tests === */
+}
 
 /* === Tests === */
 
