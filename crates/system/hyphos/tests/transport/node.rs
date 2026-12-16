@@ -76,6 +76,7 @@ fn description(coordinator: bool) -> NodeDescription {
     info.identifier = hyphos::kinds::node_identifier(if coordinator { hyphos::kinds::GATEWAY } else { "hyphos.sidecar" }).unwrap();
     NodeDescription {
         info,
+        label: "Sidecar".try_into().unwrap(),
         peripherals: heapless::Vec::new(),
         operations: hyphos_protocol::operation::OperationSet::EMPTY,
     }

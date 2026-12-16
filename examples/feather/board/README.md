@@ -148,8 +148,9 @@ Both screen wings show one page for the node itself, then one per nearby
 node, most recently seen first. Every page opens with the node's identity in
 the Harmos and Dokime metadata shape: its label as the title (`Gateway`), its
 dotted identifier (`hyphos.gateway`), its description and its tags, beside
-the six-digit node id. A nearby node is known only by its id until its
-identifier is learned, so its page is titled `Node`.
+the six-digit node id. A gateway learns a nearby node's label and identifier
+when it describes the node; until then, and on nodes that do not route, the
+page is titled `Node`.
 
 - TFT FeatherWing V2 (`Layout::Detailed`, 320x240, Stokker dark theme): a
   raised header with label, identifier, description and tag chips (`+N` when

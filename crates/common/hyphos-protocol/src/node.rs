@@ -128,6 +128,9 @@ pub struct NodeSummary {
 pub struct NodeDescription {
     pub info: NodeInfo,
 
+    /// The node's human-readable label from its metadata, such as `Gateway`; screens title nearby nodes with it.
+    pub label: NodeLabel,
+
     /// Every declared peripheral in boot order; `node.peripheral` names one.
     pub peripherals: heapless::Vec<PeripheralStatus, MAX_PERIPHERALS>,
 

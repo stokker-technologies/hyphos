@@ -26,7 +26,7 @@ use crate::ui::RoundTripStats;
 use hyphos_protocol::{
     contract::{Catalog, Events, Lane, Metadata, Operation, OperationDefinition, Payload, decode_payload, encode_payload},
     error::Error,
-    node::{FirmwareVersion, LaneSet, LeaseHolder, MAX_LANES},
+    node::{FirmwareVersion, LaneSet, LeaseHolder, MAX_LANES, MAX_NODE_LABEL},
     nodes, wire,
 };
 
@@ -114,6 +114,7 @@ pub trait Node: Sized + 'static {
     /// Derived from the items above; a malformed node fails the build wherever the runtime evaluates it.
     const CATALOG: Catalog = {
         assert!(nodes::is_node_identifier(Self::METADATA.identifier), "a node identifier is a dotted lowercase label of at most 24 bytes");
+        assert!(Self::METADATA.label.len() <= MAX_NODE_LABEL, "a node label is at most 24 bytes");
         assert!(Self::LANES.len() <= MAX_LANES, "a node declares at most MAX_LANES lanes");
         let catalog = Catalog {
             operations: <Self::Operations as Operations<Self>>::DEFINITIONS,

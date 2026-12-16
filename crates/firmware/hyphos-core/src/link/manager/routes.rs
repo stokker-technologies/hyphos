@@ -682,6 +682,7 @@ mod tests {
     fn description(id: u32) -> NodeDescription {
         NodeDescription {
             info: info(id),
+            label: "Sidecar".try_into().unwrap(),
             peripherals: heapless::Vec::new(),
             operations: hyphos_protocol::operation::OperationSet::EMPTY,
         }

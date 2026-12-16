@@ -824,6 +824,7 @@ where
         for record in inner.events.peers.iter() {
             snapshot.upsert_nearby(NearbyPage {
                 id: record.id,
+                identifier: record.identifier.clone(),
                 label: record.label.clone(),
                 last_seen_ms: record.last_seen_ms,
             });
@@ -891,6 +892,7 @@ fn node_description<R: Node>(
 ) -> NodeDescription {
     NodeDescription {
         info: node_info::<R>(node),
+        label: R::METADATA.label.try_into().unwrap_or_default(),
         peripherals,
         operations: node_operations(gateway),
     }

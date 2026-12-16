@@ -50,6 +50,7 @@ pub(crate) fn print_info(info: &NodeInfo) {
 pub(crate) async fn describe(node: &NodeHandle) -> Result<()> {
     let description = node.describe().await?;
     print_info(&description.info);
+    println!("label={}", description.label);
 
     println!("{}", peripheral_line(&node.peripherals().await?));
     Ok(())

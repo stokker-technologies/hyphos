@@ -25,6 +25,7 @@ use crate::node::StatusRows;
 use hyphos_protocol::{
     contract::Metadata,
     node::{NodeId, NodeLabel},
+    nodes::NodeIdentifier,
 };
 
 /* === Constants === */
@@ -69,6 +70,10 @@ pub struct LocalPage {
 pub struct NearbyPage {
     pub id: NodeId,
 
+    /// The peer's dotted identifier; empty until a gateway describes it.
+    pub identifier: NodeIdentifier,
+
+    /// The peer's label; empty until a gateway describes it.
     pub label: NodeLabel,
 
     pub last_seen_ms: u64,
@@ -185,6 +190,7 @@ mod tests {
     fn nearby(id: u32) -> NearbyPage {
         NearbyPage {
             id: NodeId(id),
+            identifier: NodeIdentifier::new(),
             label: NodeLabel::new(),
             last_seen_ms: 0,
         }

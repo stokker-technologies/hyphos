@@ -106,6 +106,7 @@ def test_peripheral_surface_bounded() -> None:
     # Peripherals are boot-static (sealed once, never revised) so their states
     # ride NodeDescription; names come from node.peripherals().
     assert hasattr(NodeDescription, "peripherals")
+    assert hasattr(NodeDescription, "label")
 
 
 def test_invocation_states_lifecycle() -> None:

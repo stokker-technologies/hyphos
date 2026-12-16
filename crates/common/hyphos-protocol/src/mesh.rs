@@ -460,6 +460,8 @@ mod tests {
                 id: ROTATOR,
                 firmware: RUNTIME_VERSION,
             },
+            // The longest label a node may declare, so the packet is its worst case.
+            label: "Twenty-Four Byte Label!!".try_into().unwrap(),
             peripherals: current_rotator_peripherals(),
             // Every operation, so the set's size is its worst case.
             operations: crate::operation::OPERATIONS
