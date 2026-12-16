@@ -882,7 +882,9 @@ RF loss, collision, dispatcher delay, and a reset.
 Every leaf, including enrolled leaves, replies to broadcast discovery after a
 0-500 ms deterministic jitter that changes with the sweep request ID. The Gateway
 collects for 650 ms; search sweeps are two seconds apart, settling to sixty seconds
-after the thirty-second enrollment window. This is contention avoidance, not
+after the thirty-second enrollment window. A due sweep waits until the host has
+sent nothing for two seconds, at most thirty seconds, so its collection window
+does not hold up a host that is still calling. This is contention avoidance, not
 allocated TDMA slots or carrier sensing. Overlapping transmissions can still lose
 replies. Only the bench can establish collision rates, near/far capture, radio
 turnaround, real dispatcher latency, and whether the reported field refusal has
