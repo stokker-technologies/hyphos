@@ -47,7 +47,8 @@ impl Node for Gateway {
 
     type Events = ();
 
-    const METADATA: Metadata = Metadata::new(hyphos::kinds::GATEWAY, "Gateway").description("Brokers mesh traffic for a USB host.");
+    const METADATA: Metadata =
+        Metadata::new(hyphos::kinds::GATEWAY, "Gateway").description("Brokers mesh traffic for a USB host.").tags(&["mesh", "usb"]);
 
     const VERSION: FirmwareVersion = FirmwareVersion::parse(env!("CARGO_PKG_VERSION"));
 }

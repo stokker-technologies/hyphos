@@ -265,7 +265,8 @@ impl Node for Rotator {
 
     type Events = ();
 
-    const METADATA: Metadata = Metadata::new("hyphos.rotator", "Rotator").description("Two rotational stepper axes on a motor wing.");
+    const METADATA: Metadata =
+        Metadata::new("hyphos.rotator", "Rotator").description("Two rotational stepper axes on a motor wing.").tags(&["motion", "stepper"]);
 
     const VERSION: FirmwareVersion = FirmwareVersion::parse(env!("CARGO_PKG_VERSION"));
 

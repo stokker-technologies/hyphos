@@ -22,7 +22,10 @@
 // Local Imports
 use super::RequestActivity;
 use crate::node::StatusRows;
-use hyphos_protocol::node::{NodeId, NodeLabel};
+use hyphos_protocol::{
+    contract::Metadata,
+    node::{NodeId, NodeLabel},
+};
 
 /* === Constants === */
 
@@ -56,7 +59,8 @@ pub struct RoundTripWindow {
 pub struct LocalPage {
     pub id: NodeId,
 
-    pub label: &'static str,
+    /// The node's own label, identifier, description and tags, as its firmware declares them.
+    pub metadata: Metadata,
 
     pub rows: StatusRows,
 }
@@ -129,8 +133,8 @@ impl Default for RoundTripWindow {
 
 impl LocalPage {
     #[must_use]
-    pub const fn new(id: NodeId, label: &'static str) -> Self {
-        Self { id, label, rows: StatusRows::new() }
+    pub const fn new(id: NodeId, metadata: Metadata) -> Self {
+        Self { id, metadata, rows: StatusRows::new() }
     }
 }
 
@@ -199,7 +203,7 @@ mod tests {
 
     #[test]
     fn upsert_replaces_identity() {
-        let mut snapshot = Snapshot::new(LocalPage::new(NodeId(100_000), "Gateway"));
+        let mut snapshot = Snapshot::new(LocalPage::new(NodeId(100_000), Metadata::new("hyphos.gateway", "Gateway")));
         snapshot.upsert_nearby(nearby(200_000));
         snapshot.upsert_nearby(nearby(200_000));
 

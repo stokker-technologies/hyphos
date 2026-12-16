@@ -27,7 +27,6 @@ use embassy_time::{Duration, Timer};
 use embedded_graphics::{
     Pixel,
     geometry::{OriginDimensions, Size},
-    mono_font::ascii::FONT_5X7,
     pixelcolor::BinaryColor,
     prelude::DrawTarget,
 };
@@ -35,7 +34,7 @@ use embedded_hal::digital::InputPin;
 use embedded_hal_async::i2c::I2c;
 
 // Local Imports
-use crate::display::{self, Controls, Metrics, Palette, Panel, SnapshotReceiver};
+use crate::display::{self, Controls, Layout, Metrics, Panel, SnapshotReceiver, Theme};
 use crate::hardware::{HardwareError, Idle, Reservation};
 use hyphos_core::peripheral::{Capabilities, Claim, Electrical, Level, Role};
 use hyphos_protocol::contract::Metadata;
@@ -208,20 +207,8 @@ where
             width: WIDTH,
             height: HEIGHT,
             band_height: HEIGHT,
-            title_font: &FONT_5X7,
-            body_font: &FONT_5X7,
-            palette: Palette {
-                background: BinaryColor::Off,
-                foreground: BinaryColor::On,
-                muted: BinaryColor::On,
-                accent: BinaryColor::On,
-            },
-            margin: 1,
-            header_height: 8,
-            rows_start: 8,
-            row_pitch: 8,
-            footer_height: 8,
-            separators: false,
+            layout: Layout::Compact,
+            theme: Theme::monochrome(BinaryColor::Off, BinaryColor::On),
             refresh_interval: Duration::from_millis(0),
         }
     }
