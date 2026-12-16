@@ -13,6 +13,11 @@ publish = false
 
 # === Features === #
 
+[features]
+default = []
+# Development images that declare no hardware whatever the node asks for: USB diagnostics only.
+hardware-unknown = []
+
 # === Dependencies === #
 
 [dependencies]
@@ -26,10 +31,15 @@ hyphos-protocol = { workspace = true }
 thiserror = { workspace = true }
 
 # Logging
+defmt = { workspace = true }
 
 # Utilities
+embassy-embedded-hal = { workspace = true }
+embedded-graphics = { workspace = true }
 embedded-hal.workspace = true
 embedded-hal-async.workspace = true
+heapless = { workspace = true }
+pwm-pca9685 = { workspace = true }
 
 # Serialization
 
@@ -43,6 +53,8 @@ embedded-hal-async.workspace = true
 
 # Async
 embassy-futures.workspace = true
+embassy-sync = { workspace = true }
+embassy-time = { workspace = true }
 
 # Networking
 lora-phy.workspace = true
@@ -50,6 +62,7 @@ lora-phy.workspace = true
 # Storage
 
 # UI
+sky-ili9341 = { workspace = true, default-features = false, features = ["async"] }
 
 # Testing
 
@@ -80,8 +93,10 @@ defmt = { workspace = true, features = ["unstable-test"] }
 # Parsing
 
 # Concurrency
+critical-section = { workspace = true, features = ["std"] }
 
 # Async
+embassy-time = { workspace = true, features = ["generic-queue-8", "mock-driver"] }
 
 # Networking
 
@@ -93,18 +108,22 @@ defmt = { workspace = true, features = ["unstable-test"] }
 
 [target.'cfg(target_arch = "arm")'.dependencies]
 # Local
-hyphos-drivers = { workspace = true }
 
 # Git
 
 # Error Handling
 
 # Logging
-defmt = { workspace = true }
 
 # Utilities
-embassy-rp = { workspace = true, features = ["rp2040", "time-driver", "critical-section-impl", "boot2-generic-03h", "defmt"] }
-heapless = { workspace = true }
+embassy-rp = { workspace = true, features = [
+  "rp2040",
+  "time-driver",
+  "critical-section-impl",
+  "boot2-generic-03h",
+  "defmt",
+  "unstable-pac",
+] }
 rp-pac = { workspace = true, features = ["rp2040"] }
 
 # Serialization
@@ -121,8 +140,6 @@ static_cell = { workspace = true }
 
 # Async
 embassy-executor = { workspace = true, features = ["platform-cortex-m", "executor-thread", "defmt"] }
-embassy-sync = { workspace = true }
-embassy-time = { workspace = true }
 embassy-usb = { workspace = true, default-features = false, features = ["defmt"] }
 
 # Networking

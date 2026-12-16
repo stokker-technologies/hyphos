@@ -305,7 +305,7 @@ def main() -> None:
             firmware.mkdir()
             entries: dict[str, bytes] = {}
             entries["LICENSE"] = (ROOT / "LICENSE").read_bytes()
-            for node in ("gateway", "rotator", "sidecar"):
+            for node in ("blink", "gateway", "rotator", "sidecar"):
                 source = product / "firmware" / f"hyphos-node-{node}"
                 image = firmware / f"hyphos-node-{node}.uf2"
                 subprocess.run(

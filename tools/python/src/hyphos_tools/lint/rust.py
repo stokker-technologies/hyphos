@@ -43,7 +43,7 @@ def main() -> None:
     if features:
         arguments.extend(("--features", ",".join(features)))
     cargo.clippy(ROOT, arguments)
-    cargo.clippy(ROOT, ["--locked", "--package", "hyphos-nodes", "--bins", "--target", TARGET, "--features", "firmware"])
+    cargo.clippy(ROOT, ["--locked", "--package", "hyphos-node-*", "--bins", "--target", TARGET, "--features", "firmware"])
 
 
 # === Private Functions === #

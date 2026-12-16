@@ -17,18 +17,14 @@ platforms.linux-x64 = { asset_pattern = "hyphos-cli-*-x86_64-unknown-linux-gnu.t
 # === Tasks === #
 
 [tasks.test]
-description = "Test the Node Handlers on This Computer"
-run = "cargo test -p {{name}}-nodes"
+description = "Test the Board and Node Handlers on This Computer"
+run = "cargo test --workspace"
 
 [tasks.build]
-description = "Build the Node Firmware Images Into target/hyphos"
-run = "hyphos build -p {{name}}-nodes -F firmware"
+description = "Build Every Node Image Into target/hyphos"
+run = "hyphos build -F firmware"
 
 [tasks.flash]
-description = "Flash the Demo Image Onto the Selected Node Over USB"
-usage = 'arg "<device>" help="USB Device Identifier of the Node"'
-run = "hyphos --device {{usage.device}} flash {{name}}-demo"
-
-[tasks.simulate]
-description = "Serve the Node Behind a Pseudo-Terminal (Linux and macOS)"
-run = "cargo run -p {{name}}-simulator"
+description = "Flash a Node Image Onto the Selected Node Over USB"
+usage = 'arg "<device>" help="USB Device Identifier of the Node"\narg "[image]" help="Node Image to Flash" default="{{name}}-node-blink"'
+run = "hyphos --device {{usage.device}} flash {{usage.image}}"

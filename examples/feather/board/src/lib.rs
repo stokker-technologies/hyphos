@@ -7,41 +7,24 @@
  * ***
  */
 
-// Board support for the Adafruit Feather RP2040 RFM95 used by Hyphos firmware.
+// Board support for the Adafruit Feather RP2040 RFM95 used by Hyphos firmware, one file per physical board: the
+// Feather itself (`feather`), its onboard radio (`radio`), and each FeatherWing it can carry (`wings`). The shared buses,
+// the status display, auxiliary GPIO, USB and the status pixel are the subsystems those boards share.
 
 #![no_std]
 
 /* === Modules === */
 
+pub mod bus;
+pub mod display;
 pub mod error;
+pub mod feather;
 pub mod hardware;
-pub mod peripherals;
 pub mod radio;
 pub mod wings;
 
 #[cfg(any(target_arch = "arm", test))]
 mod auxiliary;
-
-#[cfg(target_arch = "arm")]
-mod gpio;
-
-#[cfg(target_arch = "arm")]
-mod board;
-
-#[cfg(target_arch = "arm")]
-mod display;
-
-#[cfg(target_arch = "arm")]
-mod maintenance;
-
-#[cfg(target_arch = "arm")]
-mod pad_plan;
-
-#[cfg(target_arch = "arm")]
-mod platform;
-
-#[cfg(target_arch = "arm")]
-mod restart;
 
 #[cfg(target_arch = "arm")]
 mod status_led;
@@ -52,26 +35,27 @@ mod usb;
 /* === Re-Exports === */
 
 pub use error::{Error, Result};
+pub use feather::FeatherRp2040Rfm95;
 pub use hardware::{Auxiliary, Drive, Hardware, HardwareError, Pull, ValidatedHardware};
 pub use wings::Wing;
 
 #[cfg(target_arch = "arm")]
-pub use board::{Board, Flash, I2cBus, Radio, RadioDelay, RadioKind, RadioLink, RadioUnavailable, SecondaryCore, SpiBus, Storage};
+pub use auxiliary::AuxiliaryPin;
 
 #[cfg(target_arch = "arm")]
-pub use display::{OledPanel, OledResources, TftPanel, TftResources};
+pub use display::Display;
 
 #[cfg(target_arch = "arm")]
-pub use platform::Platform;
+pub use feather::{Board, Flash, I2cBus, Platform, RedLed, SecondaryCore, SpiBus, Storage};
 
 #[cfg(target_arch = "arm")]
-pub use gpio::AuxiliaryPin;
+pub use radio::{Radio, RadioDelay, RadioKind, RadioLink, RadioUnavailable};
 
 #[cfg(target_arch = "arm")]
 pub use usb::{UsbReader, UsbWriter};
 
 #[cfg(target_arch = "arm")]
-pub use wings::{MotorResources, MotorRunner, MotorUnavailable, MotorWing};
+pub use wings::{MotorResources, MotorRunner, MotorUnavailable, MotorWing, OledPanel, OledResources, TftPanel, TftResources};
 
 /* === Imports === */
 

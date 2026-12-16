@@ -1,0 +1,166 @@
+# === Package === #
+
+[package]
+name = "hyphos-node-rotator"
+version.workspace = true
+description = "The Hyphos rotator node: two stepper axes on a motor wing."
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+build = "build.rs"
+
+# === Package Targets === #
+
+[[bin]]
+name = "hyphos-node-rotator"
+path = "src/main.rs"
+required-features = ["firmware"]
+
+# === Features === #
+
+[features]
+default = []
+# Builds the RP2040 image; host builds (tests) leave the binary out.
+firmware = []
+
+# === Dependencies === #
+
+[dependencies]
+# Local
+hyphos = { workspace = true, features = ["firmware"] }
+hyphos-board-feather-rp2040 = { workspace = true }
+
+# Git
+
+# Error Handling
+
+# Logging
+
+# Utilities
+heapless = { workspace = true }
+
+# Serialization
+
+# Configuration
+
+# Filesystem
+
+# Parsing
+
+# Concurrency
+
+# Async
+embassy-futures = { workspace = true }
+embassy-sync = { workspace = true }
+embassy-time = { workspace = true }
+
+# Networking
+
+# Storage
+
+# UI
+
+# Testing
+
+# === Build Dependencies === #
+
+[build-dependencies]
+hyphos-build = { workspace = true }
+
+# === Dev Dependencies === #
+
+[dev-dependencies]
+# Local
+hyphos-core = { workspace = true, features = ["std"] }
+
+# Git
+
+# Error Handling
+
+# Logging
+
+# Utilities
+
+# Serialization
+
+# Configuration
+
+# Filesystem
+
+# Parsing
+
+# Concurrency
+critical-section = { workspace = true, features = ["std"] }
+
+# Async
+embassy-time = { workspace = true, features = ["generic-queue-8", "mock-driver"] }
+
+# Networking
+
+# Storage
+
+# UI
+
+# Testing
+
+# === Target Dependencies === #
+
+[target.'cfg(all(target_arch = "arm", target_os = "none"))'.dependencies]
+# Local
+hyphos-core = { workspace = true }
+hyphos-protocol = { workspace = true }
+
+# Git
+
+# Error Handling
+
+# Logging
+defmt = { workspace = true }
+defmt-rtt = { workspace = true, features = ["disable-blocking-mode"] }
+panic-probe = { workspace = true, features = ["print-defmt"] }
+
+# Utilities
+cortex-m-rt = { workspace = true }
+
+# Serialization
+
+# Configuration
+
+# Filesystem
+
+# Parsing
+
+# Concurrency
+portable-atomic = { workspace = true, features = ["critical-section"] }
+static_cell = { workspace = true }
+
+# Async
+embassy-executor = { workspace = true, features = ["platform-cortex-m", "executor-thread", "defmt"] }
+
+# Networking
+
+# Storage
+
+# UI
+
+# Testing
+
+# === Test Targets === #
+
+# === Bench Targets === #
+
+# === Example Targets === #
+
+# === Workspace Lints === #
+
+# === Lints === #
+
+[lints]
+workspace = true
+
+# === Profiles === #
+
+# === Patches === #
+
+# === Other === #

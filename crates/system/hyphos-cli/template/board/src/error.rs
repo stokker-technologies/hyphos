@@ -41,7 +41,7 @@ pub enum Error {
 
     #[cfg(all(target_arch = "arm", target_os = "none"))]
     #[error("radio failed: {0}")]
-    Radio(#[from] crate::board::RadioUnavailable),
+    Radio(#[from] crate::RadioUnavailable),
 
     #[cfg(target_arch = "arm")]
     #[error("motor wing failed: {0}")]

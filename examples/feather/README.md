@@ -6,19 +6,21 @@ takes its UF2 images from here.
 
 | Path | Contents |
 | --- | --- |
-| `board/` | Feather RP2040 RFM95 board: pins, USB, radio, flash, FeatherWings, peripherals |
-| `drivers/` | Peripheral drivers: motor wing steppers, displays, shared buses |
-| `nodes/` | The gateway, rotator, and sidecar nodes, one `operations/` file per operation, and their binaries |
+| `board/` | Feather RP2040 RFM95 board, one file per physical board: the Feather (pins, USB, flash, pad plan), its radio, and each FeatherWing with its driver |
+| `nodes/<node>/` | One crate per node: the node and its operations in `src/lib.rs` (tested on the host), its RP2040 image in `src/main.rs` |
+
+The nodes are `blink` and `gateway`, the starters `hyphos new` copies into a
+new workspace, and `rotator` and `sidecar`.
 
 The packages depend on `hyphos` (feature `firmware`),
-`hyphos-core`, and `hyphos-protocol`, and `nodes/build.rs` calls
-`hyphos_build::configure()`. Each binary composes its board and
+`hyphos-core`, and `hyphos-protocol`, and each node's `build.rs` calls
+`hyphos_build::configure()`. Each image composes its board and
 peripherals, then runs `Firmware::new(runtime, links).run().await`.
 
 Build every node image and flash one:
 
 ```sh
-mise run dev:cli -- build -p hyphos-nodes -F firmware
+mise run dev:cli -- build -p 'hyphos-node-*' -F firmware
 mise run dev:cli -- --device <id> flash hyphos-node-sidecar
 ```
 

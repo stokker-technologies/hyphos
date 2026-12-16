@@ -111,7 +111,7 @@ class PackageTests(unittest.TestCase):
         for name in ("hyphos", "hyphos.exe"):
             (built / "bin" / name).write_bytes(b"host fixture")
         (built / "firmware").mkdir()
-        roles = ("gateway", "rotator", "sidecar")
+        roles = ("blink", "gateway", "rotator", "sidecar")
         for index, role in enumerate(roles):
             (built / "firmware" / f"hyphos-node-{role}").write_bytes(bytes([index]))
 
