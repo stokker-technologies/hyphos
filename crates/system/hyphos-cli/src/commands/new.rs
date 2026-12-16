@@ -178,6 +178,10 @@ mod tests {
             }
         }
         assert_eq!(template["rust-toolchain.toml"], fs::read_to_string(repository.join("rust-toolchain.toml")).unwrap());
+        let rust = |manifest: &str| manifest.lines().find(|line| line.starts_with("rust = ")).map(str::to_owned);
+        let pinned_rust = rust(&fs::read_to_string(repository.join("mise.toml")).unwrap());
+        assert!(pinned_rust.is_some(), "the repository's mise.toml pins Rust");
+        assert_eq!(rust(template["mise.toml"]), pinned_rust, "template/mise.toml pins the repository's Rust");
         // Pins are single `name = value` lines in both manifests.
         let workspace = fs::read_to_string(repository.join("Cargo.toml")).unwrap();
         let generated = template["Cargo.toml.tmpl"];
