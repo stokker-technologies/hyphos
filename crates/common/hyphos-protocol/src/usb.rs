@@ -32,6 +32,11 @@ pub const MANUFACTURER: &str = "Hyphos";
 pub const PRODUCT_PREFIX: &str = "Hyphos Node";
 pub const MAX_PRODUCT: usize = PRODUCT_PREFIX.len() + 1 + MAX_NODE_LABEL;
 
+/// Smallest USB control buffer that holds every string descriptor a node serves: the 2 byte header, then at most one
+/// UTF-16 unit per UTF-8 byte of the product string, plus the spare unit embassy-usb checks for before each write. A
+/// smaller buffer makes embassy-usb panic while the host enumerates the device.
+pub const CONTROL_BUFFER: usize = 2 + 2 * MAX_PRODUCT + 2;
+
 // Maintenance Contract v1 Is Frozen Independently Of The Wire Protocol Version.
 pub const MAINTENANCE_CONTRACT: u8 = 1;
 
@@ -105,5 +110,17 @@ mod tests {
         let product = product(label);
         assert_eq!(product.len(), MAX_PRODUCT);
         assert!(product.as_str().starts_with("Hyphos Node An Unreas"));
+    }
+
+    #[test]
+    fn longest_product_descriptor_fits_control_buffer() {
+        // Mirrors embassy-usb's string descriptor encoder, which asserts room for each unit before writing it.
+        let product = product("scaffolded_project_with_a_long_name.blink");
+        let mut position = 2;
+        for _ in product.encode_utf16() {
+            assert!(position + 2 < CONTROL_BUFFER, "control buffer too small for {product}");
+            position += 2;
+        }
+        assert_eq!(position, 2 + 2 * MAX_PRODUCT);
     }
 }

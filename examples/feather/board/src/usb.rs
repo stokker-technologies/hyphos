@@ -39,7 +39,7 @@ use hyphos_core::{
 };
 use hyphos_protocol::{
     node::{Bootloader, NodeId},
-    usb::{MANUFACTURER, MAX_PRODUCT, PRODUCT_ID, VENDOR_ID, product, requests_bootloader},
+    usb::{CONTROL_BUFFER, MANUFACTURER, MAX_PRODUCT, PRODUCT_ID, VENDOR_ID, product, requests_bootloader},
 };
 
 /* === Constants === */
@@ -51,7 +51,7 @@ static PRODUCT: StaticCell<heapless::String<MAX_PRODUCT>> = StaticCell::new();
 static SERIAL: StaticCell<[u8; 6]> = StaticCell::new();
 static CONFIG_DESCRIPTOR: StaticCell<[u8; 256]> = StaticCell::new();
 static BOS_DESCRIPTOR: StaticCell<[u8; 256]> = StaticCell::new();
-static CONTROL: StaticCell<[u8; 64]> = StaticCell::new();
+static CONTROL: StaticCell<[u8; CONTROL_BUFFER]> = StaticCell::new();
 static CDC_STATE: StaticCell<State<'static>> = StaticCell::new();
 static BOOTLOADER_TOUCH: StaticCell<BootloaderTouch> = StaticCell::new();
 
@@ -156,8 +156,14 @@ pub(crate) fn build(
     config.max_power = 100;
     config.max_packet_size_0 = CONTROL_PACKET_SIZE;
 
-    let mut builder =
-        Builder::new(driver, config, CONFIG_DESCRIPTOR.init([0; 256]), BOS_DESCRIPTOR.init([0; 256]), &mut [], CONTROL.init([0; 64]));
+    let mut builder = Builder::new(
+        driver,
+        config,
+        CONFIG_DESCRIPTOR.init([0; 256]),
+        BOS_DESCRIPTOR.init([0; 256]),
+        &mut [],
+        CONTROL.init([0; CONTROL_BUFFER]),
+    );
     // Registered Before The CDC Class So It Sees Every Line Coding Change First.
     builder.handler(BOOTLOADER_TOUCH.init(BootloaderTouch::new(restart)));
     let class = CdcAcmClass::new(&mut builder, CDC_STATE.init(State::new()), CDC_PACKET_SIZE);
