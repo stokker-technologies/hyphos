@@ -25,7 +25,8 @@ use serde::Deserialize;
 use crate::{
     error::Error,
     node::{NodeId, RequestId},
-    wire::{PROTOCOL_VERSION, Request, RequestEnvelope, ResponseEnvelope, operation},
+    operation,
+    wire::{PROTOCOL_VERSION, Request, RequestEnvelope, ResponseEnvelope},
 };
 
 /* === Constants === */
@@ -155,9 +156,9 @@ mod tests {
         // `MAX_FRAME_SIZE` -- the host's `FrameReader`
         // (`crates/system/hyphos/src/transport/framing.rs`) discards anything at or
         // beyond it as corrupt. This is the budget that actually governs
-        // `NODE_PAGE_SIZE`; `wire::mesh::MAX_PACKET_SIZE` (the LoRa radio
+        // `NODE_PAGE_SIZE`; `mesh::MAX_PACKET_SIZE` (the LoRa radio
         // budget) does not apply -- see
-        // `wire::mesh::tests::node_page_documents_that_the_mesh_packet_budget_does_not_gate_it`.
+        // `mesh::tests::node_page_documents_that_the_mesh_packet_budget_does_not_gate_it`.
         //
         // Realistic worst case: a full `NODE_PAGE_SIZE` page of two-channel
         // rotators (the fleet's only capability-bearing node type) at the

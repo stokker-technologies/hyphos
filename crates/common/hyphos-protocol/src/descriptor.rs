@@ -293,12 +293,10 @@ mod tests {
     use super::*;
     use crate::{
         contract::Event,
+        mesh::{self, Envelope, MAX_PACKET_SIZE, Message},
         node::{self, NodeId, RequestId, SessionId},
         testing::motion,
-        wire::{
-            PROTOCOL_VERSION,
-            mesh::{self, Envelope, MAX_PACKET_SIZE, Message},
-        },
+        wire::PROTOCOL_VERSION,
     };
 
     const LANES: &[Lane] = &[Lane::new("hyphos.rotator.lane_a", "Lane A"), Lane::new("hyphos.rotator.lane_b", "Lane B")];

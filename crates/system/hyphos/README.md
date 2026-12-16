@@ -65,10 +65,10 @@ The Rust catalog locations are:
 
 | Catalog | Registration | Implementations |
 | --- | --- | --- |
-| Node identifiers | `hyphos-protocol/src/nodes/mod.rs` | `GATEWAY`; every other node names itself in its `METADATA` |
-| Runtime requests and responses | `hyphos-protocol/src/wire/mod.rs` | `node.rs`, `gateway.rs` |
-| Operation and event contract | `hyphos-protocol/src/contract.rs` | `wire/gpio.rs`; a node's own contract lives in its crate, such as `examples/feather/nodes/rotator/src/contract.rs` |
-| Runtime operation identifiers | `hyphos-protocol/src/wire/operation.rs` | One table row per runtime operation |
+| Node identifiers | `hyphos-protocol/src/nodes.rs` | `GATEWAY`; every other node names itself in its `METADATA` |
+| Runtime requests and responses | `hyphos-protocol/src/wire.rs` | `node.rs`, `gateway.rs`, `mesh.rs` (radio framing) |
+| Operation and event contract | `hyphos-protocol/src/contract.rs` | `gpio.rs`; a node's own contract lives in its crate, such as `examples/feather/nodes/rotator/src/contract.rs` |
+| Runtime operation identifiers | `hyphos-protocol/src/operation.rs` | One table row per runtime operation |
 | Node operation handlers | `examples/feather/nodes/<node>/src/lib.rs` | One file per operation under `operations/` |
 | FeatherWings | `examples/feather/board/src/wings/mod.rs` | One file per wing: wiring, declaration, driver |
 

@@ -68,14 +68,12 @@ use hyphos_protocol::{
     descriptor::{DESCRIPTOR_CHUNK, Descriptor, MESH_DESCRIPTOR_CHUNK},
     diagnostics::JournalEvent,
     error::Error,
+    gateway,
     node::{self as wire_node, NodeDescription, NodeId, NodeInfo, NodeStatus, NodeSummary, RUNTIME_VERSION, RequestId, SessionId},
     nodes,
+    operation::{OperationRequest, OperationSet},
     peripheral::{MAX_PERIPHERALS, PeripheralStatus},
-    wire::{
-        self, Event, PROTOCOL_VERSION, Response, gateway,
-        operation::{OperationRequest, OperationSet},
-    },
-    wire::{EventPayload, InvocationEvent},
+    wire::{self, Event, EventPayload, InvocationEvent, PROTOCOL_VERSION, Response},
 };
 
 /* === Constants === */

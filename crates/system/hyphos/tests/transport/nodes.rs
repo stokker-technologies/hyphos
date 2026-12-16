@@ -51,7 +51,7 @@ async fn connected_enum_identity() {
             hyphos_protocol::node::Response::Description(hyphos_protocol::node::NodeDescription {
                 info,
                 peripherals: heapless::Vec::new(),
-                operations: hyphos_protocol::wire::operation::OperationSet::EMPTY,
+                operations: hyphos_protocol::operation::OperationSet::EMPTY,
             })
             .into()
         });
@@ -93,7 +93,7 @@ async fn remote_handle_correlation() {
             let response = hyphos_protocol::node::Response::Description(hyphos_protocol::node::NodeDescription {
                 info: testing::info(request.destination),
                 peripherals: heapless::Vec::new(),
-                operations: hyphos_protocol::wire::operation::OperationSet::EMPTY,
+                operations: hyphos_protocol::operation::OperationSet::EMPTY,
             });
             testing::send_response(&mut device, request.request_id, response.into()).await;
         }
@@ -117,7 +117,7 @@ async fn remote_handle_correlation() {
             hyphos_protocol::node::Response::Description(hyphos_protocol::node::NodeDescription {
                 info: testing::info(NodeId(100_001)),
                 peripherals: heapless::Vec::new(),
-                operations: hyphos_protocol::wire::operation::OperationSet::EMPTY,
+                operations: hyphos_protocol::operation::OperationSet::EMPTY,
             })
             .into(),
         )

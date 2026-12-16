@@ -57,12 +57,10 @@ use hyphos_protocol::{
     contract::{Admission, Metadata, OPERATION_BASE, OperationCall, decode_payload},
     error::Error,
     gateway, gpio,
+    mesh::{Envelope, Message},
     node::{self, AuxGpioAccess, AuxGpioMode, FirmwareVersion, NodeDescription, NodeId, NodeInfo, RUNTIME_VERSION, RequestId, SessionId},
     nodes,
-    wire::{
-        PROTOCOL_VERSION, Request, RequestEnvelope, Response,
-        mesh::{Envelope, Message},
-    },
+    wire::{PROTOCOL_VERSION, Request, RequestEnvelope, Response},
 };
 
 /* === Constants === */
@@ -152,7 +150,7 @@ impl Leaf {
                     firmware: RUNTIME_VERSION,
                 },
                 peripherals: heapless::Vec::new(),
-                operations: hyphos_protocol::wire::operation::OperationSet::EMPTY,
+                operations: hyphos_protocol::operation::OperationSet::EMPTY,
             })
             .into(),
             Request::Node(node::Request::Status(_)) => node::Response::Status(node::NodeStatus {
@@ -636,7 +634,7 @@ fn node_answers_radio_requests() {
     let description = answered(&air, 2).expect("the node answers its own request");
     assert_eq!(description.info.id, NODE);
     // Without routing, the node does not list `gateway.nodes`.
-    assert!(!description.operations.contains(<gateway::Nodes as hyphos_protocol::wire::operation::OperationRequest>::OPERATION));
+    assert!(!description.operations.contains(<gateway::Nodes as hyphos_protocol::operation::OperationRequest>::OPERATION));
 }
 
 #[test]
@@ -651,5 +649,5 @@ fn gateway_is_a_node() {
     });
     let description = answered(&air, 4).expect("the gateway answers its own request");
     assert_eq!(description.info.id, GATEWAY);
-    assert!(description.operations.contains(<gateway::Nodes as hyphos_protocol::wire::operation::OperationRequest>::OPERATION));
+    assert!(description.operations.contains(<gateway::Nodes as hyphos_protocol::operation::OperationRequest>::OPERATION));
 }

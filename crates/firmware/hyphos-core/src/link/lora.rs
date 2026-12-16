@@ -27,7 +27,7 @@ use lora_phy::{
 
 // Local Imports
 use super::{Link, LinkCapabilities, LinkError, SendTiming, airtime::DutyCycle, elapsed_ms, turnaround};
-use hyphos_protocol::wire::mesh::MAX_PACKET_SIZE;
+use hyphos_protocol::mesh::MAX_PACKET_SIZE;
 
 /* === Constants === */
 

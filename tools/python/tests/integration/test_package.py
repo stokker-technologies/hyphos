@@ -101,9 +101,9 @@ class PackageTests(unittest.TestCase):
         (root / "Cargo.toml").write_text('[workspace.package]\nversion = "0.1.5"\n')
         (root / "tools").mkdir()
         (root / "tools/project.toml").write_text(PROJECT)
-        protocol = root / "crates/common/hyphos-protocol/src/wire"
+        protocol = root / "crates/common/hyphos-protocol/src"
         protocol.mkdir(parents=True)
-        (protocol / "mod.rs").write_text("pub const PROTOCOL_VERSION: u8 = 22;\n")
+        (protocol / "wire.rs").write_text("pub const PROTOCOL_VERSION: u8 = 22;\n")
         converter = root / "converter"
         converter.write_bytes(b"prepared converter")
         built = root / "target/build/dev/fixture"

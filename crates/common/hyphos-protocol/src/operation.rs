@@ -31,10 +31,13 @@ use serde::{
 };
 
 // Local Imports
-use super::{EventPayload, InvocationEvent, Request, Response, gateway, node};
 use crate::{
     contract::{NodeEvent, OPERATION_BASE, OPERATION_END, OPERATION_LAST, OperationCall, Payload},
     error::Error,
+};
+use crate::{
+    gateway, node,
+    wire::{EventPayload, InvocationEvent, Request, Response},
 };
 
 /* === Constants === */
@@ -412,9 +415,10 @@ mod tests {
     use super::*;
     use crate::{
         codec::{RequestFrame, RequestHeader, decode_request_frame},
+        mesh,
         node::{InvocationId, NodeId, RequestId},
         testing::motion,
-        wire::{Event, PROTOCOL_VERSION, mesh},
+        wire::{Event, PROTOCOL_VERSION},
     };
 
     fn encode<T: Serialize>(value: &T) -> std::vec::Vec<u8> {

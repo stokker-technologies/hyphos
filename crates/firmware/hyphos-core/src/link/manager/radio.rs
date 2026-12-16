@@ -42,11 +42,9 @@ use hyphos_protocol::{
     diagnostics::JournalEvent,
     error::Error,
     gateway,
+    mesh::{self, Envelope, Frame, Message},
     node::{self as wire_node, EventId, InvocationState, NodeDescription, NodeId, NodeInfo, RequestId, SessionId},
-    wire::{
-        Event, EventPayload, PROTOCOL_VERSION, Request, RequestEnvelope, Response,
-        mesh::{self, Envelope, Frame, Message},
-    },
+    wire::{Event, EventPayload, PROTOCOL_VERSION, Request, RequestEnvelope, Response},
 };
 
 /* === Constants === */
@@ -837,7 +835,7 @@ mod tests {
 
             peripherals: heapless::Vec::new(),
 
-            operations: hyphos_protocol::wire::operation::OperationSet::EMPTY,
+            operations: hyphos_protocol::operation::OperationSet::EMPTY,
         }
     }
 
@@ -893,7 +891,7 @@ mod tests {
 
             peripherals: heapless::Vec::new(),
 
-            operations: hyphos_protocol::wire::operation::OperationSet::EMPTY,
+            operations: hyphos_protocol::operation::OperationSet::EMPTY,
         };
 
         assert_eq!(

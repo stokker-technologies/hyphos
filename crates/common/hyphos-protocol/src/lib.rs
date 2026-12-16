@@ -13,6 +13,10 @@
 
 /* === Modules === */
 
+// Defines the request conversion macro before the modules that use it.
+#[macro_use]
+mod conversion;
+
 #[cfg(feature = "std")]
 pub mod call;
 pub mod codec;
@@ -20,7 +24,12 @@ pub mod contract;
 pub mod descriptor;
 pub mod diagnostics;
 pub mod error;
+pub mod gateway;
+pub mod gpio;
+pub mod mesh;
+pub mod node;
 pub mod nodes;
+pub mod operation;
 pub mod peripheral;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
@@ -31,7 +40,6 @@ pub mod wire;
 
 pub use error::{Error, Result};
 pub use postcard_schema as schema;
-pub use wire::{gateway, gpio, node};
 
 #[doc(hidden)]
 pub mod __private {

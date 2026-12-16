@@ -37,7 +37,7 @@ use core::future::Future;
 use embassy_time::{Duration, Instant, Timer};
 
 // Local Imports
-use hyphos_protocol::wire::mesh::{self, Envelope, Frame, MAX_PACKET_SIZE};
+use hyphos_protocol::mesh::{self, Envelope, Frame, MAX_PACKET_SIZE};
 
 /* === Constants === */
 
