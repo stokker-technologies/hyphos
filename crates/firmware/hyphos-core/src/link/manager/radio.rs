@@ -52,7 +52,9 @@ use hyphos_protocol::{
 const MAINTENANCE_INTERVAL_MS: u64 = 30_000;
 const INVOCATION_EVENT_POLL_INTERVAL_MS: u64 = 250;
 const RECEIVE_SLICE: Duration = Duration::from_millis(250);
-const ROUTING_RECEIVE_SLICE: Duration = Duration::from_millis(50);
+/// How long a routing node listens before it checks for host requests again, which bounds how long one waits for
+/// the radio. A window is never cut short mid-SPI, and the SX127x finishes a packet whose preamble it already heard.
+const ROUTING_RECEIVE_SLICE: Duration = Duration::from_millis(10);
 const BROADCAST_REPLY_JITTER_MS: u64 = 500;
 
 /* === Macros === */
