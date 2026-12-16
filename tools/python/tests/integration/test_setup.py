@@ -59,6 +59,31 @@ class SetupTests(unittest.TestCase):
                 with self.assertRaises(RuntimeError):
                     native["temporary_root"](workspace)
 
+    def test_cache_plan_falls_back_by_prefix_and_skips_unused_tools(self):
+        native = runpy.run_path(str(ROOT / "tools/python/src/hyphos_tools/ci/native.py"))
+        caches = {
+            "mise": {"key": "hyphos-v1-mise-Linux-X64-<RUNNER_IMAGE_ID>-<MISE_TOOLS_ID>-<MISE_ROOT_ID>-abc", "path": "<MISE_DATA_DIR>"},
+            "cargo_downloads": {"key": "hyphos-v1-cargo-Linux-X64-abc", "path": ".cache/cargo/registry/"},
+            "sccache": {"key": "hyphos-v1-sccache-Linux-X64-dev-abc", "path": ".cache/sccache/"},
+        }
+        product = native["cache_plan"](caches, {"MISE_ENABLE_TOOLS": "python,rust,sccache,uv"})
+        self.assertEqual(product["mise"]["restore-keys"], "hyphos-v1-mise-Linux-X64-<RUNNER_IMAGE_ID>-<MISE_TOOLS_ID>-<MISE_ROOT_ID>-")
+        self.assertEqual(product["cargo_downloads"]["restore-keys"], "hyphos-v1-cargo-Linux-X64-")
+        self.assertEqual(product["sccache"]["restore-keys"], "hyphos-v1-sccache-Linux-X64-dev-")
+        tests = native["cache_plan"](caches, {"MISE_ENABLE_TOOLS": "python,rust,sccache,uv", "COMPILER_CACHE_KIND": "tests"})
+        self.assertEqual(tests["sccache"]["key"], "hyphos-v1-sccache-Linux-X64-tests-dev-abc")
+        self.assertEqual(
+            tests["sccache"]["restore-keys"].splitlines(),
+            ["hyphos-v1-sccache-Linux-X64-tests-dev-", "hyphos-v1-sccache-Linux-X64-dev-abc", "hyphos-v1-sccache-Linux-X64-dev-"],
+        )
+        self.assertEqual(set(native["cache_plan"](caches, {"MISE_ENABLE_TOOLS": "python,rust,uv"})), {"mise", "cargo_downloads"})
+        self.assertEqual(set(native["cache_plan"](caches, {"MISE_ENABLE_TOOLS": "python,uv"})), {"mise"})
+        identifiers = {
+            native["roots"]({"MISE_ENABLE_TOOLS": tools}, Path("w"), Path("h"), "unix")["MISE_TOOLS_ID"]
+            for tools in ("uv,python", "python,uv", "python,rust")
+        }
+        self.assertEqual(len(identifiers), 2)
+
     def test_download_retries_transient_failure(self):
         native = runpy.run_path(str(ROOT / "tools/python/src/hyphos_tools/ci/native.py"))
         responses = [urllib.error.HTTPError(URL, 503, "unavailable", Message(), None), io.BytesIO(PAYLOAD)]

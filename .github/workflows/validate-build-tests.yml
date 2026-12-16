@@ -24,7 +24,7 @@ env:
   CARGO_BUILD_JOBS: '6'
 jobs:
   build_tests:
-    name: Build / Tests (${{ matrix.platform }})
+    name: Tests (${{ matrix.platform }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 120
     env:
@@ -42,7 +42,7 @@ jobs:
       uses: ./.github/actions/setup
       with:
         platform: ${{ runner.os == 'Windows' && 'windows' || 'unix' }}
-        caches: '{"mise": {"key": "hyphos-v1-mise-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(''mise.lock'') }}-<RUNNER_IMAGE_ID>-<MISE_ROOT_ID>",
+        caches: '{"mise": {"key": "hyphos-v1-mise-${{ runner.os }}-${{ runner.arch }}-<RUNNER_IMAGE_ID>-<MISE_TOOLS_ID>-<MISE_ROOT_ID>-${{ hashFiles(''mise.lock'') }}",
           "path": "<MISE_DATA_DIR>"}, "cargo_downloads": {"key": "hyphos-v1-cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(''Cargo.lock'')
           }}", "path": ".cache/cargo/registry/\n.cache/cargo/git/"}, "uv": {"key": "hyphos-v1-uv-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(''uv.lock'',
           ''mise.lock'') }}", "path": ".cache/uv/"}, "sccache": {"key": "hyphos-v1-sccache-${{ runner.os }}-${{ runner.arch }}-${{ env.PROFILE

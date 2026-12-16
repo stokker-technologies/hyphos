@@ -109,7 +109,7 @@ installs, the `thumbv6m-none-eabi` firmware ZIP, wheels, the compliance ZIP,
 `release.json` and `SHA256SUMS`. Release verification installs the published
 CLI through mise. The CLI crate does not publish to crates.io.
 
-Use one pull request into `dev` and squash immediately when provider protections permit it. Ordinary dev pushes run quick checks and Product Build only; reviews run tests and packaging. Release reviews run the full release gate and rehearsal on the exact tree that is tagged. Never bypass existing protections. Nightly publication waits for build and package while suites run independently; a started publisher is never cancelled.
+Use one pull request into `dev` and squash immediately when provider protections permit it. Ordinary dev pushes run the checks and the Product and Tests builds, which save the caches reviews restore; reviews also run tests and packaging. Only dev saves caches, and Check / CI / Caches keeps the newest cache of each family. Release reviews run the full release gate and rehearsal on the exact tree that is tagged. Never bypass existing protections. Nightly publication waits for build and package while suites run independently; a started publisher is never cancelled.
 
 ## Reporting Issues
 
