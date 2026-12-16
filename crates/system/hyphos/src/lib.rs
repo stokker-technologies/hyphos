@@ -50,7 +50,7 @@ pub use hyphos_protocol::error::Error as RequestError;
 pub use hyphos_protocol::gpio;
 pub use hyphos_protocol::node::{AuxGpioId, AuxGpioMode};
 pub use hyphos_protocol::nodes::{self as kinds, MAX_NODE_IDENTIFIER, NodeIdentifier};
-pub use hyphos_protocol::wire::operation::{OperationRequest, OperationSet, RuntimeOperation};
+pub use hyphos_protocol::operation::{OperationRequest, OperationSet, RuntimeOperation};
 pub use hyphos_protocol::wire::{Request, Response};
 
 #[cfg(feature = "host")]

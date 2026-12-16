@@ -132,7 +132,7 @@ pub struct NodeDescription {
     pub peripherals: heapless::Vec<PeripheralStatus, MAX_PERIPHERALS>,
 
     /// The runtime operations this node serves; `node.catalog` lists the node's own operations and events.
-    pub operations: super::operation::OperationSet,
+    pub operations: crate::operation::OperationSet,
 }
 
 /// The lanes an invocation holds, as a bit set over lane identifiers.

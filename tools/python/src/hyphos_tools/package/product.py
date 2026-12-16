@@ -263,7 +263,7 @@ def archive_executable(source: Path, binary: str, output: Path) -> None:
 
 def protocol_version() -> int:
     """The Wire Protocol Version The Firmware Speaks, Read From Its Single Definition."""
-    source = (ROOT / "crates/common/hyphos-protocol/src/wire/mod.rs").read_text(encoding="utf-8")
+    source = (ROOT / "crates/common/hyphos-protocol/src/wire.rs").read_text(encoding="utf-8")
     match = re.search(r"pub const PROTOCOL_VERSION: u8 = ([0-9]+);", source)
     if match is None:
         raise policy.ToolError("the wire protocol version is not declared in hyphos-protocol")

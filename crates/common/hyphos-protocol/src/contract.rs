@@ -53,7 +53,7 @@ pub const OPERATION_LAST: u8 = OPERATION_END - 1;
 pub const MAX_OPERATIONS: usize = (OPERATION_END - OPERATION_BASE) as usize;
 
 /// The largest encoded operation request, response or event body.
-pub const MAX_PAYLOAD: usize = crate::wire::mesh::MAX_PACKET_SIZE;
+pub const MAX_PAYLOAD: usize = crate::mesh::MAX_PACKET_SIZE;
 
 /// The longest dotted operation or event identifier.
 pub const MAX_IDENTIFIER: usize = 48;

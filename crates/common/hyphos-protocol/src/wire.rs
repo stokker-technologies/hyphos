@@ -7,17 +7,9 @@
  * ***
  */
 
-// Transport-independent request and response messages.
+// The framed messages every link carries: envelopes, requests, responses and events, and the protocol version.
 
 /* === Modules === */
-
-#[macro_use]
-mod conversion;
-pub mod gateway;
-pub mod gpio;
-pub mod mesh;
-pub mod node;
-pub mod operation;
 
 /* === Re-Exports === */
 
@@ -32,7 +24,8 @@ use serde::{Deserialize, Serialize};
 use crate::{
     contract::{NodeEvent, OperationCall},
     error::Error,
-    node::{EventId, InvocationId, InvocationState, NodeId, RequestId},
+    gateway,
+    node::{self, EventId, InvocationId, InvocationState, NodeId, RequestId},
 };
 
 /* === Constants === */

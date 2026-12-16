@@ -462,9 +462,9 @@ mod tests {
             },
             peripherals: current_rotator_peripherals(),
             // Every operation, so the set's size is its worst case.
-            operations: crate::wire::operation::OPERATIONS
+            operations: crate::operation::OPERATIONS
                 .iter()
-                .fold(crate::wire::operation::OperationSet::EMPTY, crate::wire::operation::OperationSet::with),
+                .fold(crate::operation::OperationSet::EMPTY, crate::operation::OperationSet::with),
         };
         let envelope = Envelope {
             version: PROTOCOL_VERSION,

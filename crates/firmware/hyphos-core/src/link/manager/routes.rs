@@ -683,7 +683,7 @@ mod tests {
         NodeDescription {
             info: info(id),
             peripherals: heapless::Vec::new(),
-            operations: hyphos_protocol::wire::operation::OperationSet::EMPTY,
+            operations: hyphos_protocol::operation::OperationSet::EMPTY,
         }
     }
 

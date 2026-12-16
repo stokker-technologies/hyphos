@@ -23,7 +23,7 @@ use embassy_time::{Duration, Instant, Timer};
 
 // Local Imports
 use super::{Link, LinkCapabilities, LinkError, turnaround};
-use hyphos_protocol::wire::mesh::{self, Envelope, MAX_PACKET_SIZE};
+use hyphos_protocol::mesh::{self, Envelope, MAX_PACKET_SIZE};
 
 /* === Constants === */
 
