@@ -301,6 +301,11 @@ hide = true
 description = "Install Selected Native CI Prerequisites"
 run = "python tools/python/src/hyphos_tools/ci/bootstrap.py"
 
+[tasks."ci:prune-caches"]
+hide = true
+description = "Delete Superseded and Closed Review Caches"
+run = "{{vars.tools}} hyphos_tools.ci.cache_prune"
+
 [tasks."ci:release-mode"]
 hide = true
 description = "Decide Whether Release Tags, Refreshes the Standing Review, or Skips"

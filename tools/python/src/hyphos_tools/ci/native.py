@@ -84,6 +84,9 @@ def roots(environment, workspace, home, platform):
         "MISE_ROOT_ID": hashlib.sha256(str(data.resolve()).encode()).hexdigest(),
         "WORKSPACE_ROOT_ID": hashlib.sha256(str(workspace.resolve()).encode()).hexdigest(),
         "RUNNER_IMAGE_ID": environment.get("ImageOS", os.name) + "-" + environment.get("ImageVersion", "self"),
+        # Jobs Enable Different Tools, So Each Tool Set Keeps Its Own Installation Cache; the Prefix Keeps Its Family Apart When Pruning.
+        "MISE_TOOLS_ID": "tools"
+        + hashlib.sha256(",".join(sorted(environment.get("MISE_ENABLE_TOOLS", "").split(","))).encode()).hexdigest()[:16],
     }
 
 
@@ -361,11 +364,17 @@ def rustup():
 
 
 def cache_plan(caches, environment):
-    """Give Independent Compiler Builds Their Own Cache Before Product Fallbacks."""
+    """Fall Back to the Newest Cache of Each Prefix, and Give Each Compiler Use Its Own Cache Before Product Fallbacks."""
+    # Keys End in the Digest of Their Inputs; Without an Exact Match, Restore the Newest Entry Sharing Everything Before It.
+    caches = {name: {"restore-keys": cache["key"].rsplit("-", 1)[0] + "-"} | cache for name, cache in caches.items()}
+    # A Job Without the Tool Would Save a Stale Fallback Under a New Key Before the Jobs That Fill It.
+    tools = set(environment.get("MISE_ENABLE_TOOLS", "").split(","))
+    unused = {"sccache"} - tools | ({"cargo_downloads"} if "rust" not in tools else set())
+    caches = {name: cache for name, cache in caches.items() if name not in unused}
     kind = environment.get("COMPILER_CACHE_KIND", "product")
     if kind == "product" or "sccache" not in caches:
         return caches
-    if kind not in {"tests", "bench"}:
+    if kind not in {"coverage", "tests", "bench"}:
         raise ValueError(f"unknown compiler cache kind: {kind}")
 
     product = caches["sccache"]
@@ -373,7 +382,7 @@ def cache_plan(caches, environment):
     if kind == "bench":
         prefix = prefix.rsplit("-", 1)[0] + "-bench"
     prefix = f"{prefix}-{kind}-{toolchain}-"
-    restore = [prefix, product["key"], *product.get("restore-keys", "").splitlines()]
+    restore = [prefix, product["key"], *product["restore-keys"].splitlines()]
     compiler = product | {"key": prefix + dependencies, "restore-keys": "\n".join(restore)}
     return caches | {"sccache": compiler}
 
@@ -399,7 +408,7 @@ def main():
                 for name, cache in caches.items():
                     for field in ("path", "key", "restore-keys"):
                         value = cache.get(field, "")
-                        for variable in ("MISE_DATA_DIR", "MISE_ROOT_ID", "WORKSPACE_ROOT_ID", "RUNNER_IMAGE_ID"):
+                        for variable in ("MISE_DATA_DIR", "MISE_ROOT_ID", "MISE_TOOLS_ID", "WORKSPACE_ROOT_ID", "RUNNER_IMAGE_ID"):
                             value = value.replace("<" + variable + ">", os.environ[variable])
                         if field == "path" and not value.strip():
                             raise ValueError(f"cache path is empty: {name}")

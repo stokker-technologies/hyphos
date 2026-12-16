@@ -105,13 +105,13 @@ def close(graph: dict, selected: set[str]) -> set[str]:
 
 
 def scope(selected: set[str], value: str = "", graph: set[str] | None = None) -> set[str]:
-    """Keep Only Quick Checks and Product Compilation on Dev Pushes; Only a Release Review Rehearses Publication."""
+    """Dev Pushes Run Every Job That Fills a Cache Reviews Restore; Only a Release Review Rehearses Publication."""
     if value == "release":
         # A Release Review Proves the Complete Graph and Rehearses Publication, So Its Merge Is All That Remains.
         return set(graph) if graph is not None else _jobs(PLAN)
     selected = selected - {"rehearsal"}
     if value == "build":
-        return selected & {"check", "build_product"}
+        return selected & {"check", "build_product", "build_tests"}
     if value in ("draft", "closed"):
         # Draft and Closed Reviews Run No Jobs; Only the Ready Review's Validation Counts as Evidence.
         return set()

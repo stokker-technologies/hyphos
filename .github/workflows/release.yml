@@ -72,7 +72,7 @@ jobs:
       uses: ./.github/actions/setup
       with:
         platform: ${{ runner.os == 'Windows' && 'windows' || 'unix' }}
-        caches: '{"mise": {"key": "hyphos-v1-mise-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(''mise.lock'') }}-<RUNNER_IMAGE_ID>-<MISE_ROOT_ID>",
+        caches: '{"mise": {"key": "hyphos-v1-mise-${{ runner.os }}-${{ runner.arch }}-<RUNNER_IMAGE_ID>-<MISE_TOOLS_ID>-<MISE_ROOT_ID>-${{ hashFiles(''mise.lock'') }}",
           "path": "<MISE_DATA_DIR>"}, "cargo_downloads": {"key": "hyphos-v1-cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(''Cargo.lock'')
           }}", "path": ".cache/cargo/registry/\n.cache/cargo/git/"}, "uv": {"key": "hyphos-v1-uv-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(''uv.lock'',
           ''mise.lock'') }}", "path": ".cache/uv/"}, "sccache": {"key": "hyphos-v1-sccache-${{ runner.os }}-${{ runner.arch }}-${{ env.PROFILE
@@ -153,7 +153,7 @@ jobs:
       review_version: ${{ steps.review.outputs.review_version }}
     needs:
     - mode
-    if: always() && (needs.mode.outputs.mode == 'tag' || startsWith(github.ref, 'refs/tags/v'))
+    if: (needs.mode.outputs.mode == 'tag' || startsWith(github.ref, 'refs/tags/v')) && !cancelled()
   tag:
     # Merging The Rehearsed Release Review Is The Release; Tagging Needs Only Its Validation Evidence.
     name: Release / Tag
@@ -176,7 +176,7 @@ jobs:
       uses: ./.github/actions/setup
       with:
         platform: ${{ runner.os == 'Windows' && 'windows' || 'unix' }}
-        caches: '{"mise": {"key": "hyphos-v1-mise-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(''mise.lock'') }}-<RUNNER_IMAGE_ID>-<MISE_ROOT_ID>",
+        caches: '{"mise": {"key": "hyphos-v1-mise-${{ runner.os }}-${{ runner.arch }}-<RUNNER_IMAGE_ID>-<MISE_TOOLS_ID>-<MISE_ROOT_ID>-${{ hashFiles(''mise.lock'') }}",
           "path": "<MISE_DATA_DIR>"}, "cargo_downloads": {"key": "hyphos-v1-cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(''Cargo.lock'')
           }}", "path": ".cache/cargo/registry/\n.cache/cargo/git/"}, "uv": {"key": "hyphos-v1-uv-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(''uv.lock'',
           ''mise.lock'') }}", "path": ".cache/uv/"}, "sccache": {"key": "hyphos-v1-sccache-${{ runner.os }}-${{ runner.arch }}-${{ env.PROFILE
@@ -231,9 +231,9 @@ jobs:
     needs:
     - mode
     - validated
-    if: always() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.mode.outputs.mode == 'tag'
+    if: needs.mode.outputs.mode == 'tag' && !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
   publish:
-    name: Release / Publish
+    name: Release
     uses: ./.github/workflows/publish.yml
     needs:
     - validated
@@ -241,7 +241,7 @@ jobs:
       channel: stable
       profile: release
       build-run: ${{ needs.validated.outputs.review_run }}
-    if: always() && needs.validated.result == 'success' && startsWith(github.ref, 'refs/tags/v')
+    if: needs.validated.result == 'success' && !cancelled() && startsWith(github.ref, 'refs/tags/v')
     permissions:
       contents: write
       actions: read
@@ -255,7 +255,7 @@ jobs:
     needs:
     - validated
     - publish
-    if: always() && needs.validated.result == 'success' && needs.publish.result == 'success' && startsWith(github.ref, 'refs/tags/v')
+    if: needs.validated.result == 'success' && !cancelled() && needs.publish.result == 'success' && startsWith(github.ref, 'refs/tags/v')
     environment: release
     permissions:
       contents: read
@@ -296,7 +296,7 @@ jobs:
         env.PROFILE }}-python-windows.tar.zst --profile ${{ env.PROFILE }}
     - run: mise run release:publish:python
   verify:
-    name: Release / Verify
+    name: Release
     uses: ./.github/workflows/verify.yml
     needs:
     - validated
@@ -306,7 +306,7 @@ jobs:
       channel: stable
       profile: release
       build-run: ${{ needs.validated.outputs.review_run }}
-    if: always() && needs.publish.result == 'success' && needs.publish_pypi.result == 'success'
+    if: needs.publish.result == 'success' && !cancelled() && needs.publish_pypi.result == 'success'
     permissions:
       contents: read
       actions: read

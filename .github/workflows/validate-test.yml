@@ -24,7 +24,7 @@ env:
   CARGO_BUILD_JOBS: '6'
 jobs:
   tests_rust:
-    name: Test / Library / ${{ matrix.display }} (${{ matrix.platform }})
+    name: Library / ${{ matrix.display }} (${{ matrix.platform }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 120
     env:
@@ -41,7 +41,7 @@ jobs:
       uses: ./.github/actions/setup
       with:
         platform: ${{ runner.os == 'Windows' && 'windows' || 'unix' }}
-        caches: '{"mise": {"key": "hyphos-v1-mise-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(''mise.lock'') }}-<RUNNER_IMAGE_ID>-<MISE_ROOT_ID>",
+        caches: '{"mise": {"key": "hyphos-v1-mise-${{ runner.os }}-${{ runner.arch }}-<RUNNER_IMAGE_ID>-<MISE_TOOLS_ID>-<MISE_ROOT_ID>-${{ hashFiles(''mise.lock'') }}",
           "path": "<MISE_DATA_DIR>"}, "cargo_downloads": {"key": "hyphos-v1-cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(''Cargo.lock'')
           }}", "path": ".cache/cargo/registry/\n.cache/cargo/git/"}, "uv": {"key": "hyphos-v1-uv-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(''uv.lock'',
           ''mise.lock'') }}", "path": ".cache/uv/"}, "sccache": {"key": "hyphos-v1-sccache-${{ runner.os }}-${{ runner.arch }}-${{ env.PROFILE
@@ -116,7 +116,7 @@ jobs:
           layer: acceptance
           display: Acceptance
   tests_python:
-    name: Test / Bindings / Python (${{ matrix.platform }})
+    name: Bindings / Python (${{ matrix.platform }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 120
     env:
@@ -133,7 +133,7 @@ jobs:
       uses: ./.github/actions/setup
       with:
         platform: ${{ runner.os == 'Windows' && 'windows' || 'unix' }}
-        caches: '{"mise": {"key": "hyphos-v1-mise-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(''mise.lock'') }}-<RUNNER_IMAGE_ID>-<MISE_ROOT_ID>",
+        caches: '{"mise": {"key": "hyphos-v1-mise-${{ runner.os }}-${{ runner.arch }}-<RUNNER_IMAGE_ID>-<MISE_TOOLS_ID>-<MISE_ROOT_ID>-${{ hashFiles(''mise.lock'') }}",
           "path": "<MISE_DATA_DIR>"}, "cargo_downloads": {"key": "hyphos-v1-cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(''Cargo.lock'')
           }}", "path": ".cache/cargo/registry/\n.cache/cargo/git/"}, "uv": {"key": "hyphos-v1-uv-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(''uv.lock'',
           ''mise.lock'') }}", "path": ".cache/uv/"}, "sccache": {"key": "hyphos-v1-sccache-${{ runner.os }}-${{ runner.arch }}-${{ env.PROFILE
@@ -188,7 +188,7 @@ jobs:
         - platform: windows
           runner: windows-latest
   tests_tooling:
-    name: Test / Tooling / Python (${{ matrix.platform }})
+    name: Tooling / Python (${{ matrix.platform }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 120
     env:
@@ -205,7 +205,7 @@ jobs:
       uses: ./.github/actions/setup
       with:
         platform: ${{ runner.os == 'Windows' && 'windows' || 'unix' }}
-        caches: '{"mise": {"key": "hyphos-v1-mise-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(''mise.lock'') }}-<RUNNER_IMAGE_ID>-<MISE_ROOT_ID>",
+        caches: '{"mise": {"key": "hyphos-v1-mise-${{ runner.os }}-${{ runner.arch }}-<RUNNER_IMAGE_ID>-<MISE_TOOLS_ID>-<MISE_ROOT_ID>-${{ hashFiles(''mise.lock'') }}",
           "path": "<MISE_DATA_DIR>"}, "cargo_downloads": {"key": "hyphos-v1-cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(''Cargo.lock'')
           }}", "path": ".cache/cargo/registry/\n.cache/cargo/git/"}, "uv": {"key": "hyphos-v1-uv-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(''uv.lock'',
           ''mise.lock'') }}", "path": ".cache/uv/"}, "sccache": {"key": "hyphos-v1-sccache-${{ runner.os }}-${{ runner.arch }}-${{ env.PROFILE

@@ -41,10 +41,10 @@ ROOT = Path(__file__).resolve().parents[4]
 
 
 class ImpactTests(unittest.TestCase):
-    def test_scope_keeps_only_quick_checks_and_product(self):
+    def test_dev_pushes_build_every_cache_reviews_restore(self):
         action = vars(impact)
         selected = {"check", "build_product", "build_tests", "test", "package"}
-        self.assertEqual(action["scope"](selected, "build"), {"check", "build_product"})
+        self.assertEqual(action["scope"](selected, "build"), {"check", "build_product", "build_tests"})
         self.assertEqual(action["scope"](selected), selected)
 
     def test_release_reviews_rehearse_and_closed_or_draft_reviews_run_nothing(self):
