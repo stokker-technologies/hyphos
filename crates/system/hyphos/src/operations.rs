@@ -380,8 +380,8 @@ fn cache() -> &'static Mutex<DescriptorCache> {
 mod tests {
     use hyphos_protocol::{
         contract::{Catalog, Lane},
-        motion,
         peripheral::PeripheralDefinition,
+        testing::motion,
     };
 
     use super::*;
@@ -393,7 +393,7 @@ mod tests {
         assert_eq!(descriptor.admission(), motion::MoveTo::DEFINITION.admission());
         let json = descriptor.to_json().unwrap();
         assert_eq!(OperationDescriptor::from_json(&json).unwrap(), descriptor);
-        assert!(OperationDescriptor::from_json(&json.replace("hyphos.motion.move_to", "Hyphos")).is_err());
+        assert!(OperationDescriptor::from_json(&json.replace("fixture.motion.move_to", "Hyphos")).is_err());
     }
 
     #[test]
@@ -440,9 +440,9 @@ mod tests {
         assert!(descriptor.peripherals[0].required);
         let expected: Vec<_> = motion::OPERATIONS.iter().map(OperationDescriptor::from).collect();
         assert_eq!(descriptor.operations, expected);
-        assert_eq!(descriptor.operation("hyphos.motion.stop").map(|(id, _)| id), Some(OPERATION_BASE + 3));
+        assert_eq!(descriptor.operation("fixture.motion.stop").map(|(id, _)| id), Some(OPERATION_BASE + 3));
         assert_eq!(descriptor.event(OPERATION_BASE), Some(&EventDescriptor::of::<motion::Event>()));
-        assert!(descriptor.operation("hyphos.motion.spin").is_none());
+        assert!(descriptor.operation("fixture.motion.spin").is_none());
         let json = descriptor.to_json().unwrap();
         assert_eq!(NodeDescriptor::from_json(&json).unwrap(), descriptor);
         assert!(NodeDescriptor::decode(&[0xFF]).is_err());

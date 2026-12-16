@@ -14,20 +14,18 @@
 /* === Re-Exports === */
 
 pub use crate::{
-    AuxGpioAccess, AuxGpioError, AuxGpioId, AuxGpioMode, Bootloader, CancelInvocation, ConfigureMotion, Describe, Error, Event,
-    Fingerprint, FirmwareVersion, Identify, InvocationId, InvocationSnapshot, InvocationState, InvocationStatus, JournalEntry,
-    JournalEvent, JournalPage, JournalSummary, Key, Lane, LaneId, LaneSet, LeaseHolder, LeaseStatus, Limits, Mechanics, Metadata,
-    Microsteps, MotionConfiguration, MotionDelta, MotionDescription, MotionKind, MotionResponse, MotionSettings, MotionTarget,
-    MotionTiming, MoveRelative, MoveTo, MoveTogether, NodeDescription, NodeDiagnostics, NodeId, NodeIdentifier, NodeInfo, NodeLabel,
-    NodeResponse, NodeStatus, NodeSummary, Operation, OperationDefinition, PeripheralReport, PeripheralState, PeripheralStatus, Poll,
-    Power, ReadDiagnostics, ReadJournal, Request, RequestDiagnostics, RequestError, RequestId, Response, Restart, Result, SessionId,
-    SetHome, Status, StepperConfiguration, Stop, gpio, kinds,
+    AuxGpioAccess, AuxGpioError, AuxGpioId, AuxGpioMode, Bootloader, CancelInvocation, Describe, Error, Event, Fingerprint,
+    FirmwareVersion, Identify, InvocationId, InvocationSnapshot, InvocationState, InvocationStatus, JournalEntry, JournalEvent,
+    JournalPage, JournalSummary, Key, Lane, LaneId, LaneSet, LeaseHolder, LeaseStatus, Metadata, NodeDescription, NodeDiagnostics, NodeId,
+    NodeIdentifier, NodeInfo, NodeLabel, NodeResponse, NodeStatus, NodeSummary, Operation, OperationDefinition, PeripheralReport,
+    PeripheralState, PeripheralStatus, Poll, ReadDiagnostics, ReadJournal, Request, RequestDiagnostics, RequestError, RequestId, Response,
+    Restart, Result, SessionId, Status, gpio, kinds,
 };
 
 #[cfg(feature = "host")]
 pub use crate::{
-    AxesGuard, Axis, Call, CallError, Candidate, ConnectedNode, DeviceSelector, DiscoveredNode, GatewayNode, Invocation, NodeHandle,
-    NodePage, NodeTarget, RotatorNode, SidecarNode, StepperConfig, UsbDevice, discover, discover_identifier, timing_of, usb_devices,
+    Call, CallError, Candidate, ConnectedNode, DeviceSelector, DiscoveredNode, GatewayNode, Invocation, NodeHandle, NodePage, NodeTarget,
+    UsbDevice, discover, discover_identifier, usb_devices,
 };
 
 #[cfg(feature = "firmware")]

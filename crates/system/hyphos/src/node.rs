@@ -42,7 +42,6 @@ use crate::{
     Error, Result,
     gateway::GatewayNode,
     journal,
-    motion::{self, AxesGuard, Description, StepperConfig},
     operations::OperationDescriptor,
     transport::{Connection, DEFAULT_TIMEOUT, EXTENDED_TIMEOUT, UsbDevice, usb_devices},
 };
@@ -483,14 +482,16 @@ impl NodeHandle {
         Ok(entries)
     }
 
-    pub(crate) async fn configure_aux_gpio(&self, gpio: AuxGpioId, mode: AuxGpioMode) -> Result<()> {
+    /// Sets an auxiliary GPIO through `hyphos.gpio.configure`.
+    pub async fn configure_aux_gpio(&self, gpio: AuxGpioId, mode: AuxGpioMode) -> Result<()> {
         if !gpio.is_valid() {
             return Err(Error::AuxGpio { gpio, reason: AuxGpioError::InvalidId });
         }
         self.call::<gpio::Configure>(&gpio::Configure { gpio, mode }).await.map(drop)
     }
 
-    pub(crate) async fn pulse_aux_gpio(&self, gpio: AuxGpioId, duration: Duration) -> Result<Invocation> {
+    /// Starts a pulse on an auxiliary GPIO through `hyphos.gpio.pulse`; the invocation settles when it ends.
+    pub async fn pulse_aux_gpio(&self, gpio: AuxGpioId, duration: Duration) -> Result<Invocation> {
         if !gpio.is_valid() {
             return Err(Error::AuxGpio { gpio, reason: AuxGpioError::InvalidId });
         }
@@ -565,40 +566,6 @@ impl NodeHandle {
     #[must_use]
     pub fn invocation(&self, id: InvocationId) -> Invocation {
         Invocation { node: self.clone(), id, settled: None }
-    }
-
-    pub(crate) fn lanes() -> impl core::future::Future<Output = Result<Vec<Description>>> {
-        core::future::ready(Ok([0, 1]
-            .into_iter()
-            .map(|lane| Description {
-                lane: LaneId(lane),
-                kind: motion::Kind::Rotational,
-                minimum: 0,
-                maximum: 359_999_999,
-            })
-            .collect()))
-    }
-
-    pub(crate) async fn axes(&self, lanes: Option<&[LaneId]>) -> Result<AxesGuard> {
-        let advertised = Self::lanes().await?;
-        let selected = match lanes {
-            None => advertised,
-            Some(ids) => {
-                let mut selected = Vec::with_capacity(ids.len());
-                for &id in ids {
-                    let description = advertised.iter().find(|description| description.lane == id).copied().ok_or(Error::NotFound)?;
-                    selected.push(description);
-                }
-                selected
-            }
-        };
-        Ok(motion::axes_bundle(self, selected))
-    }
-
-    pub(crate) async fn configure(&self, steppers: &[StepperConfig]) -> Result<()> {
-        let configuration = motion::build_configuration(steppers)?;
-        self.call::<hyphos_protocol::motion::Configure>(&hyphos_protocol::motion::Configure { configuration }).await?;
-        Ok(())
     }
 
     pub(crate) async fn gateway(&self) -> Result<GatewayNode> {
@@ -790,7 +757,7 @@ mod tests {
 
     fn description(coordinator: bool) -> NodeDescription {
         let mut info = testing::info(NodeId(0));
-        info.identifier = crate::kinds::node_identifier(if coordinator { crate::kinds::GATEWAY } else { crate::kinds::SIDECAR }).unwrap();
+        info.identifier = crate::kinds::node_identifier(if coordinator { crate::kinds::GATEWAY } else { "hyphos.sidecar" }).unwrap();
         NodeDescription {
             info,
             peripherals: heapless::Vec::new(),

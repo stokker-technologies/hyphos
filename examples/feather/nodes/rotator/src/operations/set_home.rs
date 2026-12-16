@@ -21,8 +21,8 @@
 use embassy_time::Duration;
 
 // Local Imports
-use super::super::Rotator;
-use hyphos::{Context, Handle, LaneSet, RequestError as Error, motion};
+use super::super::{Rotator, SetHome};
+use hyphos::{Context, Handle, LaneSet, RequestError as Error};
 
 /* === Constants === */
 
@@ -38,19 +38,19 @@ use hyphos::{Context, Handle, LaneSet, RequestError as Error, motion};
 
 /* === Implementations === */
 
-impl Handle<motion::SetHome> for Rotator {
-    fn lanes(&self, request: &motion::SetHome) -> Result<LaneSet, Error> {
+impl Handle<SetHome> for Rotator {
+    fn lanes(&self, request: &SetHome) -> Result<LaneSet, Error> {
         self.lane(request.lane)
     }
 
-    async fn call(&self, cx: &Context<'_, Self>, request: motion::SetHome) -> Result<(), Error> {
+    async fn call(&self, cx: &Context<'_, Self>, request: SetHome) -> Result<(), Error> {
         let mut axis = self.axis(request.lane)?.lock().await;
         if axis.faulted {
             return Err(Error::Unavailable);
         }
         axis.configuration.ok_or(Error::Conflict)?;
         let invocation = cx.invocation();
-        axis.run(cx.diagnostics(), invocation, Duration::from_secs(30), |motor| motor.try_set_home(invocation).map_err(|_| ())).await
+        axis.run(invocation, Duration::from_secs(30), |motor| motor.try_set_home(invocation).map_err(|_| ())).await
     }
 
     async fn cleanup(&self, cx: &Context<'_, Self>) -> Result<(), Error> {

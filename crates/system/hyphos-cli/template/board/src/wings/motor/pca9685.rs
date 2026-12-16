@@ -27,12 +27,12 @@ use embedded_hal_async::i2c::I2c;
 use pwm_pca9685::{Address, ChannelOnOffControl, Error, Pca9685};
 
 // Local Imports
+use super::Microsteps;
 use super::{
     plan::Direction,
     stepper::{Duty, StepTiming, StepperDriver, micros},
 };
 use crate::bus::I2cBatch;
-use hyphos_protocol::motion::Microsteps;
 
 /* === Constants === */
 

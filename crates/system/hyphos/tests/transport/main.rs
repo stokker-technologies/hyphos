@@ -13,7 +13,6 @@
 
 mod connection;
 mod framing;
-mod motion;
 mod node;
 mod nodes;
 

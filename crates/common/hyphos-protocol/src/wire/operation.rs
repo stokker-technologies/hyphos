@@ -412,8 +412,8 @@ mod tests {
     use super::*;
     use crate::{
         codec::{RequestFrame, RequestHeader, decode_request_frame},
-        motion,
         node::{InvocationId, NodeId, RequestId},
+        testing::motion,
         wire::{Event, PROTOCOL_VERSION, mesh},
     };
 

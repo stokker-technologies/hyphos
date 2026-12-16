@@ -21,8 +21,8 @@
 use embassy_time::Duration;
 
 // Local Imports
-use super::super::Rotator;
-use hyphos::{Context, Handle, LaneSet, RequestError as Error, motion};
+use super::super::{Rotator, Stop};
+use hyphos::{Context, Handle, LaneSet, RequestError as Error};
 
 /* === Constants === */
 
@@ -38,19 +38,19 @@ use hyphos::{Context, Handle, LaneSet, RequestError as Error, motion};
 
 /* === Implementations === */
 
-impl Handle<motion::Stop> for Rotator {
-    fn lanes(&self, request: &motion::Stop) -> Result<LaneSet, Error> {
+impl Handle<Stop> for Rotator {
+    fn lanes(&self, request: &Stop) -> Result<LaneSet, Error> {
         // Validated like a lane, but held by nothing: a stop runs beside the move it stops.
         self.lane(request.lane).map(|_| LaneSet::EMPTY)
     }
 
-    async fn call(&self, cx: &Context<'_, Self>, request: motion::Stop) -> Result<(), Error> {
+    async fn call(&self, cx: &Context<'_, Self>, request: Stop) -> Result<(), Error> {
         let lanes = self.lane(request.lane)?;
         cx.cancel(lanes);
         cx.idle(lanes).await;
         let mut axis = self.axis(request.lane)?.lock().await;
         let invocation = cx.invocation();
-        axis.run(cx.diagnostics(), invocation, Duration::from_secs(30), |motor| motor.try_stop(invocation).map_err(|_| ())).await
+        axis.run(invocation, Duration::from_secs(30), |motor| motor.try_stop(invocation).map_err(|_| ())).await
     }
 
     async fn cleanup(&self, cx: &Context<'_, Self>) -> Result<(), Error> {

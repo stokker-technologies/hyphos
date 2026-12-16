@@ -147,7 +147,7 @@ impl Leaf {
         match request {
             Request::Node(node::Request::Describe(_)) => node::Response::Description(NodeDescription {
                 info: NodeInfo {
-                    identifier: nodes::node_identifier(nodes::SIDECAR).unwrap(),
+                    identifier: nodes::node_identifier("hyphos.sidecar").unwrap(),
                     id: self.id,
                     firmware: RUNTIME_VERSION,
                 },
@@ -157,7 +157,7 @@ impl Leaf {
             .into(),
             Request::Node(node::Request::Status(_)) => node::Response::Status(node::NodeStatus {
                 info: NodeInfo {
-                    identifier: nodes::node_identifier(nodes::SIDECAR).unwrap(),
+                    identifier: nodes::node_identifier("hyphos.sidecar").unwrap(),
                     id: self.id,
                     firmware: RUNTIME_VERSION,
                 },

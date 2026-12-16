@@ -28,9 +28,6 @@ pub mod gateway;
 pub mod journal;
 
 #[cfg(feature = "host")]
-pub mod motion;
-
-#[cfg(feature = "host")]
 pub mod node;
 
 #[cfg(feature = "host")]
@@ -63,16 +60,13 @@ pub use error::{Candidate, Error, Result};
 pub use gateway::{GatewayNode, NODE_PAGE_SIZE, NodePage, NodeTarget};
 
 #[cfg(feature = "host")]
-pub use motion::{AxesGuard, Axis, StepperConfig};
-
-#[cfg(feature = "host")]
 pub use node::{DeviceSelector, Invocation, NodeHandle, touch_bootloader};
 
 #[cfg(feature = "host")]
 pub use transport::{UsbDevice, usb_devices};
 
 #[cfg(feature = "host")]
-pub use nodes::{ConnectedNode, DiscoveredNode, RotatorNode, SidecarNode, discover, discover_identifier};
+pub use nodes::{ConnectedNode, DiscoveredNode, discover, discover_identifier};
 
 #[cfg(feature = "firmware")]
 pub use hyphos_core::node::{Context, Handle, MAX_QUEUED, MAX_RECORDS, Node, Operations, WORKERS};
@@ -80,10 +74,6 @@ pub use hyphos_core::node::{Context, Handle, MAX_QUEUED, MAX_RECORDS, Node, Oper
 #[cfg(not(feature = "host"))]
 pub use hyphos_protocol::error::Error;
 
-pub use hyphos_protocol::motion::{
-    Configure as ConfigureMotion, Delta as MotionDelta, MoveRelative, MoveTo, MoveTogether, Response as MotionResponse, SetHome,
-    Settings as MotionSettings, StepperConfiguration, Stop, Target as MotionTarget,
-};
 pub use hyphos_protocol::node::Response as NodeResponse;
 pub use hyphos_protocol::node::{
     AuxGpioAccess, AuxGpioError, Bootloader, FirmwareVersion, LeaseHolder, LeaseStatus, NodeDescription, NodeId, NodeInfo, NodeStatus,
@@ -104,12 +94,6 @@ pub use hyphos_core::node::Origin;
 
 pub use hyphos_protocol::diagnostics::{JOURNAL_PAGE_SIZE, JournalEntry, JournalPage, JournalSummary, NodeDiagnostics, RequestDiagnostics};
 
-#[cfg(not(feature = "host"))]
-pub use hyphos_protocol::motion;
-pub use hyphos_protocol::motion::{
-    Configuration as MotionConfiguration, Description as MotionDescription, Kind as MotionKind, Limits, Mechanics, Microsteps, Power,
-    Timing as MotionTiming,
-};
 pub use hyphos_protocol::node::{
     AUX_GPIO_COUNT, CancelInvocation, Describe, Identify, InvocationStatus, MAX_LANES, MAX_NODE_LABEL, NodeLabel, Poll, ReadDiagnostics,
     ReadJournal, RequestId, Restart, SessionId, Status,
@@ -121,9 +105,6 @@ pub use journal::{
     Cursor as JournalCursor, Header as JournalHeader, Kind as JournalKind, Metadata as JournalMetadata, RECORD_VERSION,
     Record as JournalRecord, SCHEMA_VERSION, event_name, now_us,
 };
-
-#[cfg(feature = "host")]
-pub use motion::timing_of;
 
 #[cfg(feature = "firmware")]
 pub use hyphos_core::node::{StatusRow, StatusRows, StatusValue};

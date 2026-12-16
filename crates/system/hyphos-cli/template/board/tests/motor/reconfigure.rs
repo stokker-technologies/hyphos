@@ -33,10 +33,7 @@ use embassy_time::{Duration, Instant, MockDriver, Timer};
 
 // Local Imports
 use hyphos_board_feather_rp2040::wings::motor::*;
-use hyphos_protocol::{
-    motion::{Mechanics, Microsteps, Power},
-    node::InvocationId,
-};
+use hyphos_protocol::node::InvocationId;
 
 /* === Constants === */
 

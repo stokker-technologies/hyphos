@@ -22,8 +22,7 @@ use serde::{Deserialize, Serialize};
 
 // Local Imports
 use crate::{
-    motion::{Target, Timing},
-    node::{EventId, InvocationId, LaneId, NodeId, RequestId},
+    node::{EventId, InvocationId, NodeId, RequestId},
     peripheral::PeripheralState,
 };
 
@@ -88,14 +87,6 @@ pub struct JournalPage {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub enum JournalEvent {
-    MotionAccepted {
-        peer: NodeId,
-        request_id: RequestId,
-        lane: LaneId,
-        invocation: InvocationId,
-        target: Target,
-    },
-
     /// An event queued for a peer: its identifier and its kind byte (`0x01` invocation, the node's event kind otherwise).
     EventQueued {
         peer: NodeId,
@@ -155,20 +146,6 @@ pub enum JournalEvent {
         invocation: InvocationId,
     },
 
-    MotionStopped {
-        lane: LaneId,
-        invocation: InvocationId,
-        interrupted: Option<InvocationId>,
-    },
-
-    MotionCompleted {
-        lane: LaneId,
-        invocation: InvocationId,
-        requested: Target,
-        actual: Target,
-        timing: Timing,
-    },
-
     I2cBaudApplied {
         frequency_hz: u32,
         hcnt: u16,
@@ -185,8 +162,7 @@ impl JournalEvent {
     #[must_use]
     pub const fn involves(self, node: NodeId) -> bool {
         match self {
-            Self::MotionAccepted { peer, .. }
-            | Self::EventQueued { peer, .. }
+            Self::EventQueued { peer, .. }
             | Self::EventReturned { peer, .. }
             | Self::RequestRetried { peer, .. }
             | Self::MeshRoundTrip { peer, .. }
@@ -194,14 +170,13 @@ impl JournalEvent {
             | Self::MeshResponseSent { peer, .. }
             | Self::MeshTransmit { peer, .. } => peer.0 == node.0,
             Self::NodeEvicted { node: evicted } | Self::InvocationCacheSaturated { node: evicted, .. } => evicted.0 == node.0,
-            Self::PeripheralState { .. } | Self::MotionStopped { .. } | Self::MotionCompleted { .. } | Self::I2cBaudApplied { .. } => false,
+            Self::PeripheralState { .. } | Self::I2cBaudApplied { .. } => false,
         }
     }
 
     #[must_use]
     pub const fn name(&self) -> &'static str {
         match self {
-            Self::MotionAccepted { .. } => "hyphos.motion.accepted",
             Self::EventQueued { .. } => "hyphos.event.queued",
             Self::EventReturned { .. } => "hyphos.event.returned",
             Self::RequestRetried { .. } => "hyphos.request.retried",
@@ -212,8 +187,6 @@ impl JournalEvent {
             Self::NodeEvicted { .. } => "hyphos.node.evicted",
             Self::PeripheralState { .. } => "hyphos.peripheral.state",
             Self::InvocationCacheSaturated { .. } => "hyphos.invocation-cache.saturated",
-            Self::MotionStopped { .. } => "hyphos.motion.stopped",
-            Self::MotionCompleted { .. } => "hyphos.motion.completed",
             Self::I2cBaudApplied { .. } => "hyphos.i2c.baud-applied",
         }
     }
@@ -221,8 +194,7 @@ impl JournalEvent {
     #[must_use]
     pub const fn peer(&self) -> Option<NodeId> {
         match self {
-            Self::MotionAccepted { peer, .. }
-            | Self::EventQueued { peer, .. }
+            Self::EventQueued { peer, .. }
             | Self::EventReturned { peer, .. }
             | Self::RequestRetried { peer, .. }
             | Self::MeshRoundTrip { peer, .. }
@@ -230,15 +202,14 @@ impl JournalEvent {
             | Self::MeshResponseSent { peer, .. }
             | Self::MeshTransmit { peer, .. } => Some(*peer),
             Self::NodeEvicted { node } | Self::InvocationCacheSaturated { node, .. } => Some(*node),
-            Self::PeripheralState { .. } | Self::MotionStopped { .. } | Self::MotionCompleted { .. } | Self::I2cBaudApplied { .. } => None,
+            Self::PeripheralState { .. } | Self::I2cBaudApplied { .. } => None,
         }
     }
 
     #[must_use]
     pub const fn request_id(&self) -> Option<RequestId> {
         match self {
-            Self::MotionAccepted { request_id, .. }
-            | Self::EventReturned { request_id, .. }
+            Self::EventReturned { request_id, .. }
             | Self::RequestRetried { request_id, .. }
             | Self::MeshRoundTrip { request_id, .. }
             | Self::MeshRequestReceived { request_id, .. }
@@ -248,27 +219,14 @@ impl JournalEvent {
             | Self::NodeEvicted { .. }
             | Self::PeripheralState { .. }
             | Self::InvocationCacheSaturated { .. }
-            | Self::MotionStopped { .. }
-            | Self::MotionCompleted { .. }
             | Self::I2cBaudApplied { .. } => None,
-        }
-    }
-
-    #[must_use]
-    pub const fn lane(&self) -> Option<LaneId> {
-        match self {
-            Self::MotionAccepted { lane, .. } | Self::MotionStopped { lane, .. } | Self::MotionCompleted { lane, .. } => Some(*lane),
-            _ => None,
         }
     }
 
     #[must_use]
     pub const fn invocation(&self) -> Option<InvocationId> {
         match self {
-            Self::MotionAccepted { invocation, .. }
-            | Self::InvocationCacheSaturated { invocation, .. }
-            | Self::MotionStopped { invocation, .. }
-            | Self::MotionCompleted { invocation, .. } => Some(*invocation),
+            Self::InvocationCacheSaturated { invocation, .. } => Some(*invocation),
             _ => None,
         }
     }
@@ -294,19 +252,16 @@ mod tests {
         assert_eq!(event.name(), "hyphos.request.retried");
         assert_eq!(event.peer(), Some(NodeId(42)));
         assert_eq!(event.request_id(), Some(RequestId(9)));
-        assert_eq!(event.lane(), None);
         assert_eq!(event.invocation(), None);
         assert!(event.involves(NodeId(42)));
 
-        let event = JournalEvent::MotionStopped {
-            lane: LaneId(2),
+        let event = JournalEvent::InvocationCacheSaturated {
+            node: NodeId(3),
             invocation: InvocationId(7),
-            interrupted: None,
         };
-        assert_eq!(event.name(), "hyphos.motion.stopped");
-        assert_eq!(event.peer(), None);
+        assert_eq!(event.name(), "hyphos.invocation-cache.saturated");
+        assert_eq!(event.peer(), Some(NodeId(3)));
         assert_eq!(event.request_id(), None);
-        assert_eq!(event.lane(), Some(LaneId(2)));
         assert_eq!(event.invocation(), Some(InvocationId(7)));
 
         let event = JournalEvent::PeripheralState { index: 0, state: PeripheralState::Ready };
@@ -322,7 +277,6 @@ mod tests {
         assert_eq!(event.name(), "hyphos.i2c.baud-applied");
         assert_eq!(event.peer(), None);
         assert_eq!(event.request_id(), None);
-        assert_eq!(event.lane(), None);
         assert_eq!(event.invocation(), None);
         assert!(!event.involves(NodeId(42)));
     }

@@ -73,7 +73,7 @@ fn device(id: u32, name: &str) -> UsbDevice {
 
 fn description(coordinator: bool) -> NodeDescription {
     let mut info = testing::info(NodeId(0));
-    info.identifier = hyphos::kinds::node_identifier(if coordinator { hyphos::kinds::GATEWAY } else { hyphos::kinds::SIDECAR }).unwrap();
+    info.identifier = hyphos::kinds::node_identifier(if coordinator { hyphos::kinds::GATEWAY } else { "hyphos.sidecar" }).unwrap();
     NodeDescription {
         info,
         peripherals: heapless::Vec::new(),
@@ -98,22 +98,20 @@ async fn gpio_pulse_admission() {
     });
     {
         let gateway = testing::gateway(testing::node(connection, NodeId(273_282), true));
-        let hyphos::ConnectedNode::Sidecar(sidecar) = gateway
+        let remote = gateway
             .connect_node(NodeSummary {
                 info: testing::info(NODE),
                 silent_for_s: 0,
             })
             .await
-            .unwrap()
-        else {
-            panic!("the roster declares a Sidecar");
-        };
+            .unwrap();
+        let sidecar = remote.node();
         // A long pulse must acknowledge promptly, without a host sleep,
         // completion poll, or follow-up low command.
-        sidecar.pulse_gpio(AuxGpioId(1), Duration::from_mins(1)).await.unwrap();
-        sidecar.pulse_gpio(AuxGpioId(1), Duration::from_millis(1)).await.unwrap();
+        sidecar.pulse_aux_gpio(AuxGpioId(1), Duration::from_mins(1)).await.unwrap();
+        sidecar.pulse_aux_gpio(AuxGpioId(1), Duration::from_millis(1)).await.unwrap();
         assert!(matches!(
-            sidecar.pulse_gpio(AuxGpioId(2), Duration::from_secs(1)).await,
+            sidecar.pulse_aux_gpio(AuxGpioId(2), Duration::from_secs(1)).await,
             Err(Error::AuxGpio {
                 gpio: AuxGpioId(2),
                 reason: AuxGpioError::Busy
@@ -141,7 +139,7 @@ async fn invalid_pulse_transport() {
             [Duration::ZERO, Duration::from_nanos(1), Duration::from_micros(1_500), Duration::from_millis(60_001), Duration::MAX]
         {
             assert!(matches!(
-                testing::sidecar(node.clone()).pulse_gpio(AuxGpioId(1), duration).await,
+                node.pulse_aux_gpio(AuxGpioId(1), duration).await,
                 Err(Error::AuxGpio {
                     reason: AuxGpioError::InvalidDuration,
                     ..
@@ -150,7 +148,7 @@ async fn invalid_pulse_transport() {
         }
         for gpio in [AuxGpioId(0), AuxGpioId(5)] {
             assert!(matches!(
-                testing::sidecar(node.clone()).pulse_gpio(gpio, Duration::from_secs(1)).await,
+                node.pulse_aux_gpio(gpio, Duration::from_secs(1)).await,
                 Err(Error::AuxGpio { reason: AuxGpioError::InvalidId, .. })
             ));
         }
@@ -192,16 +190,16 @@ async fn mesh_gpio_permissions() {
             .await
             .unwrap();
         assert_eq!(remote.node().status().await.unwrap().auxiliary_gpio_access[1], AuxGpioAccess::Reserved);
-        testing::sidecar(remote.node().clone()).set_gpio(AuxGpioId(1), AuxGpioMode::DriveHigh).await.unwrap();
+        remote.node().configure_aux_gpio(AuxGpioId(1), AuxGpioMode::DriveHigh).await.unwrap();
         assert!(matches!(
-            testing::sidecar(remote.node().clone()).set_gpio(AuxGpioId(2), AuxGpioMode::DriveLow).await,
+            remote.node().configure_aux_gpio(AuxGpioId(2), AuxGpioMode::DriveLow).await,
             Err(Error::AuxGpio {
                 gpio: AuxGpioId(2),
                 reason: AuxGpioError::Reserved
             })
         ));
         assert!(matches!(
-            testing::sidecar(remote.node().clone()).set_gpio(AuxGpioId(0), AuxGpioMode::DriveLow).await,
+            remote.node().configure_aux_gpio(AuxGpioId(0), AuxGpioMode::DriveLow).await,
             Err(Error::AuxGpio {
                 gpio: AuxGpioId(0),
                 reason: AuxGpioError::InvalidId
@@ -229,10 +227,7 @@ async fn leased_identity() {
     });
     {
         let node = testing::node(connection, NODE, true);
-        assert!(matches!(
-            testing::sidecar(node.clone()).set_gpio(AuxGpioId(1), AuxGpioMode::DriveLow).await,
-            Err(Error::Leased { holder: HOLDER })
-        ));
+        assert!(matches!(node.configure_aux_gpio(AuxGpioId(1), AuxGpioMode::DriveLow).await, Err(Error::Leased { holder: HOLDER })));
     }
     let seen = responder.await.unwrap();
     // Dropping the last clone of a handle that called an operation releases its lease.
@@ -535,11 +530,11 @@ async fn json_operation_reads_descriptor() {
     let (connection, device) = testing::connected();
     let responder = testing::respond(device, |request| match request {
         Request::Node(node::Request::ReadDescriptor(read)) => {
-            testing::descriptor("test.json_rotator", hyphos_protocol::motion::OPERATIONS, *read)
+            testing::descriptor("test.json_rotator", hyphos_protocol::testing::motion::OPERATIONS, *read)
         }
         request
-            if testing::operation_call::<hyphos_protocol::motion::Stop>(request, hyphos_protocol::motion::OPERATIONS)
-                == Some(hyphos_protocol::motion::Stop { lane: CHANNEL }) =>
+            if testing::operation_call::<hyphos_protocol::testing::motion::Stop>(request, hyphos_protocol::testing::motion::OPERATIONS)
+                == Some(hyphos_protocol::testing::motion::Stop { lane: CHANNEL }) =>
         {
             testing::completed(INVOCATION, &())
         }
@@ -549,10 +544,10 @@ async fn json_operation_reads_descriptor() {
         let node = testing::node(connection, NODE, false);
         let descriptor = node.descriptor().await.unwrap();
         assert_eq!(descriptor.identifier, "test.json_rotator");
-        assert_eq!(descriptor.operations.len(), hyphos_protocol::motion::OPERATIONS.len());
-        let reply = node.operation("hyphos.motion.stop", &serde_json::json!({ "lane": 1 })).await.unwrap();
+        assert_eq!(descriptor.operations.len(), hyphos_protocol::testing::motion::OPERATIONS.len());
+        let reply = node.operation("fixture.motion.stop", &serde_json::json!({ "lane": 1 })).await.unwrap();
         assert_eq!(reply, serde_json::Value::Null);
-        assert!(matches!(node.operation("hyphos.motion.fly", &serde_json::json!({})).await, Err(Error::OperationMissing { .. })));
+        assert!(matches!(node.operation("fixture.motion.fly", &serde_json::json!({})).await, Err(Error::OperationMissing { .. })));
     }
     let seen = responder.await.unwrap();
     let reads: Vec<_> = seen
@@ -572,8 +567,11 @@ async fn stale_catalog_refreshes_once() {
     let (connection, device) = testing::connected();
     let mut stops = 0;
     let responder = testing::respond(device, move |request| match request {
-        Request::Node(node::Request::Catalog(_)) => testing::catalog(hyphos_protocol::motion::OPERATIONS),
-        request if testing::operation_call::<hyphos_protocol::motion::Stop>(request, hyphos_protocol::motion::OPERATIONS).is_some() => {
+        Request::Node(node::Request::Catalog(_)) => testing::catalog(hyphos_protocol::testing::motion::OPERATIONS),
+        request
+            if testing::operation_call::<hyphos_protocol::testing::motion::Stop>(request, hyphos_protocol::testing::motion::OPERATIONS)
+                .is_some() =>
+        {
             stops += 1;
             if stops == 1 { hyphos::Response::Error(WireError::UnknownOperation) } else { testing::completed(INVOCATION, &()) }
         }
@@ -581,7 +579,8 @@ async fn stale_catalog_refreshes_once() {
     });
     {
         let node = testing::node(connection, NODE, false);
-        let invocation = node.start::<hyphos_protocol::motion::Stop>(&hyphos_protocol::motion::Stop { lane: CHANNEL }).await.unwrap();
+        let invocation =
+            node.start::<hyphos_protocol::testing::motion::Stop>(&hyphos_protocol::testing::motion::Stop { lane: CHANNEL }).await.unwrap();
         assert_eq!(invocation.id(), INVOCATION);
         assert_eq!(invocation.settled().await.unwrap().state, InvocationState::Completed);
     }

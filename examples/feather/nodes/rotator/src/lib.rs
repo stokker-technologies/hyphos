@@ -13,20 +13,25 @@
 
 /* === Modules === */
 
-pub mod config;
+pub mod contract;
 mod operations;
 
 /* === Re-Exports === */
 
-pub use config::Config;
+pub use contract::{
+    Configure, Limits, Mechanics, Microsteps, MoveRelative, MoveTo, MoveTogether, Power, Reached, ReadTiming, SetHome, Settings,
+    StepperConfiguration, Stop, Timing,
+};
 
 /* === Imports === */
 
 // Standard Library Imports
 
 // Third Party Imports
+use core::cell::Cell;
+
 use embassy_sync::{
-    blocking_mutex::raw::NoopRawMutex,
+    blocking_mutex::{Mutex as BlockingMutex, raw::NoopRawMutex},
     mutex::{Mutex, MutexGuard},
 };
 use embassy_time::{Duration, Instant, with_timeout};
@@ -35,14 +40,12 @@ use embassy_time::{Duration, Instant, with_timeout};
 use hyphos::BootReport;
 
 // Local Imports
-use hyphos::{
-    Context, Diagnostics, FirmwareVersion, InvocationId, JournalEvent, Lane, LaneId, LaneSet, Metadata, Node, RequestError as Error, motion,
-};
+use hyphos::{Context, FirmwareVersion, InvocationId, Lane, LaneId, LaneSet, Metadata, Node, RequestError as Error};
 use hyphos_board_feather_rp2040::wings::motor;
 
 /* === Constants === */
 
-/// The rotator's lanes, one per axis; the motion operations address axes by these lane identifiers.
+/// The rotator's lanes, one per axis; its operations address axes by these lane identifiers.
 pub const LANES: [LaneId; 2] = [LaneId(0), LaneId(1)];
 
 /* === Macros === */
@@ -55,10 +58,9 @@ pub const LANES: [LaneId; 2] = [LaneId(0), LaneId(1)];
 pub struct Axis {
     motor: motor::Handle,
     completions: &'static motor::Completions,
-    configuration: Option<motion::StepperConfiguration>,
+    configuration: Option<StepperConfiguration>,
     homed: bool,
     position: i32,
-    lane: LaneId,
     faulted: bool,
     // The invocation whose motor command is in flight, so its cleanup knows to stop the motor.
     active: Option<InvocationId>,
@@ -66,6 +68,8 @@ pub struct Axis {
 
 pub struct Rotator {
     axes: [Mutex<NoopRawMutex, Axis>; 2],
+    // How punctually each axis's last completed move ran; kept outside the axis lock so a read never waits on a move.
+    timings: [BlockingMutex<NoopRawMutex, Cell<Option<Timing>>>; 2],
     ready: bool,
 }
 
@@ -83,11 +87,10 @@ pub(crate) enum Requested {
 
 impl Axis {
     #[cfg(any(target_arch = "arm", test))]
-    fn new(motor: motor::Handle, completions: &'static motor::Completions, lane: LaneId) -> Self {
+    fn new(motor: motor::Handle, completions: &'static motor::Completions) -> Self {
         Self {
             motor,
             completions,
-            lane,
             configuration: None,
             homed: false,
             position: 0,
@@ -96,7 +99,8 @@ impl Axis {
         }
     }
 
-    async fn completion(&mut self, diagnostics: &Diagnostics, invocation: InvocationId, timeout: Duration) -> Result<(), Error> {
+    /// Waits for the motor to settle `invocation`; a reached target answers the move's timing.
+    async fn completion(&mut self, invocation: InvocationId, timeout: Duration) -> Result<Option<Timing>, Error> {
         let completion = with_timeout(timeout, async {
             loop {
                 let completion = self.completions.receive().await;
@@ -110,50 +114,40 @@ impl Axis {
         self.position = completion.position_microdegrees;
         match completion.outcome {
             motor::Outcome::Homed => self.homed = true,
-            motor::Outcome::Reached { requested_microdegrees } => diagnostics.record(JournalEvent::MotionCompleted {
-                lane: self.lane,
-                invocation,
-                requested: motion::Target::Rotational { microdegrees: requested_microdegrees },
-                actual: motion::Target::Rotational { microdegrees: self.position },
-                timing: completion.timing,
-            }),
-            motor::Outcome::Stopped { interrupted } => {
-                self.homed = false;
-                diagnostics.record(JournalEvent::MotionStopped { lane: self.lane, invocation, interrupted });
-            }
+            motor::Outcome::Reached { .. } => return Ok(Some(completion.timing)),
+            motor::Outcome::Stopped { .. } => self.homed = false,
             motor::Outcome::Failed => {
                 self.homed = false;
                 return Err(Error::Unavailable);
             }
         }
-        Ok(())
+        Ok(None)
     }
 
     /// Runs one motor command as `invocation` until the motor reports it settled.
     async fn run(
-        &mut self, diagnostics: &Diagnostics, invocation: InvocationId, timeout: Duration,
-        command: impl FnOnce(&motor::Handle) -> Result<(), ()>,
+        &mut self, invocation: InvocationId, timeout: Duration, command: impl FnOnce(&motor::Handle) -> Result<(), ()>,
     ) -> Result<(), Error> {
         command(&self.motor).map_err(|()| Error::Busy)?;
         self.active = Some(invocation);
-        self.completion(diagnostics, invocation, timeout).await?;
+        self.completion(invocation, timeout).await?;
         self.active = None;
         Ok(())
     }
 
     /// Stops a motor whose command was abandoned; the axis stays faulted if the stop itself fails.
-    async fn settle_after_cancel(&mut self, diagnostics: &Diagnostics) -> Result<(), Error> {
+    async fn settle_after_cancel(&mut self) -> Result<(), Error> {
         self.active = None;
         let already_faulted = self.faulted;
         self.faulted = true;
         let stop = InvocationId(0);
         self.motor.try_stop(stop).map_err(|_| Error::Busy)?;
-        self.completion(diagnostics, stop, Duration::from_secs(30)).await?;
+        self.completion(stop, Duration::from_secs(30)).await?;
         self.faulted = already_faulted;
         Ok(())
     }
 
-    fn validate(&self, requested: Requested, settings: motion::Settings) -> Result<i32, Error> {
+    fn validate(&self, requested: Requested, settings: Settings) -> Result<i32, Error> {
         if self.faulted {
             return Err(Error::Unavailable);
         }
@@ -165,14 +159,16 @@ impl Axis {
             return Err(Error::InvalidInput);
         }
         match requested {
-            Requested::Absolute(value) if (0..=359_999_999).contains(&value) => Ok(motor::nearest_heading_target(self.position, value)),
+            Requested::Absolute(value) if (0..=contract::MAXIMUM_HEADING).contains(&value) => {
+                Ok(motor::nearest_heading_target(self.position, value))
+            }
             Requested::Absolute(_) => Err(Error::InvalidInput),
             Requested::Relative(delta) => self.position.checked_add(delta).ok_or(Error::InvalidInput),
         }
     }
 
     /// Starts a turn to `target` at `start` without waiting for it.
-    fn start_turn(&self, invocation: InvocationId, target: i32, settings: motion::Settings, start: Instant) -> Result<Duration, Error> {
+    fn start_turn(&self, invocation: InvocationId, target: i32, settings: Settings, start: Instant) -> Result<Duration, Error> {
         let config = self.configuration.ok_or(Error::Conflict)?;
         let speed = u32::from(settings.speed(config.limits)).saturating_mul(1_000_000);
         let acceleration = u32::from(settings.acceleration(config.limits)).saturating_mul(1_000_000);
@@ -200,7 +196,8 @@ impl Rotator {
     #[cfg(any(target_arch = "arm", test))]
     fn new(ready: bool, motors: [motor::Handle; 2], completions: [&'static motor::Completions; 2]) -> Self {
         Self {
-            axes: [Mutex::new(Axis::new(motors[0], completions[0], LANES[0])), Mutex::new(Axis::new(motors[1], completions[1], LANES[1]))],
+            axes: [Mutex::new(Axis::new(motors[0], completions[0])), Mutex::new(Axis::new(motors[1], completions[1]))],
+            timings: [BlockingMutex::new(Cell::new(None)), BlockingMutex::new(Cell::new(None))],
             ready,
         }
     }
@@ -218,15 +215,15 @@ impl Rotator {
     }
 
     /// Turns one axis to an absolute or relative target, as the invocation `cx` runs.
-    async fn turn(&self, cx: &Context<'_, Self>, lane: LaneId, requested: Requested, settings: motion::Settings) -> Result<(), Error> {
+    async fn turn(&self, cx: &Context<'_, Self>, lane: LaneId, requested: Requested, settings: Settings) -> Result<Reached, Error> {
         let mut axis = self.axis(lane)?.lock().await;
         let target = axis.validate(requested, settings)?;
         let timeout = axis.start_turn(cx.invocation(), target, settings, Instant::now())?;
-        record_admission(cx, lane, target);
         axis.active = Some(cx.invocation());
-        axis.completion(cx.diagnostics(), cx.invocation(), timeout).await?;
+        let timing = axis.completion(cx.invocation(), timeout).await?;
         axis.active = None;
-        Ok(())
+        self.record_timing(lane, timing);
+        Ok(Reached { microdegrees: axis.position })
     }
 
     /// Returns every axis this invocation left moving to a stopped, known state.
@@ -236,10 +233,23 @@ impl Rotator {
             // The axis an abandoned command ran on is free: its call has been dropped, and its lane is still held.
             let Ok(mut axis) = axis.try_lock() else { continue };
             if axis.active == Some(cx.invocation()) {
-                result = result.and(axis.settle_after_cancel(cx.diagnostics()).await);
+                result = result.and(axis.settle_after_cancel().await);
             }
         }
         result
+    }
+
+    /// Keeps a reached move's timing for `hyphos.rotator.timing`.
+    fn record_timing(&self, lane: LaneId, timing: Option<Timing>) {
+        if let (Some(timing), Some(cell)) = (timing, self.timings.get(usize::from(lane.0))) {
+            cell.lock(|cell| cell.set(Some(timing)));
+        }
+    }
+
+    /// How punctually the axis on `lane` last reached a target.
+    fn timing(&self, lane: LaneId) -> Result<Option<Timing>, Error> {
+        self.axis(lane)?;
+        Ok(self.timings[usize::from(lane.0)].lock(Cell::get))
     }
 
     async fn lock_all(&self) -> Result<[MutexGuard<'_, NoopRawMutex, Axis>; 2], Error> {
@@ -251,11 +261,11 @@ impl Rotator {
 impl Node for Rotator {
     type Config = ();
 
-    type Operations = (motion::MoveTo, motion::MoveRelative, motion::MoveTogether, motion::Stop, motion::SetHome, motion::Configure);
+    type Operations = (MoveTo, MoveRelative, MoveTogether, Stop, SetHome, Configure, ReadTiming);
 
     type Events = ();
 
-    const METADATA: Metadata = Metadata::new(hyphos::kinds::ROTATOR, "Rotator").description("Two rotational stepper axes on a motor wing.");
+    const METADATA: Metadata = Metadata::new("hyphos.rotator", "Rotator").description("Two rotational stepper axes on a motor wing.");
 
     const VERSION: FirmwareVersion = FirmwareVersion::parse(env!("CARGO_PKG_VERSION"));
 
@@ -266,25 +276,13 @@ impl Node for Rotator {
 
 /* === Private Functions === */
 
-fn record_admission(cx: &Context<'_, Rotator>, lane: LaneId, microdegrees: i32) {
-    if let (Some(hyphos::Origin::Lora { peer, .. }), Some(request_id)) = (cx.origin(), cx.request_id()) {
-        cx.diagnostics().record(JournalEvent::MotionAccepted {
-            peer,
-            request_id,
-            lane,
-            invocation: cx.invocation(),
-            target: motion::Target::Rotational { microdegrees },
-        });
-    }
-}
-
 /* === Tests === */
 
 #[cfg(test)]
 mod tests {
     extern crate std;
     use super::*;
-    use hyphos::{InvocationState, motion::Settings};
+    use hyphos::InvocationState;
     use hyphos_core::node::testing::Harness;
 
     struct Bench {
@@ -293,15 +291,15 @@ mod tests {
         completions: [&'static motor::Completions; 2],
     }
 
-    fn configuration() -> motion::StepperConfiguration {
-        motion::StepperConfiguration {
-            mechanics: motion::Mechanics {
+    fn configuration() -> StepperConfiguration {
+        StepperConfiguration {
+            mechanics: Mechanics {
                 full_steps: 200,
-                microsteps: motion::Microsteps::Four,
+                microsteps: Microsteps::Four,
                 reversed: false,
             },
-            limits: motion::Limits { speed: 90, acceleration: 180 },
-            power: motion::Power { moving: 20, holding: 5 },
+            limits: Limits { speed: 90, acceleration: 180 },
+            power: Power { moving: 20, holding: 5 },
         }
     }
 
@@ -330,24 +328,36 @@ mod tests {
                 invocation,
                 outcome,
                 position_microdegrees: position,
-                timing: motion::Timing::default(),
+                timing: Timing::default(),
             })
             .unwrap();
     }
 
-    fn move_to(lane: LaneId, microdegrees: i32) -> motion::MoveTo {
-        motion::MoveTo {
+    fn move_to(lane: LaneId, microdegrees: i32) -> MoveTo {
+        MoveTo {
             lane,
-            target: motion::Target::Rotational { microdegrees },
+            microdegrees,
             settings: Settings::default(),
         }
     }
 
     #[test]
-    fn catalog_lists_motion() {
-        // The rotator serves the motion operations in their canonical order, so hosts and tests agree on identifiers.
+    fn catalog_lists_operations() {
+        // Hosts address the rotator's operations by these dotted names.
         assert_eq!(Rotator::METADATA.identifier, "hyphos.rotator");
-        assert_eq!(Rotator::CATALOG.operations, motion::OPERATIONS);
+        let names: [&str; 7] = core::array::from_fn(|index| Rotator::CATALOG.operations[index].metadata.identifier);
+        assert_eq!(
+            names,
+            [
+                "hyphos.rotator.move_to",
+                "hyphos.rotator.move_relative",
+                "hyphos.rotator.move_together",
+                "hyphos.rotator.stop",
+                "hyphos.rotator.set_home",
+                "hyphos.rotator.configure",
+                "hyphos.rotator.timing",
+            ]
+        );
         assert_eq!(Rotator::CATALOG.events, &[]);
         assert_eq!(Rotator::LANES.len(), LANES.len());
     }
@@ -356,18 +366,24 @@ mod tests {
     fn move_runs_until_settled() {
         let mut bench = bench_with(true);
         homed(&bench);
-        let id = bench.harness.call::<motion::MoveTo>(&move_to(LANES[0], 90_000_000)).unwrap();
+        let id = bench.harness.call::<MoveTo>(&move_to(LANES[0], 90_000_000)).unwrap();
         assert!(matches!(bench.commands[0].try_receive(), Ok(motor::Command::Move(_))));
         assert_eq!(bench.harness.status(id).state, InvocationState::Active);
         // A second move on the same axis waits for the lane; the other axis moves at once.
-        let queued = bench.harness.call::<motion::MoveTo>(&move_to(LANES[0], 0)).unwrap();
-        let other = bench.harness.call::<motion::MoveTo>(&move_to(LANES[1], 0)).unwrap();
+        let queued = bench.harness.call::<MoveTo>(&move_to(LANES[0], 0)).unwrap();
+        let other = bench.harness.call::<MoveTo>(&move_to(LANES[1], 0)).unwrap();
         assert!(bench.commands[0].try_receive().is_err());
         assert!(matches!(bench.commands[1].try_receive(), Ok(motor::Command::Move(_))));
 
         complete(&bench, 0, id, motor::Outcome::Reached { requested_microdegrees: 90_000_000 }, 90_000_000);
         bench.harness.spin();
-        assert_eq!(bench.harness.status(id).state, InvocationState::Completed);
+        // The move answers where the axis settled, and the axis keeps the move's timing for `hyphos.rotator.timing`.
+        let status = bench.harness.status(id);
+        assert_eq!(status.state, InvocationState::Completed);
+        assert_eq!(hyphos::contract::decode_payload::<Reached>(&status.response.unwrap()), Ok(Reached { microdegrees: 90_000_000 }));
+        let timing = bench.harness.call::<ReadTiming>(&ReadTiming { lane: LANES[0] }).unwrap();
+        let timing = bench.harness.status(timing).response.unwrap();
+        assert_eq!(hyphos::contract::decode_payload::<Option<Timing>>(&timing), Ok(Some(Timing::default())));
         assert!(matches!(bench.commands[0].try_receive(), Ok(motor::Command::Move(_))));
         assert_eq!(bench.harness.status(queued).state, InvocationState::Active);
         assert_eq!(bench.harness.status(other).state, InvocationState::Active);
@@ -378,7 +394,7 @@ mod tests {
         for failed_stop in [false, true] {
             let mut bench = bench_with(true);
             homed(&bench);
-            let id = bench.harness.call::<motion::MoveTo>(&move_to(LANES[0], 90_000_000)).unwrap();
+            let id = bench.harness.call::<MoveTo>(&move_to(LANES[0], 90_000_000)).unwrap();
             assert!(matches!(bench.commands[0].try_receive(), Ok(motor::Command::Move(_))));
             // Cancelling drops the move and stops the motor; the invocation settles once the motor confirms.
             assert_eq!(bench.harness.cancel(id).unwrap().state, InvocationState::Active);
@@ -406,7 +422,7 @@ mod tests {
         let mut bench = bench_with(true);
         homed(&bench);
         let moves = [move_to(LANES[0], 90_000_000), move_to(LANES[1], 180_000_000)].into_iter().collect();
-        let id = bench.harness.call::<motion::MoveTogether>(&motion::MoveTogether { moves }).unwrap();
+        let id = bench.harness.call::<MoveTogether>(&MoveTogether { moves }).unwrap();
         // One invocation drives both motors from one start instant and completes once both settle.
         let starts = bench.commands.map(|commands| match commands.try_receive() {
             Ok(motor::Command::Move(movement)) => movement.start,
@@ -420,16 +436,16 @@ mod tests {
         bench.harness.spin();
         assert_eq!(bench.harness.status(id).state, InvocationState::Completed);
         let same = [move_to(LANES[0], 0), move_to(LANES[0], 0)].into_iter().collect();
-        assert_eq!(bench.harness.call::<motion::MoveTogether>(&motion::MoveTogether { moves: same }), Err(Error::InvalidInput));
+        assert_eq!(bench.harness.call::<MoveTogether>(&MoveTogether { moves: same }), Err(Error::InvalidInput));
     }
 
     #[test]
     fn stop_cancels_lane() {
         let mut bench = bench_with(true);
         homed(&bench);
-        let id = bench.harness.call::<motion::MoveTo>(&move_to(LANES[1], 90_000_000)).unwrap();
+        let id = bench.harness.call::<MoveTo>(&move_to(LANES[1], 90_000_000)).unwrap();
         assert!(matches!(bench.commands[1].try_receive(), Ok(motor::Command::Move(_))));
-        let stop = bench.harness.call::<motion::Stop>(&motion::Stop { lane: LANES[1] }).unwrap();
+        let stop = bench.harness.call::<Stop>(&Stop { lane: LANES[1] }).unwrap();
         assert!(matches!(bench.commands[1].try_receive(), Ok(motor::Command::Stop { invocation: InvocationId(0) })));
         complete(&bench, 1, InvocationId(0), motor::Outcome::Stopped { interrupted: Some(id) }, 0);
         bench.harness.spin();
@@ -445,14 +461,14 @@ mod tests {
     fn refuses_invalid_moves() {
         let mut bench = bench_with(true);
         // Unconfigured, then unhomed, then out-of-range targets all fail on the first poll without commanding the motor.
-        let id = bench.harness.call::<motion::MoveTo>(&move_to(LANES[0], 0)).unwrap();
+        let id = bench.harness.call::<MoveTo>(&move_to(LANES[0], 0)).unwrap();
         assert_eq!(bench.harness.status(id).error, Some(Error::Conflict));
         homed(&bench);
-        let id = bench.harness.call::<motion::MoveTo>(&move_to(LANES[0], 360_000_000)).unwrap();
+        let id = bench.harness.call::<MoveTo>(&move_to(LANES[0], 360_000_000)).unwrap();
         assert_eq!(bench.harness.status(id).error, Some(Error::InvalidInput));
         assert!(bench.commands[0].try_receive().is_err());
-        assert_eq!(bench.harness.call::<motion::MoveTo>(&move_to(LaneId(2), 0)), Err(Error::NotFound));
+        assert_eq!(bench.harness.call::<MoveTo>(&move_to(LaneId(2), 0)), Err(Error::NotFound));
         let mut unready = bench_with(false);
-        assert_eq!(unready.harness.call::<motion::Stop>(&motion::Stop { lane: LANES[0] }), Err(Error::Unavailable));
+        assert_eq!(unready.harness.call::<Stop>(&Stop { lane: LANES[0] }), Err(Error::Unavailable));
     }
 }

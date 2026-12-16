@@ -29,12 +29,6 @@ pub const MAX_NODE_IDENTIFIER: usize = 24;
 /// The gateway binary: a USB coordinator that forwards operations to mesh nodes.
 pub const GATEWAY: &str = "hyphos.gateway";
 
-/// The rotator binary: two rotational axes, one lane each, served by the `hyphos.motion` operations.
-pub const ROTATOR: &str = "hyphos.rotator";
-
-/// The sidecar binary: the `hyphos.gpio` operations only.
-pub const SIDECAR: &str = "hyphos.sidecar";
-
 /* === Macros === */
 
 /* === Type Aliases === */
@@ -73,7 +67,7 @@ mod tests {
 
     #[test]
     fn node_identifiers_dotted() {
-        for identifier in [GATEWAY, ROTATOR, SIDECAR, "acme.greenhouse"] {
+        for identifier in [GATEWAY, "hyphos.rotator", "acme.greenhouse"] {
             assert_eq!(node_identifier(identifier).as_deref(), Some(identifier));
         }
         assert_eq!(node_identifier("Rotator"), None);

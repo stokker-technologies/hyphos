@@ -31,7 +31,6 @@ hyphos = { workspace = true, features = ["host"] }
 # Logging
 
 # Utilities
-heapless = { workspace = true }
 pyo3 = { workspace = true }
 
 # Serialization

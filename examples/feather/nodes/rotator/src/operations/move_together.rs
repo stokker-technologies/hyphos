@@ -22,8 +22,8 @@ use embassy_futures::join::join;
 use embassy_time::{Duration, Instant};
 
 // Local Imports
-use super::super::{LANES, Requested, Rotator, record_admission};
-use hyphos::{Context, Handle, LaneSet, RequestError as Error, motion};
+use super::super::{LANES, MoveTogether, Requested, Rotator, Settings};
+use hyphos::{Context, Handle, LaneSet, RequestError as Error};
 
 /* === Constants === */
 
@@ -39,8 +39,8 @@ use hyphos::{Context, Handle, LaneSet, RequestError as Error, motion};
 
 /* === Implementations === */
 
-impl Handle<motion::MoveTogether> for Rotator {
-    fn lanes(&self, request: &motion::MoveTogether) -> Result<LaneSet, Error> {
+impl Handle<MoveTogether> for Rotator {
+    fn lanes(&self, request: &MoveTogether) -> Result<LaneSet, Error> {
         let [first, second] = request.moves.as_slice() else {
             return Err(Error::InvalidInput);
         };
@@ -50,15 +50,12 @@ impl Handle<motion::MoveTogether> for Rotator {
         Ok(self.lane(first.lane)?.union(self.lane(second.lane)?))
     }
 
-    async fn call(&self, cx: &Context<'_, Self>, request: motion::MoveTogether) -> Result<(), Error> {
+    async fn call(&self, cx: &Context<'_, Self>, request: MoveTogether) -> Result<(), Error> {
         let mut axes = self.lock_all().await?;
-        let mut targets = [(0, motion::Settings::default()); 2];
+        let mut targets = [(0, Settings::default()); 2];
         for movement in &request.moves {
-            let motion::Target::Rotational { microdegrees } = movement.target else {
-                return Err(Error::Unsupported);
-            };
             let index = usize::from(movement.lane.0);
-            targets[index] = (axes[index].validate(Requested::Absolute(microdegrees), movement.settings)?, movement.settings);
+            targets[index] = (axes[index].validate(Requested::Absolute(movement.microdegrees), movement.settings)?, movement.settings);
         }
         // Both locks exclude other producers, so both motors still accept once the first has its command.
         if axes.iter().any(|axis| !axis.motor.can_accept()) {
@@ -70,16 +67,12 @@ impl Handle<motion::MoveTogether> for Rotator {
             let (target, settings) = targets[index];
             timeouts[index] = axis.start_turn(cx.invocation(), target, settings, start)?;
             axis.active = Some(cx.invocation());
-            record_admission(cx, LANES[index], target);
         }
         let [first, second] = &mut axes;
-        let (first_result, second_result) = join(
-            first.completion(cx.diagnostics(), cx.invocation(), timeouts[0]),
-            second.completion(cx.diagnostics(), cx.invocation(), timeouts[1]),
-        )
-        .await;
-        for (axis, result) in [(first, first_result), (second, second_result)] {
-            result?;
+        let (first_result, second_result) =
+            join(first.completion(cx.invocation(), timeouts[0]), second.completion(cx.invocation(), timeouts[1])).await;
+        for (lane, (axis, result)) in LANES.into_iter().zip([(first, first_result), (second, second_result)]) {
+            self.record_timing(lane, result?);
             axis.active = None;
         }
         Ok(())

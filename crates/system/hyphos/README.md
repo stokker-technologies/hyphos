@@ -34,7 +34,7 @@ admission, invocations, events, the journal, and the mesh. A node is a Rust
 type implementing `hyphos::Node`: its `METADATA`, the tuple of
 operations it serves, and the tuple of events it emits. Each operation is a
 type implementing `hyphos::Operation`, with a dotted identifier such as
-`hyphos.motion.move_to`, explicit request and response types, and its rules
+`hyphos.gpio.pulse`, explicit request and response types, and its rules
 as associated constants; the node serves it by implementing `Handle<O>`. No
 macros are involved. The Gateway is an opaque router, and the host library is
 the client.
@@ -65,9 +65,9 @@ The Rust catalog locations are:
 
 | Catalog | Registration | Implementations |
 | --- | --- | --- |
-| Node identifiers | `hyphos-protocol/src/nodes/mod.rs` | One constant per built node |
+| Node identifiers | `hyphos-protocol/src/nodes/mod.rs` | `GATEWAY`; every other node names itself in its `METADATA` |
 | Runtime requests and responses | `hyphos-protocol/src/wire/mod.rs` | `node.rs`, `gateway.rs` |
-| Operation and event contract | `hyphos-protocol/src/contract.rs` | `wire/motion/mod.rs`, `wire/gpio.rs` |
+| Operation and event contract | `hyphos-protocol/src/contract.rs` | `wire/gpio.rs`; a node's own contract lives in its crate, such as `examples/feather/nodes/rotator/src/contract.rs` |
 | Runtime operation identifiers | `hyphos-protocol/src/wire/operation.rs` | One table row per runtime operation |
 | Node operation handlers | `examples/feather/nodes/<node>/src/lib.rs` | One file per operation under `operations/` |
 | FeatherWings | `examples/feather/board/src/wings/mod.rs` | One file per wing: wiring, declaration, driver |
@@ -75,7 +75,7 @@ The Rust catalog locations are:
 ### Operations And Invocations
 
 Hyphos follows the Harmos vocabulary. An operation is what a host calls: a
-dotted identifier such as `node.status` or `hyphos.motion.move_to`, its USB,
+dotted identifier such as `node.status` or `hyphos.gpio.pulse`, its USB,
 mesh, write, and priority rules, and its typed request and response. An
 invocation is one call whose work outlives its response, such as a move or a
 invocation is one run of an operation, identified by its `InvocationId`: every
@@ -131,13 +131,13 @@ times out, or is cancelled, its future is dropped and then
 failure is reported separately as `cleanup_error`. Handlers take `&self`:
 state that a call changes lives behind the node's own locks, and
 `Context::cancel(lanes)` and `Context::idle(lanes)` let an operation such as
-`hyphos.motion.stop` cancel and wait out the work on a lane it does not hold.
+the example Rotator's `hyphos.rotator.stop` cancel and wait out the work on a lane it does not hold.
 
 An operation call carries an admission copied from the operation's
 definition: its priority. The Gateway forwards calls, responses, and events
 without decoding them. It queues calls by priority, aging a waiting call one
 step every 250 ms so nothing starves, keeps a reserve for calls with a
-priority below 64 (such as `hyphos.motion.stop`), and tracks every forwarded
+priority below 64 (such as `hyphos.rotator.stop`), and tracks every forwarded
 call that answers `Active` until it settles, so new operations need no
 Gateway changes.
 
@@ -162,7 +162,7 @@ packet; `length: 0` asks for the link's full window. The fingerprint is the
 FNV-1a hash of the whole encoding, so hosts fetch a descriptor once per
 firmware build and only on demand.
 
-Wire version 22 keeps the frame header (version, request ID, destination) and
+Wire version 23 keeps the frame header (version, request ID, destination) and
 these rules:
 
 - A new runtime operation is a new table row with an unused identifier. Older
@@ -188,51 +188,51 @@ The same items remain available through their existing crate paths.
 use hyphos::prelude::*;
 use std::time::Duration;
 
-let devices = hyphos::discover_identifier(kinds::SIDECAR).await?;
+let devices = hyphos::discover_identifier("hyphos.sidecar").await?;
 let device = devices.first().ok_or(hyphos::Error::DeviceNotFound)?;
-let ConnectedNode::Sidecar(sidecar) = device.connect().await? else {
+let ConnectedNode::Generic(sidecar) = device.connect().await? else {
     unreachable!("the discovery entry rechecks identity and kind")
 };
-
-let invocation = sidecar.pulse_gpio(AuxGpioId(1), Duration::from_millis(250)).await?;
+let invocation = sidecar.pulse_aux_gpio(AuxGpioId(1), Duration::from_millis(250)).await?;
 let snapshot = invocation.completed().await?;
 assert!(snapshot.cleanup_error.is_none());
-let status = sidecar.node().status().await?;
+let status = sidecar.status().await?;
 ```
 
 `discover()` enumerates and handshakes all attached Hyphos USB devices;
 `discover_identifier(kinds::GATEWAY)` filters by the node identifier the firmware reports.
 Opening a discovered entry rechecks both its device ID and identifier.
-`SidecarNode::connect`, `RotatorNode::connect`, and `GatewayNode::connect`
-accept a `DeviceSelector` for direct selection.
+`NodeHandle::connect` and `GatewayNode::connect` accept a `DeviceSelector` for
+direct selection.
 
-Gateway returns the same typed enum for mesh nodes:
+Gateway returns the same enum for mesh nodes:
 
 ```rust
 use hyphos::prelude::*;
 
 let gateway = GatewayNode::connect(DeviceSelector::Only).await?;
-let summary = gateway.scan_one(Some(kinds::ROTATOR)).await?;
-let ConnectedNode::Rotator(rotator) = gateway.connect_node(summary).await? else {
-    unreachable!()
-};
-let lanes = rotator.lanes().await?;
+let summary = gateway.scan_one(Some("hyphos.rotator")).await?;
+let rotator = gateway.connect_node(summary).await?;
+let reached = rotator.node().operation("hyphos.rotator.move_to", &move_to_json).await?;
 ```
 
 `NodeHandle` exposes runtime requests, the typed `request<C: Call>` escape
-hatch, and node operations. GPIO methods belong to `SidecarNode`; motion
-configuration and axes belong to `RotatorNode`; mesh scans belong to
-`GatewayNode`. A node without a typed handle connects as
-`ConnectedNode::Generic(NodeHandle)`.
+hatch, node operations, and the library's GPIO operations
+(`configure_aux_gpio`, `pulse_aux_gpio`); mesh scans belong to `GatewayNode`.
+Every node other than a gateway connects as `ConnectedNode::Generic(NodeHandle)`:
+what it can do comes from its descriptor, not from a typed class in this
+library.
 
 Node operations are called typed or by identifier:
 
 ```rust
 use hyphos::prelude::*;
 
+// Typed, with the node crate's own operation types as a dependency:
 node.call::<Stop>(&Stop { lane: LaneId(1) }).await?;
 let invocation = node.start::<MoveTo>(&move_to).await?;
-let reply = node.operation("hyphos.motion.stop", &serde_json::json!({ "lane": 1 })).await?;
+// Or by name, from the node's descriptor:
+let reply = node.operation("hyphos.rotator.stop", &serde_json::json!({ "lane": 1 })).await?;
 ```
 
 `call::<O>` encodes `O::Request`, awaits the invocation, and decodes
@@ -260,32 +260,32 @@ from datetime import timedelta
 import hyphos
 
 async def main():
-    devices = await hyphos.discover(hyphos.NodeKind.SIDECAR)
+    devices = await hyphos.discover("hyphos.sidecar")
     sidecar = await devices[0].connect()
-    assert isinstance(sidecar, hyphos.SidecarNode)
+    assert isinstance(sidecar, hyphos.NodeHandle)
 
     invocation = await sidecar.pulse_gpio(hyphos.AuxGpioId(1), timedelta(milliseconds=250))
     snapshot = await invocation.completed()
     assert snapshot.cleanup_error is None
     print(sidecar.id, devices[0].kind)
-    print([operation["label"] for operation in await sidecar.node.operations()])
+    print([operation["label"] for operation in await sidecar.operations()])
 
 asyncio.run(main())
 ```
 
 `discover(identifier=None)` filters attached nodes by their metadata
 identifier. Use `await hyphos.discover(hyphos.NodeKind.GATEWAY)` to find gateways. For mesh
-selection, `await gateway.scan_one(hyphos.NodeKind.ROTATOR)` followed by
-`await gateway.connect_node(summary)` returns a `RotatorNode` instance. Kinds
-are plain strings, so any dotted label works. The published stubs express the
-dynamic connection result as a union of the concrete classes and `NodeHandle`,
-used for kinds without a typed class, allowing `isinstance` narrowing.
+selection, `await gateway.scan_one("hyphos.rotator")` followed by
+`await gateway.connect_node(summary)` returns a `NodeHandle`. Identifiers are
+plain strings, so any dotted label works. The published stubs express the
+connection result as `GatewayNode | NodeHandle`, allowing `isinstance`
+narrowing.
 
 `await node.operations()` lists a node's operations with their identifiers,
 labels, descriptions, tags, per-node ids and rules; `await node.descriptor()`
 returns the whole descriptor as a dict, and `await node.catalog()` lists the
 operations and events with their keys and fingerprints. `await
-node.operation("hyphos.motion.stop", {"lane": 1})` calls any operation the
+node.operation("hyphos.rotator.stop", {"lane": 1})` calls any operation the
 node describes with a JSON-compatible body and returns its decoded response
 once the invocation completes; nothing is registered on the host. Missing or
 mismatched operations raise `OperationError`. `NodeInfo.identifier` is the node's dotted identifier.
@@ -359,16 +359,16 @@ Source builds do not require a published package.
 
 ## Operation Ownership
 
-`RotatorNode` owns `configure` and `axes`; `SidecarNode` owns `set_gpio` and
-`pulse_gpio`. Python invocations are native awaitables, so calls on
+`NodeHandle` owns the GPIO calls (`set_gpio` and `pulse_gpio` in Python) and
+calls any other operation by name or typed. Python invocations are native awaitables, so calls on
 independent lanes can run with `asyncio.gather`. `invocation.cancel()` requests cleanup without
 terminating the worker and returns the snapshot cancellation left; await
 `settled()` for the final state. Losing the connection does not cancel admitted
 work; releasing the lease does (see [Leases](#leases)).
 Execution and cleanup failures remain distinct in invocation snapshots.
 
-Universal requests live on the typed handle's `node()` accessor in Rust and
-`node` property in Python. `NodeHandle` provides universal access directly.
+Universal requests live on `NodeHandle`; `GatewayNode` reaches its own through
+the `node()` accessor in Rust and `node` property in Python.
 Firmware hardware belongs to the node, behind its own locks; the runtime's
 worker pool runs handlers and owns all invocation storage. Completion futures
 compose with Embassy `join`.
@@ -391,8 +391,8 @@ the invocation's state, including cleanup errors.
 ### Remote Readiness And Refusals
 
 `GatewayNode::connect` verifies the USB gateway only. `remote(id)` constructs an
-addressed handle without probing it; `SidecarNode::from_handle` sends `Describe`
-and verifies the returned type. Neither gateway connection nor a cached roster
+addressed handle without probing it; `describe()` sends `Describe` and returns
+what the node reports. Neither gateway connection nor a cached roster
 entry guarantees a live radio exchange. `scan` reads that cached roster.
 
 For a registered node, an exhausted radio exchange returns `Unavailable`; an

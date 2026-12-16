@@ -909,7 +909,8 @@ const fn node_operations(gateway: bool) -> OperationSet {
 mod tests {
     use hyphos_protocol::{
         contract::{Admission, Metadata, OPERATION_BASE, Operation, OperationCall},
-        gpio, motion,
+        gpio,
+        testing::motion,
     };
     extern crate std;
 
@@ -1004,7 +1005,7 @@ mod tests {
 
         type Events = ();
 
-        const METADATA: Metadata = Metadata::new(nodes::ROTATOR, "Rotator");
+        const METADATA: Metadata = Metadata::new("hyphos.rotator", "Rotator");
 
         const VERSION: hyphos_protocol::node::FirmwareVersion = hyphos_protocol::node::FirmwareVersion::new(1, 0, 0);
     }
@@ -1360,7 +1361,7 @@ mod tests {
 
             type Events = ();
 
-            const METADATA: Metadata = Metadata::new(nodes::SIDECAR, "Sidecar");
+            const METADATA: Metadata = Metadata::new("hyphos.sidecar", "Sidecar");
 
             const VERSION: hyphos_protocol::node::FirmwareVersion = hyphos_protocol::node::FirmwareVersion::new(1, 0, 0);
         }
@@ -1401,7 +1402,7 @@ mod tests {
 
         type Events = ();
 
-        const METADATA: Metadata = Metadata::new(nodes::SIDECAR, "Sidecar");
+        const METADATA: Metadata = Metadata::new("hyphos.sidecar", "Sidecar");
 
         const VERSION: hyphos_protocol::node::FirmwareVersion = hyphos_protocol::node::FirmwareVersion::new(1, 0, 0);
     }

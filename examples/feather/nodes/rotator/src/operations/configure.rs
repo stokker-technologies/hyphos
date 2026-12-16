@@ -20,8 +20,9 @@
 // Third Party Imports
 
 // Local Imports
-use super::super::{Config, LANES, Rotator};
-use hyphos::{Context, Handle, LaneSet, RequestError as Error, motion};
+use super::super::{Configure, LANES, Rotator};
+use hyphos::{Context, Handle, LaneSet, RequestError as Error};
+use hyphos_board_feather_rp2040::wings::motor;
 
 /* === Constants === */
 
@@ -37,14 +38,16 @@ use hyphos::{Context, Handle, LaneSet, RequestError as Error, motion};
 
 /* === Implementations === */
 
-impl Handle<motion::Configure> for Rotator {
-    fn lanes(&self, _request: &motion::Configure) -> Result<LaneSet, Error> {
+impl Handle<Configure> for Rotator {
+    fn lanes(&self, _request: &Configure) -> Result<LaneSet, Error> {
         self.lane(LANES[0])?;
         Ok(LaneSet::all(LANES.len()))
     }
 
-    async fn call(&self, _cx: &Context<'_, Self>, request: motion::Configure) -> Result<motion::Response, Error> {
-        let config = Config::try_from(&request.configuration).map_err(|_| Error::InvalidInput)?;
+    async fn call(&self, _cx: &Context<'_, Self>, request: Configure) -> Result<(), Error> {
+        if !request.is_valid() {
+            return Err(Error::InvalidInput);
+        }
         let mut axes = self.lock_all().await?;
         if axes.iter().any(|axis| axis.faulted) {
             return Err(Error::Unavailable);
@@ -54,12 +57,20 @@ impl Handle<motion::Configure> for Rotator {
             return Err(Error::Busy);
         }
         for (index, axis) in axes.iter_mut().enumerate() {
-            axis.motor.try_reconfigure(config.motor(index)).map_err(|_| Error::Busy)?;
-            axis.configuration = Some(config.steppers[index]);
+            let stepper = request.steppers[index];
+            let config = motor::Config {
+                mechanics: stepper.mechanics,
+                power: stepper.power,
+            };
+            axis.motor.try_reconfigure(config).map_err(|_| Error::Busy)?;
+            axis.configuration = Some(stepper);
             axis.homed = false;
             axis.position = 0;
         }
-        Ok(motion::Response::Configured)
+        for timing in &self.timings {
+            timing.lock(|timing| timing.set(None));
+        }
+        Ok(())
     }
 }
 

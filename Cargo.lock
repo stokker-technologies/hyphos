@@ -1050,8 +1050,10 @@ dependencies = [
  "hyphos-protocol",
  "lora-phy",
  "portable-atomic",
+ "postcard-schema",
  "pwm-pca9685",
  "rp-pac",
+ "serde",
  "sky-ili9341",
  "smart-leds",
  "static_cell",
@@ -1160,9 +1162,10 @@ dependencies = [
  "hyphos-board-feather-rp2040",
  "hyphos-build",
  "hyphos-core",
- "hyphos-protocol",
  "panic-probe",
  "portable-atomic",
+ "postcard-schema",
+ "serde",
  "static_cell",
 ]
 
@@ -1203,7 +1206,6 @@ dependencies = [
 name = "hyphos-python"
 version = "0.1.7"
 dependencies = [
- "heapless",
  "hyphos",
  "pyo3",
  "pyo3-async-runtimes",

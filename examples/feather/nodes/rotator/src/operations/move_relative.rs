@@ -20,8 +20,8 @@
 // Third Party Imports
 
 // Local Imports
-use super::super::{Requested, Rotator};
-use hyphos::{Context, Handle, LaneSet, RequestError as Error, motion};
+use super::super::{MoveRelative, Reached, Requested, Rotator};
+use hyphos::{Context, Handle, LaneSet, RequestError as Error};
 
 /* === Constants === */
 
@@ -37,16 +37,13 @@ use hyphos::{Context, Handle, LaneSet, RequestError as Error, motion};
 
 /* === Implementations === */
 
-impl Handle<motion::MoveRelative> for Rotator {
-    fn lanes(&self, request: &motion::MoveRelative) -> Result<LaneSet, Error> {
+impl Handle<MoveRelative> for Rotator {
+    fn lanes(&self, request: &MoveRelative) -> Result<LaneSet, Error> {
         self.lane(request.lane)
     }
 
-    async fn call(&self, cx: &Context<'_, Self>, request: motion::MoveRelative) -> Result<(), Error> {
-        let motion::Delta::Rotational { microdegrees } = request.delta else {
-            return Err(Error::Unsupported);
-        };
-        self.turn(cx, request.lane, Requested::Relative(microdegrees), request.settings).await
+    async fn call(&self, cx: &Context<'_, Self>, request: MoveRelative) -> Result<Reached, Error> {
+        self.turn(cx, request.lane, Requested::Relative(request.microdegrees), request.settings).await
     }
 
     async fn cleanup(&self, cx: &Context<'_, Self>) -> Result<(), Error> {

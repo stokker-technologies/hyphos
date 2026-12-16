@@ -41,6 +41,8 @@ hyphos-board-feather-rp2040 = { workspace = true }
 heapless = { workspace = true }
 
 # Serialization
+postcard-schema = { workspace = true, features = ["derive"] }
+serde = { workspace = true }
 
 # Configuration
 
@@ -109,7 +111,6 @@ embassy-time = { workspace = true, features = ["generic-queue-8", "mock-driver"]
 [target.'cfg(all(target_arch = "arm", target_os = "none"))'.dependencies]
 # Local
 hyphos-core = { workspace = true }
-hyphos-protocol = { workspace = true }
 
 # Git
 

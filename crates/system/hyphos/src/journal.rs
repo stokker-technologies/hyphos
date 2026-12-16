@@ -182,7 +182,6 @@ impl Cursor {
 #[must_use]
 pub const fn event_name(event: &JournalEvent) -> &'static str {
     match event {
-        JournalEvent::MotionAccepted { .. } => "hnm.motion.accepted",
         JournalEvent::EventQueued { .. } => "hnm.event.queued",
         JournalEvent::EventReturned { .. } => "hnm.event.returned",
         JournalEvent::RequestRetried { .. } => "hnm.request.retried",
@@ -193,8 +192,6 @@ pub const fn event_name(event: &JournalEvent) -> &'static str {
         JournalEvent::NodeEvicted { .. } => "hnm.node.evicted",
         JournalEvent::PeripheralState { .. } => "hnm.peripheral.state",
         JournalEvent::InvocationCacheSaturated { .. } => "hnm.invocation-cache.saturated",
-        JournalEvent::MotionStopped { .. } => "hnm.motion.stopped",
-        JournalEvent::MotionCompleted { .. } => "hnm.motion.completed",
         JournalEvent::I2cBaudApplied { .. } => "hnm.i2c.baud-applied",
     }
 }

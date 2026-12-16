@@ -11,7 +11,7 @@
 //
 // The node runtime is the host: it admits, dispatches and tracks every operation. A node declares its operations and
 // events as Rust types implementing [`Operation`] and [`Event`], each with a dotted identifier such as
-// `hyphos.motion.move_to`. A node lists its operations in order; operation `n` takes the one-byte identifier
+// `hyphos.gpio.pulse`. A node lists its operations in order; operation `n` takes the one-byte identifier
 // `OPERATION_BASE + n`, and event `n` takes the event kind `OPERATION_BASE + n`. `node.catalog` reports both lists, so
 // hosts resolve an identifier per node, and gateways forward operations without decoding them.
 //
@@ -84,7 +84,7 @@ pub type Payload = heapless::Vec<u8, MAX_PAYLOAD>;
 /// descriptors.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Metadata {
-    /// A dotted identifier such as `hyphos.motion.move_to`: two or more `[a-z][a-z0-9_]*` segments.
+    /// A dotted identifier such as `hyphos.gpio.pulse`: two or more `[a-z][a-z0-9_]*` segments.
     pub identifier: &'static str,
 
     pub label: &'static str,
@@ -760,7 +760,7 @@ mod tests {
     extern crate std;
 
     use super::*;
-    use crate::motion;
+    use crate::testing::motion;
 
     struct Probe;
 

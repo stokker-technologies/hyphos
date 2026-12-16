@@ -24,7 +24,7 @@ use std::fmt::Write;
 use crate::error::Result;
 use hyphos::{
     NodeHandle,
-    node::{AuxGpioId, AuxGpioMode, Bootloader, LaneId, NodeInfo, PeripheralReport, PeripheralState},
+    node::{AuxGpioId, AuxGpioMode, Bootloader, NodeInfo, PeripheralReport, PeripheralState},
 };
 
 /* === Constants === */
@@ -99,7 +99,7 @@ pub(crate) async fn identify(node: &NodeHandle) -> Result<()> {
 }
 
 pub(crate) async fn gpio(node: &NodeHandle, gpio: u8, mode: AuxGpioMode) -> Result<()> {
-    hyphos::SidecarNode::from_handle(node.clone()).await?.set_gpio(AuxGpioId(gpio), mode).await?;
+    node.configure_aux_gpio(AuxGpioId(gpio), mode).await?;
     println!("configured node {:06} gpio={} mode={mode:?}", node.id().0, gpio);
     Ok(())
 }
@@ -111,14 +111,6 @@ pub(crate) async fn restart(node: &NodeHandle, bootloader: Option<Bootloader>) -
         Some(Bootloader::Usb) => println!("USB bootloader scheduled for node {:06}", id.0),
         None => println!("restart scheduled for node {:06}", id.0),
     }
-    Ok(())
-}
-
-pub(crate) async fn move_to(node: &NodeHandle, lane: u8, degrees: f64, relative: bool) -> Result<()> {
-    let guard = hyphos::RotatorNode::from_handle(node.clone()).await?.axes(Some(&[LaneId(lane)])).await?;
-    let axis = &guard.axes()[0];
-    let snapshot = if relative { axis.turn(degrees, None, None).await } else { axis.move_to(degrees, None, None).await }?;
-    println!("node={:06} lane={} invocation={} state={:?}", node.id().0, lane, snapshot.id.0, snapshot.state);
     Ok(())
 }
 

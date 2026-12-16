@@ -17,7 +17,6 @@ mod discovery;
 mod error;
 mod gateway;
 mod journal;
-mod motion;
 mod node;
 mod runtime;
 mod testing;
@@ -79,17 +78,12 @@ fn _native(py: Python<'_>, module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(discovery::discover, module)?)?;
     module.add_class::<discovery::PyNodeKind>()?;
     module.add_class::<discovery::PyDiscoveredNode>()?;
-    module.add_class::<discovery::PySidecarNode>()?;
-    module.add_class::<discovery::PyRotatorNode>()?;
 
     module.add_class::<usb::PyUsbDevice>()?;
     module.add_function(wrap_pyfunction!(usb::usb_devices, module)?)?;
-    for child in [
-        pyo3::wrap_pymodule!(node::node)(py),
-        pyo3::wrap_pymodule!(motion::motion)(py),
-        pyo3::wrap_pymodule!(gateway::gateway)(py),
-        pyo3::wrap_pymodule!(journal::journal)(py),
-    ] {
+    for child in
+        [pyo3::wrap_pymodule!(node::node)(py), pyo3::wrap_pymodule!(gateway::gateway)(py), pyo3::wrap_pymodule!(journal::journal)(py)]
+    {
         let child = child.bind(py);
         module.add_submodule(child)?;
         export_aliases(child, module)?;
