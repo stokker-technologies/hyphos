@@ -103,12 +103,13 @@ pub struct NodeRecord {
     last_served_order: u32,
 }
 
+/// Discovery deadlines, all in milliseconds of uptime.
 struct DiscoverySchedule {
-    due_ms: u64,
-    settle_ms: u64,
+    due: u64,
+    settled: u64,
 
     /// Until when the host counts as active; a due sweep waits for it, at most [`DISCOVERY_MAX_POSTPONE_MS`].
-    host_quiet_ms: u64,
+    host_quiet_until: u64,
 }
 
 pub struct GatewayCore<const NODES: usize = MAX_MANAGED_NODES, const QUEUED: usize = MAX_QUEUED_REQUESTS> {
@@ -326,21 +327,17 @@ impl Priority {
 
 impl DiscoverySchedule {
     const fn new() -> Self {
-        Self {
-            due_ms: 0,
-            settle_ms: 0,
-            host_quiet_ms: 0,
-        }
+        Self { due: 0, settled: 0, host_quiet_until: 0 }
     }
 
     const fn interval_ms(&self, registered: usize, now_ms: u64) -> u64 {
-        if registered == 0 || now_ms < self.settle_ms { DISCOVERY_SEARCH_INTERVAL_MS } else { DISCOVERY_SETTLED_INTERVAL_MS }
+        if registered == 0 || now_ms < self.settled { DISCOVERY_SEARCH_INTERVAL_MS } else { DISCOVERY_SETTLED_INTERVAL_MS }
     }
 
     /// When the next sweep may start: once due and the host is quiet, or once it has waited the longest it may.
     const fn start_ms(&self) -> u64 {
-        let postponed = if self.host_quiet_ms > self.due_ms { self.host_quiet_ms } else { self.due_ms };
-        let latest = self.due_ms.saturating_add(DISCOVERY_MAX_POSTPONE_MS);
+        let postponed = if self.host_quiet_until > self.due { self.host_quiet_until } else { self.due };
+        let latest = self.due.saturating_add(DISCOVERY_MAX_POSTPONE_MS);
         if postponed < latest { postponed } else { latest }
     }
 
@@ -349,15 +346,15 @@ impl DiscoverySchedule {
     }
 
     const fn host_active(&mut self, now_ms: u64) {
-        self.host_quiet_ms = now_ms.saturating_add(DISCOVERY_HOST_QUIET_MS);
+        self.host_quiet_until = now_ms.saturating_add(DISCOVERY_HOST_QUIET_MS);
     }
 
     const fn settle_from(&mut self, now_ms: u64) {
-        self.settle_ms = now_ms.saturating_add(DISCOVERY_SETTLE_WINDOW_MS);
+        self.settled = now_ms.saturating_add(DISCOVERY_SETTLE_WINDOW_MS);
     }
 
     const fn defer(&mut self, registered: usize, now_ms: u64) {
-        self.due_ms = now_ms.saturating_add(self.interval_ms(registered, now_ms));
+        self.due = now_ms.saturating_add(self.interval_ms(registered, now_ms));
     }
 }
 
