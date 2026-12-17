@@ -95,7 +95,7 @@ async fn main(spawner: Spawner) {
     let firmware = Firmware::new(runtime, LINKS.init(LinkManager::new(UsbLink::new(usb_reader, usb_writer), radio)));
     let handle = firmware.handle();
     if let (Some(display), Some(snapshots)) = (display, handle.ui()) {
-        display.spawn(spawner, snapshots);
+        display.start(board.secondary_core, snapshots);
     }
     firmware.run().await
 }

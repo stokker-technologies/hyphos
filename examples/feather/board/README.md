@@ -150,7 +150,10 @@ the Harmos and Dokime metadata shape: its label as the title (`Gateway`), its
 dotted identifier (`hyphos.gateway`), its description and its tags, beside
 the six-digit node id. A gateway learns a nearby node's label and identifier
 when it describes the node; until then, and on nodes that do not route, the
-page is titled `Node`.
+page is titled `Node`. A nearby node stays listed until it has been silent for four minutes,
+the same silence after which a gateway drops it from its roster, and its page shows
+how long ago it was last heard. Gateway and sidecar draw their screens on core 1, so a
+long band redraw does not hold up the radio or the USB link on core 0.
 
 - TFT FeatherWing V2 (`Layout::Detailed`, 320x240, Stokker dark theme): a
   raised header with label, identifier, description and tag chips (`+N` when
@@ -763,7 +766,7 @@ call continues its own workflow.
 Rotator places both stepper timing residents and the MotorWing bus resident on
 core 1. A stepper computes deadlines and issues driver commands; the wing resident
 can combine pending I2C writes while preserving each axis's step accounting.
-Core 0 remains responsible for transport and invocation orchestration. Core affinity is
+Gateway and sidecar run their status screen on core 1. Core 0 remains responsible for transport and invocation orchestration. Core affinity is
 explicit in `examples/feather/nodes/rotator/src/main.rs`.
 
 A call waiting for a timer or driver completion yields to Embassy. Blocking work

@@ -25,8 +25,8 @@ mod routes;
 
 pub use radio::Routes;
 pub use routes::{
-    DISCOVERY_COLLECTION_WINDOW_MS, DiscoveryOutcome, Error as RoutingError, FailureOutcome, GatewayCore, InvocationCache,
-    MAX_MANAGED_NODES, MAX_QUEUED_REQUESTS, MAX_TRACKED_INVOCATIONS, NodeRecord, Priority, ScheduledRequest,
+    DISCOVERY_COLLECTION_WINDOW_MS, DiscoveryOutcome, EVICTION_SILENCE_MS, Error as RoutingError, FailureOutcome, GatewayCore,
+    InvocationCache, MAX_MANAGED_NODES, MAX_QUEUED_REQUESTS, MAX_TRACKED_INVOCATIONS, NodeRecord, Priority, ScheduledRequest,
 };
 
 /* === Imports === */

@@ -93,7 +93,7 @@ async fn main(spawner: Spawner) {
     );
     let handle = firmware.handle();
     if let (Some(display), Some(snapshots)) = (display, handle.ui()) {
-        display.spawn(spawner, snapshots);
+        display.start(board.secondary_core, snapshots);
     }
     firmware.run().await
 }

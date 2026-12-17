@@ -28,7 +28,10 @@ use hyphos_protocol::{
 /* === Constants === */
 
 pub const MAX_NEARBY_DEVICES: usize = 16;
-pub const NEARBY_TIMEOUT_MS: u64 = 60_000;
+/// How long a node stays listed without being heard. A gateway polls each node every thirty seconds with one attempt,
+/// so this matches its roster's eviction silence: the screen keeps every node the gateway still routes to, and the
+/// page's last-seen age shows when one has gone quiet.
+pub const NEARBY_TIMEOUT_MS: u64 = crate::link::manager::EVICTION_SILENCE_MS;
 
 /* === Macros === */
 
