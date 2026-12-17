@@ -51,31 +51,24 @@ const _: () =
 /* === Public Functions === */
 
 #[cfg(target_arch = "arm")]
-pub async fn run(mut snapshots: hyphos_core::ui::Receiver, watch: &'static display::SnapshotWatch) -> ! {
-    let sender = watch.sender();
+pub async fn run(mut snapshots: hyphos_core::ui::Receiver, screen: &'static display::Screen) -> ! {
     let mut snapshot = snapshots.get().await;
     loop {
-        sender.send(project(&snapshot));
+        screen.publish(|view| project(&snapshot, view)).await;
         snapshot = snapshots.changed().await;
     }
 }
 
-#[must_use]
-pub fn project(snapshot: &Snapshot) -> display::Snapshot {
+/// Rewrites `view` from the chassis snapshot in place, one row or page at a time.
+pub fn project(snapshot: &Snapshot, view: &mut display::Snapshot) {
     let local_id = snapshot.local.id;
-    let mut local = display::LocalPage {
-        identity: local_identity(&snapshot.local.metadata, local_id),
-        rows: heapless::Vec::new(),
-    };
+    view.local.identity = local_identity(&snapshot.local.metadata, local_id);
+    view.local.rows.clear();
     for row in snapshot.local.rows.rows() {
-        push_row(&mut local.rows, row.label, status_value(row.value));
+        push_row(&mut view.local.rows, row.label, status_value(row.value));
     }
-
-    let mut view = display::Snapshot {
-        local,
-        activity: activity(snapshot.activity, local_id, local_id),
-        nearby: heapless::Vec::new(),
-    };
+    view.activity = activity(snapshot.activity, local_id, local_id);
+    view.nearby.clear();
     for page in most_recently_seen(snapshot) {
         let _ = view.nearby.push(display::NearbyPage {
             identity: nearby_identity(page),
@@ -84,7 +77,6 @@ pub fn project(snapshot: &Snapshot) -> display::Snapshot {
             last_seen_ms: page.last_seen_ms,
         });
     }
-    view
 }
 
 /* === Private Functions === */
@@ -191,6 +183,12 @@ mod tests {
 
     use super::*;
 
+    fn projected(snapshot: &Snapshot) -> display::Snapshot {
+        let mut view = display::Snapshot::default();
+        project(snapshot, &mut view);
+        view
+    }
+
     const LOCAL: NodeId = NodeId(566_114);
     const PEER: NodeId = NodeId(273_282);
     const GATEWAY: Metadata =
@@ -211,7 +209,7 @@ mod tests {
         snapshot.local.rows.push("Nearby Devices", StatusValue::Count(3));
         snapshot.activity = Some(RequestActivity::observed(Origin::Usb, RequestId(17), LOCAL));
 
-        let view = project(&snapshot);
+        let view = projected(&snapshot);
         assert_eq!(view.local.identity.id, LOCAL.0);
         assert_eq!(view.local.identity.label.as_str(), "Gateway");
         assert_eq!(view.local.identity.identifier.as_str(), "hyphos.gateway");
@@ -230,7 +228,7 @@ mod tests {
     fn unlabeled_node_titles() {
         let snapshot = Snapshot::new(LocalPage::new(LOCAL, Metadata::new("acme.probe", "")));
 
-        assert_eq!(project(&snapshot).local.identity.label.as_str(), "acme.probe");
+        assert_eq!(projected(&snapshot).local.identity.label.as_str(), "acme.probe");
     }
 
     #[test]
@@ -241,7 +239,7 @@ mod tests {
         call.complete(Origin::Usb, RequestId(20), false);
         snapshot.activity = Some(call);
 
-        let view = project(&snapshot);
+        let view = projected(&snapshot);
         assert_eq!(view.activity.summary.as_str(), "To 273282 Failed");
         assert_eq!(view.activity.tone, display::Tone::Negative);
         assert_eq!(view.nearby[0].identity.label.as_str(), "Rotator");
@@ -259,7 +257,7 @@ mod tests {
             last_seen_ms: 0,
         });
 
-        let view = project(&snapshot);
+        let view = projected(&snapshot);
         assert_eq!(view.nearby[0].identity.label.as_str(), "Node");
         assert!(view.nearby[0].identity.identifier.is_empty());
     }
@@ -272,7 +270,7 @@ mod tests {
             snapshot.upsert_nearby(nearby(200_000 + offset, u64::from(offset)));
         }
 
-        let view = project(&snapshot);
+        let view = projected(&snapshot);
         assert_eq!(view.nearby.len(), display::MAX_NEARBY_PAGES);
         // The oldest sighting (offset zero) is the one evicted.
         assert!(view.nearby.iter().all(|page| page.identity.id != 200_000));

@@ -54,6 +54,8 @@ static LINKS: StaticCell<Links> = StaticCell::new();
 
 type Links = LinkManager<board::UsbReader, board::UsbWriter, board::RadioLink>;
 
+type NodeFirmware = Firmware<Gateway, board::Storage, board::Platform, board::UsbReader, board::UsbWriter, board::RadioLink>;
+
 type Peripherals = (Optional<LoraRadio>, Optional<TftFeatherWing>);
 
 /* === Structs === */
@@ -76,8 +78,10 @@ async fn main(spawner: Spawner) {
     board::priority::serve_screen(spawner).await;
 }
 
+// Boot and serving are separate tasks: the boot's temporaries would otherwise widen the stack frame of every later
+// poll of the serving task.
 #[embassy_executor::task]
-async fn gateway() -> ! {
+async fn gateway() {
     let spawner = board::priority::current_spawner().await;
     peripheral::verified::<FeatherRp2040Rfm95, Peripherals>();
     let hardware = defmt::unwrap!(Hardware::new().wing(Wing::Tft(TftV2::standard())).validate());
@@ -89,8 +93,8 @@ async fn gateway() -> ! {
     let boot = boot.seal();
     defmt::assert!(boot.declares::<Peripherals>());
     let role = Gateway;
-    let node = node::Runtime::compose(board.identity, node::storage::FlashStorage::new(board.flash), board.platform, boot, role);
-    let runtime = NODE.init(node);
+    let runtime = NODE
+        .init_with(|| node::Runtime::compose(board.identity, node::storage::FlashStorage::new(board.flash), board.platform, boot, role));
 
     info!("gateway ready id={}", node_id.0);
 
@@ -98,12 +102,17 @@ async fn gateway() -> ! {
     // A gateway is a node whose link manager routes USB requests to the other nodes over its radio.
     let firmware = Firmware::new(
         runtime,
-        LINKS.init(LinkManager::new(UsbLink::new(usb_reader, usb_writer), radio).routing(ROUTES.init(Routes::new()))),
+        LINKS.init_with(|| LinkManager::new(UsbLink::new(usb_reader, usb_writer), radio).routing(ROUTES.init_with(Routes::new))),
     );
     let handle = firmware.handle();
     if let (Some(display), Some(snapshots)) = (display, handle.ui()) {
         display.hand_over(snapshots);
     }
+    spawner.spawn(defmt::unwrap!(serve(firmware)));
+}
+
+#[embassy_executor::task]
+async fn serve(firmware: NodeFirmware) -> ! {
     firmware.run().await
 }
 
