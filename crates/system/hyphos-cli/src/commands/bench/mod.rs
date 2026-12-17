@@ -12,6 +12,7 @@
 /* === Modules === */
 
 mod rtt;
+mod soak;
 
 /* === Re-Exports === */
 
@@ -44,6 +45,8 @@ pub(crate) struct Args {
 #[derive(Debug, Subcommand)]
 enum Command {
     Rtt(rtt::Args),
+    /// Calls leaves through the gateway for hours, logs everything, and checks the mesh stays healthy.
+    Soak(soak::Args),
 }
 
 /* === Traits === */
@@ -55,6 +58,7 @@ enum Command {
 pub(crate) async fn run(target: &Target, args: Args) -> Result<()> {
     match args.command {
         Command::Rtt(args) => rtt::run(target, args).await,
+        Command::Soak(args) => soak::run(target, args).await,
     }
 }
 
