@@ -44,6 +44,9 @@ pub const DISCOVERY_COLLECTION_WINDOW_MS: u64 = 650;
 pub const CONSECUTIVE_FAILURE_EVICTION_THRESHOLD: u8 = 8;
 pub const EVICTION_SILENCE_MS: u64 = 240_000;
 pub const RECONCILE_AFTER_MS: u64 = 2_000;
+/// How soon a node is polled again after its first missed poll. The wait doubles with each further miss, up to the
+/// maintenance interval, so one lost frame is caught within seconds and a node that is gone costs little airtime.
+pub const MAINTENANCE_RECHECK_MS: u64 = 2_000;
 const RESERVED_EMERGENCY_SLOTS: usize = 2;
 
 /* === Macros === */
@@ -511,7 +514,7 @@ impl<const NODES: usize, const QUEUED: usize> GatewayCore<NODES, QUEUED> {
         let index = self.node_index(node).ok_or(Error::UnknownNode)?;
         let record = self.nodes[index].as_mut().unwrap();
         record.consecutive_failures = record.consecutive_failures.saturating_add(1);
-        record.maintenance_due_ms = now_ms.saturating_add(interval);
+        record.maintenance_due_ms = now_ms.saturating_add(recheck_delay_ms(record.consecutive_failures, interval));
         let silent_ms = now_ms.saturating_sub(record.last_seen_ms);
         if record.consecutive_failures < CONSECUTIVE_FAILURE_EVICTION_THRESHOLD || silent_ms < EVICTION_SILENCE_MS {
             return Ok(FailureOutcome::Retained);
@@ -648,6 +651,12 @@ fn maintenance_phase(node: NodeId, interval_ms: u64) -> u64 {
         return 0;
     }
     u64::from(node.0).wrapping_mul(2_654_435_761).wrapping_rem(interval_ms)
+}
+
+/// The wait before the next poll of a node that has missed ailures polls in a row.
+fn recheck_delay_ms(failures: u8, interval_ms: u64) -> u64 {
+    let doublings = u32::from(failures.saturating_sub(1)).min(16);
+    MAINTENANCE_RECHECK_MS.saturating_mul(1 << doublings).min(interval_ms)
 }
 
 fn silence_seconds(now_ms: u64, last_seen_ms: u64) -> u16 {
@@ -1126,6 +1135,28 @@ mod tests {
         assert!(now_ms < EVICTION_SILENCE_MS);
         assert!(coordinator.contains(node));
         assert!(coordinator.invocations().has_active(node));
+    }
+
+    #[test]
+    fn missed_poll_rechecks() {
+        const MAINTENANCE_INTERVAL_MS: u64 = 30_000;
+        let node = NodeId(100_001);
+        let mut coordinator = GatewayCore::<2, 4>::new(MAINTENANCE_INTERVAL_MS);
+        coordinator.register(description(node.0), 0).unwrap();
+
+        // A miss is retried after two seconds, doubling per miss up to the maintenance interval.
+        let mut now_ms = 0;
+        for expected in [2_000, 4_000, 8_000, 16_000, 30_000, 30_000] {
+            coordinator.observe_failure(node, now_ms).unwrap();
+            assert_eq!(coordinator.node(node).unwrap().maintenance_due_ms, now_ms + expected);
+            now_ms += expected;
+        }
+
+        // An answer restores the normal cadence and the short first recheck.
+        coordinator.observe_cursor(node, SessionId(1), EventId(0), now_ms).unwrap();
+        assert_eq!(coordinator.node(node).unwrap().maintenance_due_ms, now_ms + MAINTENANCE_INTERVAL_MS);
+        coordinator.observe_failure(node, now_ms).unwrap();
+        assert_eq!(coordinator.node(node).unwrap().maintenance_due_ms, now_ms + MAINTENANCE_RECHECK_MS);
     }
 
     #[test]

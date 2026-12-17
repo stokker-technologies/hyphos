@@ -425,7 +425,9 @@ The Gateway has capacity for 16 registered nodes and 32 pending radio requests,
 including two slots reserved for calls with a priority below 64. Selection
 orders work by priority (interactive 128, invocation polling 160, maintenance
 192, discovery 224, or the call's own admission priority), aged one step per
-250 ms of waiting, then deadline and least-recently served node. Maintenance deadlines are staggered over thirty seconds; an
+250 ms of waiting, then deadline and least-recently served node. Maintenance deadlines are staggered over thirty seconds,
+and any answered exchange with a node counts as its poll. A missed poll is retried after two seconds, doubling per
+miss up to thirty seconds; an
 arriving host request takes precedence over new background work. Node listings
 are paged in stable ID order. Best-effort broadcast discovery continues while
 nodes are registered so newly powered nodes can join without a Gateway restart.
