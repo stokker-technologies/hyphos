@@ -481,10 +481,7 @@ mod rp2040 {
 
     // Local Imports
     use super::{SnapshotReceiver, SnapshotWatch, projection};
-    use crate::{
-        SecondaryCore,
-        wings::{OledPanel, OledResources, TftPanel, TftResources},
-    };
+    use crate::wings::{OledPanel, OledResources, TftPanel, TftResources};
     use hyphos_core::ui::Receiver;
 
     /* === Constants === */
@@ -544,12 +541,6 @@ mod rp2040 {
     }
 
     impl Display {
-        /// Runs the panel and its projection on the second core. Drawing a band is long synchronous work, and on the
-        /// first core it would hold up the radio's transmit-to-receive turn and the USB link until it yields.
-        pub fn start(self, core: SecondaryCore, snapshots: Receiver) {
-            core.start(move |spawner| self.spawn(spawner, snapshots));
-        }
-
         /// Spawns the panel and the projection from the node's status snapshots onto it.
         pub fn spawn(self, spawner: Spawner, snapshots: Receiver) {
             let Some(pages) = UI.receiver() else {

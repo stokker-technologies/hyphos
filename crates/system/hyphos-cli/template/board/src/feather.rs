@@ -263,8 +263,7 @@ mod rp2040 {
     const FLASH_SIZE: usize = 8 * 1024 * 1024;
     const FLASH_UNIQUE_ID_SIZE: usize = 16;
     const SPI_DMA_MINIMUM_BYTES: usize = 512;
-    // Room for a display renderer, whose composed pages and text live on its stack.
-    const SECONDARY_STACK_BYTES: usize = 32 * 1024;
+    const SECONDARY_STACK_BYTES: usize = 8192;
     static AUXILIARY: StaticCell<AuxiliaryState> = StaticCell::new();
     static LED_SIGNALS: led::Signals = led::Signals::new();
     static RESTART_REQUESTS: Requests = Requests::new();

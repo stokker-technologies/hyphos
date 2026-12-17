@@ -150,10 +150,7 @@ the Harmos and Dokime metadata shape: its label as the title (`Gateway`), its
 dotted identifier (`hyphos.gateway`), its description and its tags, beside
 the six-digit node id. A gateway learns a nearby node's label and identifier
 when it describes the node; until then, and on nodes that do not route, the
-page is titled `Node`. A nearby node stays listed until it has been silent for four minutes,
-the same silence after which a gateway drops it from its roster, and its page shows
-how long ago it was last heard. Gateway and sidecar draw their screens on core 1, so a
-long band redraw does not hold up the radio or the USB link on core 0.
+page is titled `Node`.
 
 - TFT FeatherWing V2 (`Layout::Detailed`, 320x240, Stokker dark theme): a
   raised header with label, identifier, description and tag chips (`+N` when
@@ -766,8 +763,19 @@ call continues its own workflow.
 Rotator places both stepper timing residents and the MotorWing bus resident on
 core 1. A stepper computes deadlines and issues driver commands; the wing resident
 can combine pending I2C writes while preserving each axis's step accounting.
-Gateway and sidecar run their status screen on core 1. Core 0 remains responsible for transport and invocation orchestration. Core affinity is
+Core 0 remains responsible for transport and invocation orchestration. Core affinity is
 explicit in `examples/feather/nodes/rotator/src/main.rs`.
+
+### Task Priorities
+
+Gateway and sidecar run two executors on core 0. The node runtime (radio, USB,
+routing and its board tasks) runs on an interrupt executor bound to `SWI_IRQ_1`,
+which preempts thread mode. The status screen runs in thread mode below it, so a
+band redraw only runs while the node is idle and is interrupted when a radio or USB
+event wakes the node. Only the screen's snapshot watch and the shared buses cross
+the two executors, and both use critical-section mutexes. `board::priority` holds
+the executor; each image's `main` starts it, spawns the node there, and serves the
+screen the node hands over.
 
 A call waiting for a timer or driver completion yields to Embassy. Blocking work
 still blocks its executor and must be kept out of operation handlers. Interrupt

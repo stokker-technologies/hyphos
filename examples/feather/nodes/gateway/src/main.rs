@@ -70,6 +70,15 @@ type Peripherals = (Optional<LoraRadio>, Optional<TftFeatherWing>);
 
 #[embassy_executor::main]
 async fn main(spawner: Spawner) {
+    // The node runs above thread mode, so the screen's redraws never hold up the radio or USB.
+    let node = board::priority::start_node_executor();
+    node.spawn(defmt::unwrap!(gateway()));
+    board::priority::serve_screen(spawner).await;
+}
+
+#[embassy_executor::task]
+async fn gateway() -> ! {
+    let spawner = board::priority::current_spawner().await;
     peripheral::verified::<FeatherRp2040Rfm95, Peripherals>();
     let hardware = defmt::unwrap!(Hardware::new().wing(Wing::Tft(TftV2::standard())).validate());
     let mut board = board::Board::start(spawner, Gateway::METADATA.identifier, hardware).await;
@@ -93,7 +102,7 @@ async fn main(spawner: Spawner) {
     );
     let handle = firmware.handle();
     if let (Some(display), Some(snapshots)) = (display, handle.ui()) {
-        display.start(board.secondary_core, snapshots);
+        display.hand_over(snapshots);
     }
     firmware.run().await
 }
