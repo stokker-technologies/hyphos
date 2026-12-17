@@ -67,6 +67,8 @@ static COMPLETIONS: [motor::Completions; 2] = [motor::Completions::new(), motor:
 
 type Links = LinkManager<board::UsbReader, board::UsbWriter, board::RadioLink>;
 
+type NodeFirmware = Firmware<Rotator, board::Storage, board::Platform, board::UsbReader, board::UsbWriter, board::RadioLink>;
+
 // Rotator serves its own operations only with the motor wing up.
 type Peripherals = (Optional<LoraRadio>, Required<MotorFeatherWing>);
 
@@ -82,6 +84,8 @@ type Peripherals = (Optional<LoraRadio>, Required<MotorFeatherWing>);
 
 /* === Private Functions === */
 
+// Boot and serving are separate tasks: the boot's temporaries would otherwise widen the stack frame of every later
+// poll of the serving task.
 #[embassy_executor::main]
 async fn main(spawner: Spawner) {
     peripheral::verified::<FeatherRp2040Rfm95, Peripherals>();
@@ -95,8 +99,8 @@ async fn main(spawner: Spawner) {
     defmt::assert!(boot.declares::<Peripherals>());
     let motors = [motor::Handle::new(&COMMANDS[0]), motor::Handle::new(&COMMANDS[1])];
     let role = Rotator::initialize(&boot, motors, [&COMPLETIONS[0], &COMPLETIONS[1]]);
-    let runtime =
-        NODE.init(node::Runtime::compose(board.identity, node::storage::FlashStorage::new(board.flash), board.platform, boot, role));
+    let runtime = NODE
+        .init_with(|| node::Runtime::compose(board.identity, node::storage::FlashStorage::new(board.flash), board.platform, boot, role));
 
     info!("rotator ready id={}", node_id.0);
 
@@ -117,7 +121,12 @@ async fn main(spawner: Spawner) {
     }
 
     let (usb_reader, usb_writer) = board.usb;
-    let firmware = Firmware::new(runtime, LINKS.init(LinkManager::new(UsbLink::new(usb_reader, usb_writer), radio)));
+    let firmware = Firmware::new(runtime, LINKS.init_with(|| LinkManager::new(UsbLink::new(usb_reader, usb_writer), radio)));
+    spawner.spawn(defmt::unwrap!(serve(firmware)));
+}
+
+#[embassy_executor::task]
+async fn serve(firmware: NodeFirmware) -> ! {
     firmware.run().await
 }
 

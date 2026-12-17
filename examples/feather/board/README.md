@@ -777,6 +777,17 @@ the two executors, and both use critical-section mutexes. `board::priority` hold
 the executor; each image's `main` starts it, spawns the node there, and serves the
 screen the node hands over.
 
+### Stack
+
+Both executors, and every interrupt, share core 0's one stack, which takes the
+RAM the statics leave. An async task's poll reserves its largest temporary on
+every wake-up, so large values stay off it: the TFT band is a static buffer
+drawn in wire order, the screen's snapshot is written and read in place under
+a mutex rather than sent by value, and each image boots in one task and serves
+in another so boot temporaries never widen the serving task's frame.
+`Board::start` installs the MPU stack guard, so a write past the stack faults
+there instead of corrupting the statics below it.
+
 A call waiting for a timer or driver completion yields to Embassy. Blocking work
 still blocks its executor and must be kept out of operation handlers. Interrupt
 handlers should signal a bounded driver channel or Embassy signal; the call awaits

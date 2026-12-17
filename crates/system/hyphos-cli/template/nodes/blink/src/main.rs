@@ -48,6 +48,8 @@ static LINKS: StaticCell<Links> = StaticCell::new();
 
 type Links = LinkManager<board::UsbReader, board::UsbWriter, board::RadioLink>;
 
+type NodeFirmware = Firmware<Blink<RedLed>, board::Storage, board::Platform, board::UsbReader, board::UsbWriter, board::RadioLink>;
+
 /// Every peripheral this image may use, checked against the board's pins at compile time.
 type Peripherals = (Optional<LoraRadio>,);
 
@@ -61,6 +63,8 @@ type Peripherals = (Optional<LoraRadio>,);
 
 /* === Public Functions === */
 
+// Boot and serving are separate tasks: the boot's temporaries would otherwise widen the stack frame of every later
+// poll of the serving task.
 #[embassy_executor::main]
 async fn main(spawner: Spawner) {
     peripheral::verified::<FeatherRp2040Rfm95, Peripherals>();
@@ -71,11 +75,16 @@ async fn main(spawner: Spawner) {
     let boot = boot.seal();
     defmt::assert!(boot.declares::<Peripherals>());
     let node = Blink::new(board.take_red_led());
-    let runtime =
-        NODE.init(node::Runtime::compose(board.identity, node::storage::FlashStorage::new(board.flash), board.platform, boot, node));
+    let runtime = NODE
+        .init_with(|| node::Runtime::compose(board.identity, node::storage::FlashStorage::new(board.flash), board.platform, boot, node));
     defmt::info!("blink ready id={}", board.identity.node.0);
     let (usb_reader, usb_writer) = board.usb;
-    let firmware = Firmware::new(runtime, LINKS.init(LinkManager::new(UsbLink::new(usb_reader, usb_writer), radio)));
+    let firmware = Firmware::new(runtime, LINKS.init_with(|| LinkManager::new(UsbLink::new(usb_reader, usb_writer), radio)));
+    spawner.spawn(defmt::unwrap!(serve(firmware)));
+}
+
+#[embassy_executor::task]
+async fn serve(firmware: NodeFirmware) -> ! {
     firmware.run().await
 }
 

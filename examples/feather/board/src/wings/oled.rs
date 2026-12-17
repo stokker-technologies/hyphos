@@ -34,7 +34,7 @@ use embedded_hal::digital::InputPin;
 use embedded_hal_async::i2c::I2c;
 
 // Local Imports
-use crate::display::{self, Controls, Layout, Metrics, Panel, SnapshotReceiver, Theme};
+use crate::display::{self, Controls, Layout, Metrics, Panel, Screen, Theme};
 use crate::hardware::{HardwareError, Idle, Reservation};
 use hyphos_core::peripheral::{Capabilities, Claim, Electrical, Level, Role};
 use hyphos_protocol::contract::Metadata;
@@ -183,12 +183,12 @@ where
         }
     }
 
-    pub async fn run(mut self, snapshots: SnapshotReceiver) -> ! {
+    pub async fn run(mut self, screen: &'static Screen) -> ! {
         if initialize(&mut self.i2c).await.is_err() {
             defmt::error!("OLED initialization failed; display engine parked");
             core::future::pending::<()>().await;
         }
-        display::run(self, snapshots).await
+        display::run(self, screen).await
     }
 }
 

@@ -54,6 +54,8 @@ static LINKS: StaticCell<Links> = StaticCell::new();
 
 type Links = LinkManager<board::UsbReader, board::UsbWriter, board::RadioLink>;
 
+type NodeFirmware = Firmware<Sidecar, board::Storage, board::Platform, board::UsbReader, board::UsbWriter, board::RadioLink>;
+
 type Peripherals = (Optional<LoraRadio>, Optional<OledFeatherWing>);
 
 /* === Structs === */
@@ -76,8 +78,10 @@ async fn main(spawner: Spawner) {
     board::priority::serve_screen(spawner).await;
 }
 
+// Boot and serving are separate tasks: the boot's temporaries would otherwise widen the stack frame of every later
+// poll of the serving task.
 #[embassy_executor::task]
-async fn sidecar() -> ! {
+async fn sidecar() {
     let spawner = board::priority::current_spawner().await;
     peripheral::verified::<FeatherRp2040Rfm95, Peripherals>();
     let output = Auxiliary::PushPull {
@@ -95,17 +99,22 @@ async fn sidecar() -> ! {
     let boot = boot.seal();
     defmt::assert!(boot.declares::<Peripherals>());
     let sidecar = Sidecar::initialize(&mut board);
-    let runtime =
-        NODE.init(node::Runtime::compose(board.identity, node::storage::FlashStorage::new(board.flash), board.platform, boot, sidecar));
+    let runtime = NODE
+        .init_with(|| node::Runtime::compose(board.identity, node::storage::FlashStorage::new(board.flash), board.platform, boot, sidecar));
 
     info!("sidecar ready id={}", node_id.0);
 
     let (usb_reader, usb_writer) = board.usb;
-    let firmware = Firmware::new(runtime, LINKS.init(LinkManager::new(UsbLink::new(usb_reader, usb_writer), radio)));
+    let firmware = Firmware::new(runtime, LINKS.init_with(|| LinkManager::new(UsbLink::new(usb_reader, usb_writer), radio)));
     let handle = firmware.handle();
     if let (Some(display), Some(snapshots)) = (display, handle.ui()) {
         display.hand_over(snapshots);
     }
+    spawner.spawn(defmt::unwrap!(serve(firmware)));
+}
+
+#[embassy_executor::task]
+async fn serve(firmware: NodeFirmware) -> ! {
     firmware.run().await
 }
 

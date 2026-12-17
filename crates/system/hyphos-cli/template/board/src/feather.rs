@@ -367,6 +367,11 @@ mod rp2040 {
         )]
         pub async fn start(spawner: Spawner, product: &'static str, hardware: ValidatedHardware) -> Self {
             usb::check_double_reset();
+            // The stack grows down towards the statics. The guard turns an overflow into a fault at its edge instead
+            // of silent corruption of whatever static lies below, which shows up later as an unrelated crash.
+            if embassy_rp::install_core0_stack_guard().is_err() {
+                defmt::warn!("stack guard not installed: the MPU is already configured");
+            }
             let peripherals = embassy_rp::init(embassy_rp::config::Config::default());
 
             let (spi_pads, i2c_pads, mut header) = PadPlan::quiesce(

@@ -36,7 +36,7 @@ use embedded_hal_async::{i2c::I2c, spi::SpiDevice};
 use sky_ili9341::{AsyncBuilder, AsyncDisplay, AsyncSpiInterface, ColorOrder, Orientation};
 
 // Local Imports
-use crate::display::{self, Controls, Layout, Metrics, Panel, SnapshotReceiver, Theme};
+use crate::display::{self, Controls, Layout, Metrics, Panel, Screen, Theme};
 use crate::hardware::{HardwareError, Idle, Reservation};
 use hyphos_core::peripheral::{Capabilities, Claim, Electrical, Level, Role};
 use hyphos_protocol::contract::Metadata;
@@ -81,7 +81,8 @@ pub const MAXIMUM_SPI_FREQUENCY_HZ: u32 = 32_000_000;
 const WIDTH: usize = 320;
 const HEIGHT: usize = 240;
 const BAND_HEIGHT: usize = 10;
-const BAND_BYTES: usize = WIDTH * BAND_HEIGHT * 2;
+/// One band of pixels in the panel's wire order (big-endian RGB565).
+pub const BAND_BYTES: usize = WIDTH * BAND_HEIGHT * 2;
 const TOUCH_PRESSURE_MIN: u16 = 100;
 const TOUCH_HORIZONTAL_MIDPOINT: u16 = 2_000;
 // The Stokker dark theme Dokime and Harmos share, in RGB565.
@@ -95,7 +96,6 @@ const THEME: Theme<Rgb565> = Theme {
     positive: rgb(0xA7, 0xB1, 0x78),
     negative: rgb(0xDC, 0x77, 0x70),
 };
-const BACKGROUND: Rgb565 = THEME.background;
 
 /* === Macros === */
 
@@ -117,22 +117,24 @@ pub struct TftV2 {
     pub sd_cs: u8,
 }
 
-pub struct Band {
+/// A band of the screen drawn straight into a borrowed buffer in the panel's wire order, so it is sent as drawn and
+/// never copied. On the device the buffer is a static, kept out of the screen task's stack and future.
+pub struct Band<'a> {
     y: i32,
-    pixels: [Rgb565; WIDTH * BAND_HEIGHT],
+    pixels: &'a mut [u8; BAND_BYTES],
 }
 
 pub struct Ili9341<SPI, DC, I2C> {
     spi: SPI,
     dc: DC,
     i2c: I2C,
+    band: &'static mut [u8; BAND_BYTES],
 }
 
 struct Ili9341Panel<SPI, DC, I2C> {
     display: AsyncDisplay<AsyncSpiInterface<SPI, DC>>,
     touch: I2C,
-    band: Band,
-    pixels: [u8; BAND_BYTES],
+    band: Band<'static>,
 }
 
 struct NoReset;
@@ -160,28 +162,27 @@ impl TftV2 {
     }
 }
 
-impl Band {
-    fn new(y: usize) -> Self {
-        Self {
-            y: i32::try_from(y).unwrap_or_default(),
-            pixels: [BACKGROUND; WIDTH * BAND_HEIGHT],
-        }
+impl<'a> Band<'a> {
+    fn new(pixels: &'a mut [u8; BAND_BYTES], y: usize) -> Self {
+        let mut band = Self { y: 0, pixels };
+        band.start(y);
+        band
     }
 
-    fn encode(&self, output: &mut [u8; BAND_BYTES]) {
-        for (bytes, color) in output.as_chunks_mut::<2>().0.iter_mut().zip(self.pixels.iter().copied()) {
-            bytes.copy_from_slice(&RawU16::from(color).into_inner().to_be_bytes());
-        }
+    /// Moves the band to `y` and clears it to the background.
+    fn start(&mut self, y: usize) {
+        self.y = i32::try_from(y).unwrap_or_default();
+        fill(self.pixels, wire(THEME.background));
     }
 }
 
-impl OriginDimensions for Band {
+impl OriginDimensions for Band<'_> {
     fn size(&self) -> Size {
         Size::new(320, 240)
     }
 }
 
-impl DrawTarget for Band {
+impl DrawTarget for Band<'_> {
     type Color = Rgb565;
     type Error = Infallible;
 
@@ -195,13 +196,14 @@ impl DrawTarget for Band {
             }
             let row = usize::try_from(point.y - self.y).unwrap_or_default();
             let column = usize::try_from(point.x).unwrap_or_default();
-            self.pixels[row * WIDTH + column] = color;
+            let offset = (row * WIDTH + column) * 2;
+            self.pixels[offset..offset + 2].copy_from_slice(&wire(color));
         }
         Ok(())
     }
 
     fn clear(&mut self, color: Self::Color) -> Result<(), Self::Error> {
-        self.pixels.fill(color);
+        fill(self.pixels, wire(color));
         Ok(())
     }
 }
@@ -226,11 +228,12 @@ where
     DC: OutputPin,
     I2C: I2c,
 {
-    pub const fn new(spi: SPI, dc: DC, i2c: I2C) -> Self {
-        Self { spi, dc, i2c }
+    /// `band` holds one band while it is drawn and sent; pass a static so it stays off the stack.
+    pub const fn new(spi: SPI, dc: DC, i2c: I2C, band: &'static mut [u8; BAND_BYTES]) -> Self {
+        Self { spi, dc, i2c, band }
     }
 
-    pub async fn run(self, snapshots: SnapshotReceiver) -> ! {
+    pub async fn run(self, screen: &'static Screen) -> ! {
         let interface = AsyncSpiInterface::new(self.spi, self.dc);
         let mut reset = NoReset;
         let mut delay = Delay;
@@ -246,10 +249,9 @@ where
         let panel = Ili9341Panel {
             display,
             touch: self.i2c,
-            band: Band::new(0),
-            pixels: [0; BAND_BYTES],
+            band: Band::new(self.band, 0),
         };
-        display::run(panel, snapshots).await
+        display::run(panel, screen).await
     }
 }
 
@@ -260,24 +262,23 @@ where
     I2C: I2c,
 {
     type Color = Rgb565;
-    type Band = Band;
+    type Band = Band<'static>;
     type Error = sky_ili9341::Error<SPI::Error>;
 
     fn metrics(&self) -> Metrics<Rgb565> {
         metrics()
     }
 
-    fn begin_band(&mut self, y: usize) -> &mut Band {
-        self.band = Band::new(y);
+    fn begin_band(&mut self, y: usize) -> &mut Band<'static> {
+        self.band.start(y);
         &mut self.band
     }
 
     async fn present_band(&mut self, y: usize) -> Result<(), Self::Error> {
-        self.band.encode(&mut self.pixels);
         let start_y = u16::try_from(y).unwrap_or_default();
         let end_y = u16::try_from(y + BAND_HEIGHT - 1).unwrap_or_default();
         self.display.set_address_window(0, start_y, u16::try_from(WIDTH - 1).unwrap_or_default(), end_y).await?;
-        self.display.write_pixels_raw(&self.pixels).await?;
+        self.display.write_pixels_raw(self.band.pixels).await?;
         // Give latency-critical radio work an opportunity to acquire the
         // shared SPI bus between bounded display bands.
         yield_now().await;
@@ -319,6 +320,16 @@ const fn rgb(red: u8, green: u8, blue: u8) -> Rgb565 {
     Rgb565::new(red >> 3, green >> 2, blue >> 3)
 }
 
+fn wire(color: Rgb565) -> [u8; 2] {
+    RawU16::from(color).into_inner().to_be_bytes()
+}
+
+fn fill(pixels: &mut [u8; BAND_BYTES], color: [u8; 2]) {
+    for pixel in pixels.as_chunks_mut::<2>().0 {
+        *pixel = color;
+    }
+}
+
 async fn read_touch<I: I2c>(i2c: &mut I) -> Option<u16> {
     let x = tsc_command(i2c, 12, 1).await?;
     let y = tsc_command(i2c, 13, 1).await?;
@@ -354,9 +365,10 @@ mod rp2040 {
     // Third Party Imports
     use embassy_rp::{gpio::Flex, peripherals::SPI1, spi};
     use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
+    use static_cell::ConstStaticCell;
 
     // Local Imports
-    use super::{CLAIMS, ELECTRICAL, Ili9341, MAXIMUM_SPI_FREQUENCY_HZ, METADATA, TftFeatherWing, TftV2};
+    use super::{BAND_BYTES, CLAIMS, ELECTRICAL, Ili9341, MAXIMUM_SPI_FREQUENCY_HZ, METADATA, TftFeatherWing, TftV2};
     use crate::{
         I2cBus, SpiBus,
         bus::{HybridAsyncSpi, PolledI2cDevice, SpiDeviceWithConfig},
@@ -370,6 +382,9 @@ mod rp2040 {
     use hyphos_protocol::contract::Metadata;
 
     /* === Constants === */
+
+    // Reserved at link time, so the band never passes through the stack.
+    static BAND: ConstStaticCell<[u8; BAND_BYTES]> = ConstStaticCell::new([0; BAND_BYTES]);
 
     /* === Macros === */
 
@@ -409,6 +424,7 @@ mod rp2040 {
             embassy_time::Timer::after_millis(50).await;
             super::detect(&mut self.i2c.polled_device(i2c_config())).await
         }
+        /// Builds the panel; an image has one TFT, so call it once.
         #[must_use]
         pub fn into_panel(mut self) -> TftPanel {
             self.cs.set_high();
@@ -421,6 +437,7 @@ mod rp2040 {
                 self.spi.configured_device(DisplayOutput(self.cs), config),
                 DisplayOutput(self.dc),
                 self.i2c.polled_device(i2c_config()),
+                BAND.take(),
             )
         }
     }
@@ -456,16 +473,25 @@ mod tests {
 
     #[test]
     fn band_encoding_order() {
-        let band = Band {
-            y: 0,
-            pixels: [Rgb565::RED; WIDTH * BAND_HEIGHT],
-        };
-        let mut encoded = [0_u8; BAND_BYTES];
+        let mut pixels = [0_u8; BAND_BYTES];
+        let mut band = Band::new(&mut pixels, 0);
 
-        band.encode(&mut encoded);
+        let _ = band.clear(Rgb565::RED);
 
-        assert_eq!(&encoded[..2], &[0xf8, 0x00]);
-        assert!(encoded.as_chunks::<2>().0.iter().all(|pixel| *pixel == [0xf8, 0x00]));
+        assert!(pixels.as_chunks::<2>().0.iter().all(|pixel| *pixel == [0xf8, 0x00]));
+    }
+
+    #[test]
+    fn band_pixel_offset() {
+        let mut pixels = [0_u8; BAND_BYTES];
+        let mut band = Band::new(&mut pixels, 20);
+
+        let _ = band.draw_iter([Pixel(embedded_graphics::prelude::Point::new(3, 21), Rgb565::RED)]);
+        let _ = band.draw_iter([Pixel(embedded_graphics::prelude::Point::new(3, 30), Rgb565::RED)]);
+
+        let offset = (WIDTH + 3) * 2;
+        assert_eq!(&pixels[offset..offset + 2], &[0xf8, 0x00]);
+        assert_eq!(pixels.as_chunks::<2>().0.iter().filter(|pixel| **pixel != wire(THEME.background)).count(), 1);
     }
 
     #[test]
@@ -475,10 +501,13 @@ mod tests {
         let order = crate::display::PageOrder::new(&snapshot);
         let metrics = metrics();
         let rendered = crate::display::compose(&snapshot, &order, crate::display::Page::Local, 0, &metrics);
+        let mut pixels = [0_u8; BAND_BYTES];
+        let mut drawn = 0;
         for y in (0..HEIGHT).step_by(BAND_HEIGHT) {
-            let mut band = Band::new(y);
+            let mut band = Band::new(&mut pixels, y);
             crate::display::draw_page(&mut band, &metrics, &rendered);
-            assert_eq!(band.pixels.len(), WIDTH * BAND_HEIGHT);
+            drawn += pixels.as_chunks::<2>().0.iter().filter(|pixel| **pixel != wire(THEME.background)).count();
         }
+        assert!(drawn > 0);
     }
 }

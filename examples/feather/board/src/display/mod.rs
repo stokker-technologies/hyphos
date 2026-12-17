@@ -12,6 +12,10 @@
 //
 // Every page opens with the node's identity in the Harmos and Dokime metadata shape: its label as the title, then its
 // dotted identifier, description and tags, beside the node id.
+//
+// A snapshot is several kilobytes, so it never travels by value: the projection writes it in place inside the shared
+// `Screen` and the panel composes its page from it under the lock. Moving it through the stack instead (as a watch
+// does, on every send and receive) made the screen task reserve tens of kilobytes of stack.
 
 /* === Modules === */
 
@@ -37,8 +41,7 @@ pub(crate) use rp2040::{DisplayInput, DisplayOutput, i2c_config};
 use core::fmt::Write as _;
 
 // Third Party Imports
-use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
-use embassy_sync::watch::{Receiver as WatchReceiver, Watch};
+use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, mutex::Mutex, signal::Signal};
 use embassy_time::{Duration, Instant, Timer};
 use embedded_graphics::{pixelcolor::PixelColor, prelude::DrawTarget};
 
@@ -55,7 +58,6 @@ pub const DESCRIPTION_LENGTH: usize = 64;
 pub const TAG_LENGTH: usize = 16;
 pub const LABEL_LENGTH: usize = 16;
 pub const VALUE_LENGTH: usize = 24;
-pub const SNAPSHOT_CONSUMERS: usize = 1;
 
 // Capacity for a fully composed page before any panel-geometry truncation. A local page is the call row plus every
 // status row; a nearby page adds `Last Seen`, so its `+2` is this constant's bound. `compose` separately truncates to
@@ -73,8 +75,6 @@ pub type Description = heapless::String<DESCRIPTION_LENGTH>;
 pub type Tag = heapless::String<TAG_LENGTH>;
 pub type Label = heapless::String<LABEL_LENGTH>;
 pub type Value = heapless::String<VALUE_LENGTH>;
-pub type SnapshotWatch = Watch<CriticalSectionRawMutex, Snapshot, SNAPSHOT_CONSUMERS>;
-pub type SnapshotReceiver = WatchReceiver<'static, CriticalSectionRawMutex, Snapshot, SNAPSHOT_CONSUMERS>;
 
 /* === Structs === */
 
@@ -136,6 +136,12 @@ pub struct Snapshot {
     pub activity: Activity,
 
     pub nearby: heapless::Vec<NearbyPage, MAX_NEARBY_PAGES>,
+}
+
+/// The latest snapshot, shared in place between the projection that writes it and the panel that reads it.
+pub struct Screen {
+    snapshot: Mutex<CriticalSectionRawMutex, Snapshot>,
+    published: Signal<CriticalSectionRawMutex, ()>,
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -230,6 +236,14 @@ pub trait Panel {
 /* === Implementations === */
 
 impl Identity {
+    const EMPTY: Self = Self {
+        id: 0,
+        label: Title::new(),
+        identifier: Identifier::new(),
+        description: Description::new(),
+        tags: heapless::Vec::new(),
+    };
+
     #[must_use]
     pub fn new(id: u32, label: &str) -> Self {
         Self {
@@ -241,9 +255,43 @@ impl Identity {
 }
 
 impl Snapshot {
+    const EMPTY: Self = Self {
+        local: LocalPage {
+            identity: Identity::EMPTY,
+            rows: heapless::Vec::new(),
+        },
+        activity: Activity {
+            summary: Value::new(),
+            tone: Tone::Neutral,
+        },
+        nearby: heapless::Vec::new(),
+    };
+
     #[must_use]
     pub fn nearby_page(&self, id: u32) -> Option<&NearbyPage> {
         self.nearby.iter().find(|page| page.identity.id == id)
+    }
+}
+
+impl Screen {
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            snapshot: Mutex::new(Snapshot::EMPTY),
+            published: Signal::new(),
+        }
+    }
+
+    /// Rewrites the shared snapshot in place and wakes a panel still waiting for the first one.
+    pub async fn publish(&self, update: impl FnOnce(&mut Snapshot)) {
+        update(&mut *self.snapshot.lock().await);
+        self.published.signal(());
+    }
+}
+
+impl Default for Screen {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -308,21 +356,21 @@ impl PageOrder {
 
 /* === Public Functions === */
 
-pub async fn run<P: Panel>(mut panel: P, mut snapshots: SnapshotReceiver) -> ! {
+pub async fn run<P: Panel>(mut panel: P, screen: &'static Screen) -> ! {
     let metrics = panel.metrics();
-    let mut snapshot = snapshots.get().await;
+    screen.published.wait().await;
     let mut navigation = Navigation::new();
     let mut previous: Option<RenderedPage> = None;
     let mut previous_controls = Controls::default();
     let mut next_refresh = Instant::now();
     loop {
-        if let Some(update) = snapshots.try_changed() {
-            snapshot = update;
-        }
-        let order = PageOrder::new(&snapshot);
-        let page = navigation.page(&order);
         let now = Instant::now();
-        let rendered = compose(&snapshot, &order, page, now.as_millis(), &metrics);
+        let (order, rendered) = {
+            let snapshot = screen.snapshot.lock().await;
+            let order = PageOrder::new(&snapshot);
+            let page = navigation.page(&order);
+            (order, compose(&snapshot, &order, page, now.as_millis(), &metrics))
+        };
         if now >= next_refresh && previous.as_ref() != Some(&rendered) {
             for band in (0..metrics.height).step_by(metrics.band_height.max(1)) {
                 if let Some(previous) = &previous
@@ -480,14 +528,14 @@ mod rp2040 {
     use embedded_hal::digital::{ErrorType, InputPin, OutputPin};
 
     // Local Imports
-    use super::{SnapshotReceiver, SnapshotWatch, projection};
+    use super::{Screen, projection};
     use crate::wings::{OledPanel, OledResources, TftPanel, TftResources};
     use hyphos_core::ui::Receiver;
 
     /* === Constants === */
 
     // Each firmware image has one display projection, independent of its node.
-    static UI: SnapshotWatch = SnapshotWatch::new();
+    static SCREEN: Screen = Screen::new();
 
     /* === Macros === */
 
@@ -543,12 +591,9 @@ mod rp2040 {
     impl Display {
         /// Spawns the panel and the projection from the node's status snapshots onto it.
         pub fn spawn(self, spawner: Spawner, snapshots: Receiver) {
-            let Some(pages) = UI.receiver() else {
-                return;
-            };
             match self {
-                Self::Tft(tft) => spawner.spawn(defmt::unwrap!(tft_task(tft.into_panel(), pages))),
-                Self::Oled(oled) => spawner.spawn(defmt::unwrap!(oled_task(oled.into_panel(), pages))),
+                Self::Tft(tft) => spawner.spawn(defmt::unwrap!(tft_task(tft.into_panel()))),
+                Self::Oled(oled) => spawner.spawn(defmt::unwrap!(oled_task(oled.into_panel()))),
             }
             spawner.spawn(defmt::unwrap!(projection_task(snapshots)));
         }
@@ -566,19 +611,17 @@ mod rp2040 {
 
     #[embassy_executor::task]
     async fn projection_task(snapshots: Receiver) -> ! {
-        projection::run(snapshots, &UI).await
+        projection::run(snapshots, &SCREEN).await
     }
 
     #[embassy_executor::task]
-    async fn oled_task(panel: OledPanel, pages: SnapshotReceiver) -> ! {
-        panel.run(pages).await
+    async fn oled_task(panel: OledPanel) -> ! {
+        panel.run(&SCREEN).await
     }
 
-    // Embassy allocates the band's framebuffer in the task's static future.
-    #[allow(clippy::large_futures)]
     #[embassy_executor::task]
-    async fn tft_task(panel: TftPanel, pages: SnapshotReceiver) -> ! {
-        panel.run(pages).await
+    async fn tft_task(panel: TftPanel) -> ! {
+        panel.run(&SCREEN).await
     }
 
     /* === Tests === */
