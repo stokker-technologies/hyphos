@@ -236,6 +236,7 @@ impl<'a, L: Link> Radio<'a, L> {
 
     async fn accept_host_request<R: Node + 'static>(&mut self, gateway: &NodeInfo, ports: Ports<'_, R>, envelope: RequestEnvelope) {
         let reply = envelope.request_id;
+        self.state.core.observe_host_request(Instant::now().as_millis());
         // Node paging is gateway semantics beyond forwarding: answer it from
         // the authoritative registry without a radio turn. Roster entries
         // carry capabilities straight from each record's cached

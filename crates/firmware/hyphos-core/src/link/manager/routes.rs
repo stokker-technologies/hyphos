@@ -41,6 +41,11 @@ pub const DISCOVERY_SEARCH_INTERVAL_MS: u64 = 2_000;
 pub const DISCOVERY_SETTLED_INTERVAL_MS: u64 = 60_000;
 pub const DISCOVERY_SETTLE_WINDOW_MS: u64 = 30_000;
 pub const DISCOVERY_COLLECTION_WINDOW_MS: u64 = 650;
+/// A due sweep waits this long after the host's last request, so its collection window does not stall a host that is
+/// still calling.
+pub const DISCOVERY_HOST_QUIET_MS: u64 = 2_000;
+/// The longest a due sweep waits for the host to go quiet, so a host that never pauses still lets new nodes in.
+pub const DISCOVERY_MAX_POSTPONE_MS: u64 = 30_000;
 pub const CONSECUTIVE_FAILURE_EVICTION_THRESHOLD: u8 = 8;
 pub const EVICTION_SILENCE_MS: u64 = 240_000;
 pub const RECONCILE_AFTER_MS: u64 = 2_000;
@@ -101,9 +106,13 @@ pub struct NodeRecord {
     last_served_order: u32,
 }
 
+/// Discovery deadlines, all in milliseconds of uptime.
 struct DiscoverySchedule {
-    due_ms: u64,
-    settle_ms: u64,
+    due: u64,
+    settled: u64,
+
+    /// Until when the host counts as active; a due sweep waits for it, at most [`DISCOVERY_MAX_POSTPONE_MS`].
+    host_quiet_until: u64,
 }
 
 pub struct GatewayCore<const NODES: usize = MAX_MANAGED_NODES, const QUEUED: usize = MAX_QUEUED_REQUESTS> {
@@ -321,23 +330,34 @@ impl Priority {
 
 impl DiscoverySchedule {
     const fn new() -> Self {
-        Self { due_ms: 0, settle_ms: 0 }
+        Self { due: 0, settled: 0, host_quiet_until: 0 }
     }
 
     const fn interval_ms(&self, registered: usize, now_ms: u64) -> u64 {
-        if registered == 0 || now_ms < self.settle_ms { DISCOVERY_SEARCH_INTERVAL_MS } else { DISCOVERY_SETTLED_INTERVAL_MS }
+        if registered == 0 || now_ms < self.settled { DISCOVERY_SEARCH_INTERVAL_MS } else { DISCOVERY_SETTLED_INTERVAL_MS }
+    }
+
+    /// When the next sweep may start: once due and the host is quiet, or once it has waited the longest it may.
+    const fn start_ms(&self) -> u64 {
+        let postponed = if self.host_quiet_until > self.due { self.host_quiet_until } else { self.due };
+        let latest = self.due.saturating_add(DISCOVERY_MAX_POSTPONE_MS);
+        if postponed < latest { postponed } else { latest }
     }
 
     const fn is_due(&self, now_ms: u64) -> bool {
-        now_ms >= self.due_ms
+        now_ms >= self.start_ms()
+    }
+
+    const fn host_active(&mut self, now_ms: u64) {
+        self.host_quiet_until = now_ms.saturating_add(DISCOVERY_HOST_QUIET_MS);
     }
 
     const fn settle_from(&mut self, now_ms: u64) {
-        self.settle_ms = now_ms.saturating_add(DISCOVERY_SETTLE_WINDOW_MS);
+        self.settled = now_ms.saturating_add(DISCOVERY_SETTLE_WINDOW_MS);
     }
 
     const fn defer(&mut self, registered: usize, now_ms: u64) {
-        self.due_ms = now_ms.saturating_add(self.interval_ms(registered, now_ms));
+        self.due = now_ms.saturating_add(self.interval_ms(registered, now_ms));
     }
 }
 
@@ -551,7 +571,12 @@ impl<const NODES: usize, const QUEUED: usize> GatewayCore<NODES, QUEUED> {
 
     #[must_use]
     pub const fn next_discovery_deadline(&self) -> u64 {
-        self.discovery.due_ms
+        self.discovery.start_ms()
+    }
+
+    /// Notes a host request, which holds a due discovery sweep back until the host goes quiet.
+    pub const fn observe_host_request(&mut self, now_ms: u64) {
+        self.discovery.host_active(now_ms);
     }
 
     #[must_use]
@@ -1037,6 +1062,43 @@ mod tests {
         assert!(!coordinator.due_discovery(DISCOVERY_SEARCH_INTERVAL_MS - 1));
         assert!(coordinator.due_discovery(DISCOVERY_SEARCH_INTERVAL_MS));
         assert_eq!(coordinator.next_discovery_deadline(), DISCOVERY_SEARCH_INTERVAL_MS);
+    }
+
+    #[test]
+    fn discovery_waits_host() {
+        let mut coordinator = GatewayCore::<2, 4>::new(30_000);
+        coordinator.defer_discovery(0);
+        let due = DISCOVERY_SEARCH_INTERVAL_MS;
+        coordinator.observe_host_request(due - 1);
+
+        // A host still calling holds the due sweep back until it goes quiet.
+        assert!(!coordinator.due_discovery(due));
+        assert_eq!(coordinator.next_discovery_deadline(), due - 1 + DISCOVERY_HOST_QUIET_MS);
+        assert!(coordinator.due_discovery(due - 1 + DISCOVERY_HOST_QUIET_MS));
+    }
+
+    #[test]
+    fn discovery_postpone_bounded() {
+        let mut coordinator = GatewayCore::<2, 4>::new(30_000);
+        coordinator.defer_discovery(0);
+        let due = DISCOVERY_SEARCH_INTERVAL_MS;
+        let latest = due + DISCOVERY_MAX_POSTPONE_MS;
+
+        // A host that never pauses still lets the sweep run once it has waited the longest it may.
+        coordinator.observe_host_request(latest - 1);
+        assert!(!coordinator.due_discovery(latest - 1));
+        assert_eq!(coordinator.next_discovery_deadline(), latest);
+        assert!(coordinator.due_discovery(latest));
+    }
+
+    #[test]
+    fn discovery_ignores_earlier_host() {
+        let mut coordinator = GatewayCore::<2, 4>::new(30_000);
+        coordinator.observe_host_request(0);
+        coordinator.defer_discovery(DISCOVERY_HOST_QUIET_MS);
+
+        // Host traffic that ended before the sweep fell due does not delay it.
+        assert!(coordinator.due_discovery(DISCOVERY_HOST_QUIET_MS + DISCOVERY_SEARCH_INTERVAL_MS));
     }
 
     #[test]
