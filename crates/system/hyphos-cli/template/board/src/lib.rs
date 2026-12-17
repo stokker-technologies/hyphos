@@ -20,6 +20,9 @@ pub mod display;
 pub mod error;
 pub mod feather;
 pub mod hardware;
+
+#[cfg(target_arch = "arm")]
+pub mod priority;
 pub mod radio;
 pub mod wings;
 

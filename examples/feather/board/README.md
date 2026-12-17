@@ -766,6 +766,17 @@ can combine pending I2C writes while preserving each axis's step accounting.
 Core 0 remains responsible for transport and invocation orchestration. Core affinity is
 explicit in `examples/feather/nodes/rotator/src/main.rs`.
 
+### Task Priorities
+
+Gateway and sidecar run two executors on core 0. The node runtime (radio, USB,
+routing and its board tasks) runs on an interrupt executor bound to `SWI_IRQ_1`,
+which preempts thread mode. The status screen runs in thread mode below it, so a
+band redraw only runs while the node is idle and is interrupted when a radio or USB
+event wakes the node. Only the screen's snapshot watch and the shared buses cross
+the two executors, and both use critical-section mutexes. `board::priority` holds
+the executor; each image's `main` starts it, spawns the node there, and serves the
+screen the node hands over.
+
 A call waiting for a timer or driver completion yields to Embassy. Blocking work
 still blocks its executor and must be kept out of operation handlers. Interrupt
 handlers should signal a bounded driver channel or Embassy signal; the call awaits

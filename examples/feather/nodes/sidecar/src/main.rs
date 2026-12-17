@@ -70,6 +70,15 @@ type Peripherals = (Optional<LoraRadio>, Optional<OledFeatherWing>);
 
 #[embassy_executor::main]
 async fn main(spawner: Spawner) {
+    // The node runs above thread mode, so the screen's redraws never hold up the radio or USB.
+    let node = board::priority::start_node_executor();
+    node.spawn(defmt::unwrap!(sidecar()));
+    board::priority::serve_screen(spawner).await;
+}
+
+#[embassy_executor::task]
+async fn sidecar() -> ! {
+    let spawner = board::priority::current_spawner().await;
     peripheral::verified::<FeatherRp2040Rfm95, Peripherals>();
     let output = Auxiliary::PushPull {
         initial: AuxGpioMode::HighImpedance,
@@ -95,7 +104,7 @@ async fn main(spawner: Spawner) {
     let firmware = Firmware::new(runtime, LINKS.init(LinkManager::new(UsbLink::new(usb_reader, usb_writer), radio)));
     let handle = firmware.handle();
     if let (Some(display), Some(snapshots)) = (display, handle.ui()) {
-        display.spawn(spawner, snapshots);
+        display.hand_over(snapshots);
     }
     firmware.run().await
 }

@@ -141,7 +141,7 @@ portable-atomic = { workspace = true, features = ["critical-section"] }
 static_cell = { workspace = true }
 
 # Async
-embassy-executor = { workspace = true, features = ["platform-cortex-m", "executor-thread", "defmt"] }
+embassy-executor = { workspace = true, features = ["platform-cortex-m", "executor-thread", "executor-interrupt", "defmt"] }
 embassy-usb = { workspace = true, default-features = false, features = ["defmt"] }
 
 # Networking
