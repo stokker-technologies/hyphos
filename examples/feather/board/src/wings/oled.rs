@@ -67,7 +67,6 @@ pub const CLAIMS: &[Claim] = &[
 pub const ELECTRICAL: Electrical = Electrical::LOGIC_3V3.drawing(20);
 
 pub const ADDRESS: u8 = 0x3C;
-pub const MAXIMUM_I2C_FREQUENCY_HZ: u32 = 400_000;
 const WIDTH: usize = 128;
 const HEIGHT: usize = 64;
 const PHYSICAL_WIDTH: usize = 64;
