@@ -125,7 +125,7 @@ pub fn gateway(node: NodeHandle) -> crate::GatewayNode {
 pub fn connected() -> (Connection, DuplexStream) {
     let (host, device) = tokio::io::duplex(4096);
     let (reader, writer) = tokio::io::split(host);
-    (Connection::spawn(reader, writer), device)
+    (Connection::spawn(FrameReader::new(reader), writer), device)
 }
 
 pub async fn read_request(device: &mut DuplexStream) -> RequestEnvelope {

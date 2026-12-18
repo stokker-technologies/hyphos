@@ -98,10 +98,11 @@ impl Connection {
     pub async fn open(path: &str) -> Result<Self> {
         let stream = open_serial_stream(path).await?;
         let (reader, writer) = tokio::io::split(stream);
-        Ok(Self::spawn(reader, writer))
+        let frames = if cfg!(windows) { FrameReader::windows_serial(reader) } else { FrameReader::new(reader) };
+        Ok(Self::spawn(frames, writer))
     }
 
-    pub fn spawn<R, W>(reader: R, writer: W) -> Self
+    pub fn spawn<R, W>(frames: FrameReader<R>, writer: W) -> Self
     where
         R: AsyncRead + Unpin + Send + 'static,
         W: AsyncWrite + Unpin + Send + 'static,
@@ -109,7 +110,7 @@ impl Connection {
         let (outbound, requests) = mpsc::channel(QUEUE_CAPACITY);
         let (events, inbound) = mpsc::channel(QUEUE_CAPACITY);
         let mut tasks = JoinSet::new();
-        let reader = tasks.spawn(run_reader(FrameReader::new(reader), events));
+        let reader = tasks.spawn(run_reader(frames, events));
         tasks.spawn(async move {
             run_driver(writer, requests, inbound).await;
             reader.abort();
