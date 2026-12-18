@@ -322,13 +322,7 @@ impl<'a, L: Link> Radio<'a, L> {
             policy.hold = self.link.longest_answer();
             // Quiet for that long, a node has earned the airtime for any answer.
             let quiet = now_ms.saturating_sub(record.answered_ms) >= policy.hold.as_millis();
-            policy.short_attempts = if quiet {
-                2
-            } else if record.answered_late {
-                0
-            } else {
-                1
-            };
+            policy.short_attempts = if quiet { 2 } else { u8::from(!record.answered_late) };
         }
         policy
     }
