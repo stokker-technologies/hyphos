@@ -873,7 +873,7 @@ fn gateway_forwards_node_operations() {
 }
 
 /// A request a peer sends to `destination` on the air, `delay_ms` from now.
-fn incoming_describe(destination: NodeId, request_id: u32, delay_ms: u64) -> Arrival {
+fn incoming(destination: NodeId, request_id: u32, delay_ms: u64, request: Request) -> Arrival {
     Arrival::packet(
         delay_ms,
         &Envelope {
@@ -883,7 +883,7 @@ fn incoming_describe(destination: NodeId, request_id: u32, delay_ms: u64) -> Arr
             destination,
             request_id: RequestId(request_id),
             message: Message::Request {
-                request: node::Describe.into(),
+                request,
                 acknowledged_session: SessionId::UNKNOWN,
                 acknowledged_event: node::EventId(0),
             },
@@ -901,15 +901,9 @@ fn answered(air: &RefCell<Air>, request_id: u32) -> Option<NodeDescription> {
     })
 }
 
-#[test]
-fn node_answers_radio_requests() {
-    // A node without routing only answers what is addressed to it.
-    const NODE: NodeId = NodeId(100_050);
-    let _clock = clock();
-    let air = Air::new(|_, _| {});
-    air.borrow_mut().arrivals.push_back(incoming_describe(NodeId(100_051), 1, 20));
-    air.borrow_mut().arrivals.push_back(incoming_describe(NODE, 2, 60));
-    let runtime = Runtime::compose(Identity { node: NODE, session: SESSION }, NoStorage, Board, BootReport::default(), Gateway);
+/// Runs a node without routing on `air` for `duration`.
+fn run_leaf(id: NodeId, air: &Rc<RefCell<Air>>, duration: Duration) {
+    let runtime = Runtime::compose(Identity { node: id, session: SESSION }, NoStorage, Board, BootReport::default(), Gateway);
     let (node, handle) = Box::leak(Box::new(runtime)).split();
     let (_host, reader, writer) = usb::pipe();
     let links = Box::leak(Box::new(LinkManager::new(UsbLink::new(reader, writer), Some(SimulatedLink::new(air.clone())))));
@@ -917,8 +911,45 @@ fn node_answers_radio_requests() {
         let background = async {
             join(node.run(), links.run(handle)).await;
         };
-        let _ = select(background, Timer::after(Duration::from_millis(500))).await;
+        let _ = select(background, Timer::after(duration)).await;
     });
+}
+
+#[test]
+fn journal_read_catches_up() {
+    const NODE: NodeId = NodeId(100_052);
+    let _clock = clock();
+    let air = Air::new(|_, _| {});
+    air.borrow_mut().arrivals.push_back(incoming(NODE, 1, 20, node::Describe.into()));
+    // The journal holds the describe's two entries; reading them must not add more.
+    for (request_id, after_sequence, delay_ms) in [(2, 0, 80), (3, 2, 160)] {
+        air.borrow_mut().arrivals.push_back(incoming(NODE, request_id, delay_ms, node::ReadJournal { after_sequence }.into()));
+    }
+    run_leaf(NODE, &air, Duration::from_millis(500));
+    let pages: Vec<_> = air
+        .borrow()
+        .sent
+        .iter()
+        .filter_map(|(_, envelope)| match &envelope.message {
+            Message::Response {
+                response: Response::Node(node::Response::Journal(page)),
+                ..
+            } => Some((page.entries.len(), page.latest_sequence)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(pages, [(2, 2), (0, 2)]);
+}
+
+#[test]
+fn node_answers_radio_requests() {
+    // A node without routing only answers what is addressed to it.
+    const NODE: NodeId = NodeId(100_050);
+    let _clock = clock();
+    let air = Air::new(|_, _| {});
+    air.borrow_mut().arrivals.push_back(incoming(NodeId(100_051), 1, 20, node::Describe.into()));
+    air.borrow_mut().arrivals.push_back(incoming(NODE, 2, 60, node::Describe.into()));
+    run_leaf(NODE, &air, Duration::from_millis(500));
     assert!(answered(&air, 1).is_none());
     let description = answered(&air, 2).expect("the node answers its own request");
     assert_eq!(description.info.id, NODE);
@@ -931,7 +962,7 @@ fn gateway_is_a_node() {
     // A routing node still answers radio requests addressed to it, between its own exchanges.
     let _clock = clock();
     let air = Air::new(|_, _| {});
-    air.borrow_mut().arrivals.push_back(incoming_describe(GATEWAY, 4, 1_000));
+    air.borrow_mut().arrivals.push_back(incoming(GATEWAY, 4, 1_000, node::Describe.into()));
     let (background, _host) = gateway(SimulatedLink::new(air.clone()));
     drive(async {
         let _ = select(background, Timer::after(Duration::from_millis(1_500))).await;

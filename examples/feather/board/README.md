@@ -848,7 +848,8 @@ peripheral states at boot (by boot-order index), and driver-level events like an
 baud change. `mise run dev:cli -- events` (optionally `--node <id>` to reach a
 remote node over the mesh) reads it; `mise run dev:cli -- record journal.jsonl`
 follows it into a JSONL file using the versioned record schema in
-`hyphos::journal`.
+`hyphos::journal`. A node journals every radio request it answers except journal
+reads, so following a remote node catches up with it.
 
 Because the journal is RAM-only, **capture it before power-cycling a node**.
 A journal that would have explained a failure is gone the moment the board

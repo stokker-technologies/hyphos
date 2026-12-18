@@ -594,6 +594,14 @@ async fn serve<L: Link, R: Node + 'static>(link: &mut Transceiver<L>, ports: Por
                 // answering so a batch powered together doesn't transmit its replies on top of each other.
                 Timer::after(broadcast_reply_delay(node_id, session_id, incoming.request_id)).await;
             }
+            // A journal read that wrote entries of its own would never catch up with them.
+            let journaled = !matches!(request, Request::Node(wire_node::Request::ReadJournal(_)));
+            if journaled {
+                node.diagnostics().record(JournalEvent::MeshRequestReceived {
+                    peer: incoming.source,
+                    request_id: incoming.request_id,
+                });
+            }
             node.submit(Submission {
                 origin: Origin::Lora {
                     peer: incoming.source,
@@ -626,10 +634,12 @@ async fn serve<L: Link, R: Node + 'static>(link: &mut Transceiver<L>, ports: Por
                 warn!("radio response failed");
                 return;
             }
-            node.diagnostics().record(JournalEvent::MeshResponseSent {
-                peer: outgoing.destination,
-                request_id: outgoing.request_id,
-            });
+            if journaled {
+                node.diagnostics().record(JournalEvent::MeshResponseSent {
+                    peer: outgoing.destination,
+                    request_id: outgoing.request_id,
+                });
+            }
         }
     }
 }
