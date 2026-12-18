@@ -38,7 +38,6 @@ pub const AUXILIARY_PINS: [u8; 4] = [11, 12, 24, 25];
 
 #[derive(Clone, Copy, Debug)]
 pub struct Hardware {
-    known: bool,
     tft: Option<TftV2>,
     oled: Option<Oled>,
     motor: bool,
@@ -49,7 +48,9 @@ pub struct Hardware {
 
 #[derive(Clone, Copy, Debug)]
 pub struct ValidatedHardware {
+    #[cfg_attr(not(any(target_arch = "arm", test)), allow(dead_code))]
     pub(crate) hardware: Hardware,
+
     pub(crate) access: [AuxGpioAccess; 4],
 
     #[cfg_attr(not(any(target_arch = "arm", test)), allow(dead_code))]
@@ -106,9 +107,6 @@ pub enum HardwareError {
 
     #[error("a wing was selected more than once")]
     DuplicateWing,
-
-    #[error("unknown hardware cannot declare header capabilities")]
-    UnknownAllocation,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -147,7 +145,6 @@ impl Hardware {
     #[must_use]
     pub const fn new() -> Self {
         Self {
-            known: true,
             tft: None,
             oled: None,
             motor: false,
@@ -155,10 +152,6 @@ impl Hardware {
             auxiliary: [None; 4],
             error: None,
         }
-    }
-    #[must_use]
-    pub const fn unknown() -> Self {
-        Self { known: false, ..Self::new() }
     }
     #[must_use]
     pub const fn wing(self, wing: Wing) -> Self {
@@ -211,21 +204,10 @@ impl Hardware {
         }
         self
     }
-    /// Checks the declaration and plans every pad. Images built with the `hardware-unknown` feature replace it with
-    /// [`Hardware::unknown`] whatever the node declared, so they bring up USB diagnostics only.
+    /// Checks the declaration and plans every pad.
     pub fn validate(self) -> crate::Result<ValidatedHardware> {
-        let this = if cfg!(feature = "hardware-unknown") { Self::unknown() } else { self };
-        this.validate_declared()
-    }
-
-    fn validate_declared(self) -> crate::Result<ValidatedHardware> {
         if let Some(error) = self.error {
             return Err(error.into());
-        }
-        if !self.known
-            && (self.tft.is_some() || self.oled.is_some() || self.motor || self.red_led || self.auxiliary.iter().any(Option::is_some))
-        {
-            return Err(HardwareError::UnknownAllocation.into());
         }
         let mut reservation = Reservation::new();
         if let Some(tft) = self.tft {
@@ -269,10 +251,6 @@ impl Hardware {
 }
 
 impl ValidatedHardware {
-    #[must_use]
-    pub const fn buses_enabled(&self) -> bool {
-        self.hardware.known
-    }
     #[must_use]
     pub const fn auxiliary_access(&self) -> [AuxGpioAccess; 4] {
         self.access
@@ -409,7 +387,6 @@ mod tests {
     fn red_led_parks_dark() {
         let plan = Hardware::new().red_led().validate().unwrap();
         assert_eq!(plan.idle(crate::feather::RED_LED), Idle::PullDown);
-        assert!(Hardware::unknown().red_led().validate().is_err());
     }
 
     #[test]
@@ -443,7 +420,6 @@ mod tests {
     fn default_allocates_nothing() {
         let hardware = Hardware::new().validate().unwrap();
         assert_eq!(hardware.auxiliary_access(), [AuxGpioAccess::NotAllocated; 4]);
-        assert!(hardware.buses_enabled());
     }
 
     #[test]
@@ -492,13 +468,6 @@ mod tests {
             assert_eq!(reservation.i2c_address(address), Err(HardwareError::AddressConflict(address)));
         }
         Oled::standard().reserve(&mut reservation).unwrap();
-    }
-
-    #[test]
-    fn unknown_never_buses() {
-        assert!(!Hardware::unknown().validate().unwrap().buses_enabled());
-        assert!(Hardware::unknown().tft(TftV2::standard()).validate().is_err());
-        assert!(Hardware::unknown().auxiliary(AuxGpioId(1), output()).validate().is_err());
     }
 
     #[test]

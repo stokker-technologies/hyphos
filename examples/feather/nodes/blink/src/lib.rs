@@ -89,8 +89,7 @@ impl Operation for Toggle {
 }
 
 impl<L: OutputPin> Blink<L> {
-    /// Takes the LED and turns it off. Without one, as in images built to claim no hardware, every call is refused as
-    /// unavailable.
+    /// Takes the LED and turns it off. Without one, every call is refused as unavailable.
     pub fn new(mut pin: Option<L>) -> Self {
         if let Some(pin) = &mut pin {
             let _ = pin.set_low();

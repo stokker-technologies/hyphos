@@ -74,7 +74,6 @@ its claims.
 | Gateway | Onboard radio, TFT FeatherWing V2 | None | — | — | — | — |
 | Rotator | Onboard radio, Motor FeatherWing | None | — | — | — | — |
 | Sidecar | Onboard radio, OLED FeatherWing | GPIO 1 = D11, GPIO 2 = D12 | 12 mA | Up | High (high impedance with pull-up) | Active low, then release |
-| Any image with `hardware-unknown` | USB diagnostics only | None | — | — | — | — |
 
 Sidecar's two pins start high impedance with pull-ups. Commands can select
 high impedance, push-pull high or push-pull low while retaining the pull-up.
@@ -97,18 +96,10 @@ feature flags. A different physical stack requires changing its declaration.
 ```sh
 mise run build --profile release
 mise run package --profile release
-
-# Diagnostic Override: No Shared-Header Buses, Probing, Or GPIO Outputs.
-mise run build --hardware-unknown
-mise run package --profile dev
 ```
 
-`--hardware-unknown` enables the board crate's `hardware-unknown` feature,
-which makes `Hardware::validate` discard whatever the image declared. The
-diagnostic override is limited to the development profile. Flash an
-existing image explicitly through `mise run dev:cli -- flash <image.uf2>`.
-UF2 paths are reused, so retain diagnostic builds separately if needed.
-CI packages normal images.
+Flash an existing image explicitly through
+`mise run dev:cli -- flash <image.uf2>`.
 
 ### Declaring Custom Wiring
 
@@ -227,7 +218,7 @@ radio traffic and drive MISO. Firmware tests do not establish the physical
 cause of damage to an individual board. The board
 preserves the startup fix: park all header pads before bus creation and keep
 declared active-low selects deasserted. Output transitions set the latch
-before enabling the output. Unknown mode omits shared-bus construction.
+before enabling the output.
 
 This prevents firmware from authorizing contradictory uses of declared pins.
 It does not prove that the connected hardware matches its declaration, detect

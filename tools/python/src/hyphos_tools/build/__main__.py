@@ -44,11 +44,8 @@ TARGET = "thumbv6m-none-eabi"
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--profile", choices=("dev", "release"), default="dev")
-    parser.add_argument("--hardware-unknown", action="store_true")
     options = parser.parse_args()
     profile = options.profile
-    if options.hardware_unknown and profile != "dev":
-        parser.error("hardware diagnostics use the development profile")
 
     environment = dict(os.environ, CARGO_BUILD_WARNINGS="deny")
     storage.preflight(ROOT)
@@ -125,8 +122,6 @@ def main() -> None:
             "--features",
             "firmware",
         ]
-        if options.hardware_unknown:
-            arguments[-1] = "firmware,hyphos-board-feather-rp2040/hardware-unknown"
         command = ["cargo", "build", *arguments]
         subprocess.run(
             command,
