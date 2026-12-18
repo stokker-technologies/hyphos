@@ -191,10 +191,7 @@ where
     }
 
     async fn receive(&mut self, buffer: &mut [u8], timeout: Duration) -> Result<usize, LinkError> {
-        self.lora
-            .prepare_for_rx(RxMode::Single(receive_symbols(timeout)), &self.modulation, &self.rx)
-            .await
-            .map_err(|error| failed(&error))?;
+        self.lora.prepare_for_rx(receive_mode(timeout), &self.modulation, &self.rx).await.map_err(|error| failed(&error))?;
         match self.lora.rx(&self.rx, buffer).await {
             Ok((length, _)) => Ok(usize::from(length)),
             Err(RadioError::ReceiveTimeout) => Err(LinkError::Timeout),
@@ -227,6 +224,12 @@ fn failed(error: &RadioError) -> LinkError {
     LinkError::Failed
 }
 
+/// A single window misses a frame that starts as it ends or before the next one opens, so a link with no deadline
+/// listens continuously.
+fn receive_mode(timeout: Duration) -> RxMode {
+    if timeout == Duration::MAX { RxMode::Continuous } else { RxMode::Single(receive_symbols(timeout)) }
+}
+
 fn receive_symbols(duration: Duration) -> u16 {
     let symbols = duration.as_micros().saturating_add(SYMBOL_DURATION_US - 1) / SYMBOL_DURATION_US;
     u16::try_from(symbols).unwrap_or(u16::MAX).clamp(MIN_RECEIVE_SYMBOLS, MAX_RECEIVE_SYMBOLS)
@@ -252,6 +255,12 @@ mod tests {
     #[test]
     fn receive_window_limit() {
         assert_eq!(receive_symbols(Duration::from_secs(2)), 1_023);
+    }
+
+    #[test]
+    fn endless_receive_continuous() {
+        assert!(receive_mode(Duration::MAX) == RxMode::Continuous);
+        assert!(receive_mode(Duration::from_millis(250)) == RxMode::Single(489));
     }
 
     #[test]

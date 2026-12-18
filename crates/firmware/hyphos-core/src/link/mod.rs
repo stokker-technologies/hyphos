@@ -100,7 +100,8 @@ pub trait Link {
     fn send(&mut self, frame: &[u8]) -> impl Future<Output = Result<(), LinkError>>;
 
     /// Receives one frame into `buffer`, returning its length, or `Timeout` once `timeout` passes. A link may
-    /// return `Timeout` early; the transceiver listens again until its own deadline.
+    /// return `Timeout` early; the transceiver listens again until its own deadline. `Duration::MAX` never times out:
+    /// the link then listens without a gap until a frame arrives.
     fn receive(&mut self, buffer: &mut [u8], timeout: Duration) -> impl Future<Output = Result<usize, LinkError>>;
 
     /// How long until the medium lets the link send a frame of `length` bytes; zero when it may send now.
@@ -164,11 +165,12 @@ impl<L: Link> Transceiver<L> {
         }
     }
 
-    /// Receives envelopes and request rejections, so the responder can answer a frame it cannot serve.
+    /// Receives envelopes and request rejections, so the responder can answer a frame it cannot serve. `Duration::MAX`
+    /// listens until a frame arrives.
     pub async fn receive_frame_timeout(&mut self, duration: Duration) -> Result<Frame, Error> {
-        let deadline = Instant::now() + duration;
+        let deadline = Instant::now().checked_add(duration).unwrap_or(Instant::MAX);
         loop {
-            let remaining = deadline.saturating_duration_since(Instant::now());
+            let remaining = if duration == Duration::MAX { duration } else { deadline.saturating_duration_since(Instant::now()) };
             if remaining == Duration::MIN {
                 return Err(Error::Timeout);
             }
