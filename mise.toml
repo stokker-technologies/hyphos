@@ -267,7 +267,7 @@ run = "{{vars.tools}} hyphos_tools.ci.artifacts"
 
 [tasks."ci:build"]
 hide = true
-description = "Produce a Build Output Through the Compiler Cache"
+description = "Run a Command with the Compiler Cache"
 run = "{{vars.tools}} hyphos_tools.ci.build"
 
 [tasks."ci:green"]

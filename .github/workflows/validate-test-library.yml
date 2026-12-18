@@ -29,10 +29,6 @@ jobs:
     timeout-minutes: 120
     env:
       MISE_ENABLE_TOOLS: python,rust,uv,aqua:nextest-rs/nextest/cargo-nextest
-      COMPILER_CACHE_BACKEND: disk
-      COMPILER_CACHE_MODE: READ_WRITE
-      SCCACHE_DIR: ${{ github.workspace }}/.cache/sccache
-      SCCACHE_CACHE_SIZE: 8G
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       with:

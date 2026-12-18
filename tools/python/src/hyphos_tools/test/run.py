@@ -78,10 +78,6 @@ def test(
             command = pytest.run(cwd, f"tests/{category}", deadline, junit, extra)
             environment = pytest.environment(directory)
 
-        environment.pop("TEST_REPORT_DIR", None)
-        if category == "system":
-            traces = report.native_directory(directory, report.TRACES / profile / paths.target() / key)
-            environment["TEST_REPORT_DIR"] = str(traces)
         passed = _lane(
             directory,
             rules,
@@ -182,7 +178,7 @@ def main(arguments: Sequence[str] | None = None) -> int:
     measured.add_argument("--language", choices=policy.LANGUAGES, required=True)
     for command in (lane, measured):
         command.add_argument("--project", default=".")
-        command.add_argument("--profile", choices=policy.PROFILES, default="dev")
+        command.add_argument("--profile", choices=paths.PROFILES, default="dev")
     options = parser.parse_args(values)
 
     try:

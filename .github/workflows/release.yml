@@ -58,10 +58,6 @@ jobs:
     timeout-minutes: 120
     env:
       MISE_ENABLE_TOOLS: python,rust,uv,git-cliff
-      COMPILER_CACHE_BACKEND: disk
-      COMPILER_CACHE_MODE: READ_WRITE
-      SCCACHE_DIR: ${{ github.workspace }}/.cache/sccache
-      SCCACHE_CACHE_SIZE: 8G
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       with:
@@ -127,12 +123,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 120
     env:
-      MISE_ENABLE_TOOLS: python,rust,sccache,uv,git-cliff
+      MISE_ENABLE_TOOLS: python,rust,uv,git-cliff
       CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
-      COMPILER_CACHE_BACKEND: disk
-      COMPILER_CACHE_MODE: READ_WRITE
-      SCCACHE_DIR: ${{ github.workspace }}/.cache/sccache
-      SCCACHE_CACHE_SIZE: 8G
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       with:

@@ -10,7 +10,7 @@
 Keys, all optional:
 
     [conventions.testing]
-    deadlines = { unit = 30, integration = 120, acceptance = 900, system = 900 }
+    deadlines = { unit = 30, integration = 120, acceptance = 900 }
 
     [[conventions.testing.overrides]]
     category = "acceptance"
@@ -21,7 +21,7 @@ Keys, all optional:
 
 Deadlines are the per-story maximum of a lane in seconds. An override
 replaces the deadline of the stories it selects: for Rust `select` is a nextest filterset, for
-Python a glob over `<file>::<story>`. Acceptance and system lanes receive the whole
+Python a glob over `<file>::<story>`. Acceptance lanes receive the whole
 Product and Tests builds of their profile and target, so lanes declare no inputs.
 """
 
@@ -44,10 +44,9 @@ from ..policy import ignored
 
 # === Constants === #
 
-CATEGORIES = ("unit", "integration", "acceptance", "system")
+CATEGORIES = ("unit", "integration", "acceptance")
 LANGUAGES = ("rust", "python")
-PROFILES = ("dev", "release")
-DEADLINES = {"unit": 30, "integration": 120, "acceptance": 900, "system": 900}
+DEADLINES = {"unit": 30, "integration": 120, "acceptance": 900}
 
 # Minimum Correctness-Test Hang Guard; Performance Belongs To Benchmarks.
 MINIMUM_TIMEOUT = 30

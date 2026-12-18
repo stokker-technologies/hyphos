@@ -15,7 +15,7 @@ lists the public entry points; selections follow `--`:
 | `mise run check -- --language rust` | Check one language, or `--language repository` for configuration only |
 | `mise run build -- --profile dev` | Build shipping binaries, wheels, and Linux firmware |
 | `mise run build -- --artifact tests` | Build the independent Rust test archive |
-| `mise run test` | Run Rust unit, integration, acceptance, and Python acceptance and integration lanes |
+| `mise run test` | Run every Rust and Python test lane over the two builds above, then name the lanes that failed |
 | `mise run test -- --language rust --layer unit` | Run one language and layer |
 | `mise run package -- --profile dev` | Assemble existing CLI, wheel, and firmware artifacts |
 
@@ -53,9 +53,8 @@ outputs; test lanes receive the matching archive and Product artifacts they requ
 independently of Tests. Linux Product also
 cross-compiles all four shipped RP2040 firmware images.
 
-Product uses Cargo's default `dev` or `release` profile, Bench uses default
-`bench`, and Tests use default unoptimized `test`
-in both graph profiles. The requested graph profile still names the artifacts
+Product uses Cargo's default `dev` or `release` profile, and Tests use
+default unoptimized `test` in both graph profiles. The requested graph profile still names the artifacts
 and reports. Workspace and package compiler-profile overrides are absent.
 
 Ordinary CI and local validation use shipping features. The optional local
@@ -70,8 +69,8 @@ The compatibility task also cross-checks ARM binaries and needs the declared
 reuse the workspace Cargo directory without replacing the canonical archive.
 CI jobs allow 120 minutes. Correctness-test hang guards use doubled hosted-runner budgets; operation deadlines remain unchanged. Pull requests restore compatible caches without saving them. New PR and ordinary `dev` commits cancel superseded validation while
 release tagging and publication retain their required handoff.
-CI prepares native compiler and archive tools before restoring caches; runner
-slots use isolated mise stores. Lane artifacts retain native diagnostics beside
+CI uses the compilers and archive tools of the hosted images; mise installs the
+rest. Builds run through sccache with `mise run ci:build -- <command>`. Lane artifacts retain native diagnostics beside
 JUnit reports, including on failure, for seven days.
 
 Linux and Windows native checks are both required. Hardware tests and
