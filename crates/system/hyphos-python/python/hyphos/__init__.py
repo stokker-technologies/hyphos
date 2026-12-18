@@ -14,19 +14,6 @@
 # Standard Library Imports
 # Third Party Imports
 # Local Imports
-# ***
-
-#
-
-# Hyphos
-
-#
-
-# SPDX-License-Identifier: Apache-2.0
-
-#
-
-# ***
 from hyphos import gateway as gateway
 from hyphos import journal as journal
 from hyphos import node as node
