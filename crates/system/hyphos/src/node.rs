@@ -171,11 +171,7 @@ impl NodeHandle {
         let DeviceSelector::Port(port) = selector else {
             return Err(Error::DeviceNotFound);
         };
-        // A port that cannot be opened is not a device here, so the caller sees the same error as before.
-        let connection = Connection::open(port).await.map_err(|error| {
-            tracing::debug!(%port, %error, "unlisted port could not be opened");
-            Error::DeviceNotFound
-        })?;
+        let connection = Connection::open(port).await?;
         let description = Self::new(connection.clone(), NodeId::BROADCAST, false).describe().await?;
         Ok(Self::new(connection, description.info.id, false))
     }
