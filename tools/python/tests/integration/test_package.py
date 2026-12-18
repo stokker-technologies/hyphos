@@ -36,9 +36,7 @@ value = "0.1.5"
 
 [[package.executables]]
 command = "hyphos"
-installers = ["mise"]
 name = "hyphos-cli"
-package = "hyphos-cli"
 release = true
 verify = ["--version"]
 
