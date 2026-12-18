@@ -11,13 +11,11 @@
 
 # Standard Library Imports
 import argparse
-import contextlib
 import json
 import os
 import subprocess
 import sys
-import time
-from collections.abc import Generator, Iterator, Sequence
+from collections.abc import Iterator, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -42,17 +40,16 @@ from . import paths, storage
 def clippy(directory: Path, arguments: Sequence[str]) -> None:
     """Lint One Selection For lint:rust; Build, Test And Focused Tasks Never Call It."""
     storage.preflight(directory)
-    with _phase("Clippy"):
-        subprocess.run(
-            ["cargo", "clippy", *arguments],
-            cwd=directory,
-            env=dict(os.environ, CARGO_BUILD_WARNINGS="deny"),
-            stdin=sys.stdin,
-            stdout=sys.stdout,
-            stderr=sys.stderr,
-            creationflags=spawn_flags(),
-            check=True,
-        )
+    subprocess.run(
+        ["cargo", "clippy", *arguments],
+        cwd=directory,
+        env=dict(os.environ, CARGO_BUILD_WARNINGS="deny"),
+        stdin=sys.stdin,
+        stdout=sys.stdout,
+        stderr=sys.stderr,
+        creationflags=spawn_flags(),
+        check=True,
+    )
 
 
 def archive(directory: Path, profile: str, extra: Sequence[str] = ()) -> Path:
@@ -81,7 +78,7 @@ def archive(directory: Path, profile: str, extra: Sequence[str] = ()) -> Path:
         str(path),
         *extra,
     ]
-    with _phase("Compilation And Archive"), path.with_name(reader.MESSAGES).open("w", encoding="utf-8") as output:
+    with path.with_name(reader.MESSAGES).open("w", encoding="utf-8") as output:
         result = subprocess.run(
             command,
             stdin=sys.stdin,
@@ -192,22 +189,6 @@ def main() -> None:
 
 
 # === Private Functions === #
-
-
-# Phase Durations Append To BUILD_PHASE_FILE As JSON Lines When A Caller Requests Them.
-@contextlib.contextmanager
-def _phase(name: str) -> Generator[None]:
-    started = time.monotonic()
-    try:
-        yield
-    finally:
-        if destination := os.environ.get("BUILD_PHASE_FILE"):
-            try:
-                with Path(destination).open("a", encoding="utf-8") as stream:
-                    stream.write(json.dumps({"name": name, "seconds": time.monotonic() - started}) + "\n")
-            except OSError:
-                print(f"{name}: phase telemetry unavailable", flush=True)
-
 
 # === Entry Point === #
 

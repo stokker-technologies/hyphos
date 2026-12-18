@@ -102,7 +102,6 @@ class TaskSelectionTests(unittest.TestCase):
             coverage=False,
             extended=False,
             compatibility=False,
-            hardware_unknown=False,
         )
         options = vars(parser)
         operation, *rest = arguments
