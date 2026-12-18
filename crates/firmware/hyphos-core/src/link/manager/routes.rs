@@ -41,9 +41,9 @@ pub const DISCOVERY_SEARCH_INTERVAL_MS: u64 = 2_000;
 pub const DISCOVERY_SETTLED_INTERVAL_MS: u64 = 60_000;
 pub const DISCOVERY_SETTLE_WINDOW_MS: u64 = 30_000;
 pub const DISCOVERY_COLLECTION_WINDOW_MS: u64 = 650;
-/// How long one receive lasts while a sweep collects: short enough for a waiting host, long enough that few answers
-/// fall between two receives.
-pub const DISCOVERY_SLICE_MS: u64 = 50;
+/// How long one receive lasts once every known node answered the sweep: short enough for a host that calls now, long
+/// enough that few answers of new nodes fall between two receives.
+pub const DISCOVERY_SLICE_MS: u64 = 130;
 /// A due sweep waits this long after the host's last request, so its collection window does not stall a host that is
 /// still calling.
 pub const DISCOVERY_HOST_QUIET_MS: u64 = 2_000;
@@ -346,6 +346,12 @@ impl Priority {
     pub const DISCOVERY: u8 = 224;
 }
 
+impl Sweep {
+    const fn answered_by(&self, record: &NodeRecord) -> bool {
+        record.last_seen_ms > self.started
+    }
+}
+
 impl DiscoverySchedule {
     const fn new() -> Self {
         Self {
@@ -607,20 +613,21 @@ impl<const NODES: usize, const QUEUED: usize> GatewayCore<NODES, QUEUED> {
         self.discovery.sweep(now_ms).is_some_and(|sweep| sweep.request_id == request_id)
     }
 
-    /// How long the open sweep may still keep the radio from a host request that arrives now.
+    /// How long the next receive of the open sweep lasts. An answer ends a receive, so a host request only needs a
+    /// shorter one when no more answers are expected.
     #[must_use]
-    pub fn sweep_hold(&self, now_ms: u64) -> Option<u64> {
+    pub fn sweep_receive_ms(&self, now_ms: u64) -> Option<u64> {
         let sweep = self.discovery.sweep(now_ms)?;
         let remaining = sweep.ends - now_ms;
-        Some(if sweep.exclusive { remaining } else { remaining.min(DISCOVERY_SLICE_MS) })
+        let answered = self.node_count() > 0 && self.nodes.iter().flatten().all(|record| sweep.answered_by(record));
+        Some(if answered && !sweep.exclusive { remaining.min(DISCOVERY_SLICE_MS) } else { remaining })
     }
 
     /// Whether `request` may go out now. An open sweep holds back all but the host's requests to nodes that answered it:
     /// a node hears nothing between a sweep and its own answer, and background work would talk over the others' answers.
     fn is_ready(&self, request: &ScheduledRequest, now_ms: u64) -> bool {
         self.discovery.sweep(now_ms).is_none_or(|sweep| {
-            let answered = self.node(request.node).is_some_and(|record| record.last_seen_ms > sweep.started);
-            !sweep.exclusive && request.reply.is_some() && answered
+            !sweep.exclusive && request.reply.is_some() && self.node(request.node).is_some_and(|record| sweep.answered_by(record))
         })
     }
 
@@ -1116,8 +1123,26 @@ mod tests {
         // The host never went quiet, so even an answered node waits: the sweep is how new ones get in.
         let ends = 1_001 + DISCOVERY_COLLECTION_WINDOW_MS;
         assert!(coordinator.take_next(ends - 1).is_none());
-        assert_eq!(coordinator.sweep_hold(1_101), Some(ends - 1_101));
+        assert_eq!(coordinator.sweep_receive_ms(1_101), Some(ends - 1_101));
         assert!(coordinator.take_next(ends).is_some());
+    }
+
+    #[test]
+    fn sweep_listens_unbroken() {
+        let mut coordinator = GatewayCore::<2, 4>::new(30_000);
+        coordinator.register(description(100_001), 0).unwrap();
+        coordinator.register(description(100_002), 0).unwrap();
+        coordinator.begin_sweep(RequestId(1), 1_000);
+
+        // An answer that starts between two receives is lost, so there is one receive while answers are expected.
+        let ends = 1_000 + DISCOVERY_COLLECTION_WINDOW_MS;
+        assert_eq!(coordinator.sweep_receive_ms(1_000), Some(DISCOVERY_COLLECTION_WINDOW_MS));
+        coordinator.register(description(100_001), 1_100).unwrap();
+        assert_eq!(coordinator.sweep_receive_ms(1_100), Some(ends - 1_100));
+        coordinator.register(description(100_002), 1_200).unwrap();
+        assert_eq!(coordinator.sweep_receive_ms(1_200), Some(DISCOVERY_SLICE_MS));
+        assert_eq!(coordinator.sweep_receive_ms(ends - 1), Some(1));
+        assert_eq!(coordinator.sweep_receive_ms(ends), None);
     }
 
     #[test]

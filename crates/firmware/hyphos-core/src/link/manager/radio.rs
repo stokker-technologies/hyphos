@@ -164,7 +164,7 @@ impl<'a, L: Link> Radio<'a, L> {
                 continue;
             }
             // Short slices keep routed requests from waiting long for the radio; a closing duty-cycle wait shortens one.
-            let slice = self.state.core.sweep_hold(now_ms).map_or(ROUTING_RECEIVE_SLICE, Duration::from_millis);
+            let slice = self.state.core.sweep_receive_ms(now_ms).map_or(ROUTING_RECEIVE_SLICE, Duration::from_millis);
             self.listen(ports, if ready_in == Duration::MIN { slice } else { slice.min(ready_in) }).await;
         }
     }

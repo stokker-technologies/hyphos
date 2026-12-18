@@ -784,8 +784,8 @@ fn discovery_survives_corruption() {
 
 #[test]
 fn sweep_lets_host_through() {
-    // A sweep collects answers for 650 ms. A host call goes out as soon as its node has answered, and not before: until
-    // then the node is waiting to answer and hears nothing.
+    // A sweep collects answers for 650 ms. A host call goes out once the nodes have answered, and not before: until then
+    // a node waits to answer and hears nothing.
     let _clock = clock();
     let mut leaves = [(Leaf::new(100_001), 20), (Leaf::new(100_002), 400)];
     let air = Air::new(move |request, arrivals| {
@@ -803,7 +803,7 @@ fn sweep_lets_host_through() {
     };
     drive(async {
         let workflow = async {
-            for (id, answers_after) in [(NodeId(100_001), 100), (NodeId(100_002), 400)] {
+            for (id, answers_after) in [(NodeId(100_001), 400), (NodeId(100_002), 400)] {
                 let seen = sweeps(&air).len().max(1);
                 while sweeps(&air).len() == seen || sweeps(&air).is_empty() {
                     Timer::after(Duration::from_millis(1)).await;
