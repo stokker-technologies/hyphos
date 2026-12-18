@@ -342,6 +342,9 @@ port, or a node runtime simulated on the host behind a pseudo-terminal
 (`hyphos_core::simulator`, feature `simulator`). The
 host then sends `node.describe` to `NodeId::BROADCAST`, which the attached node
 answers itself, and addresses the node by the ID it reports.
+A port that does not exist is `DeviceNotFound`; one that exists but cannot be
+opened, for example because another program holds it, is `Error::Device` with
+the port and the reason.
 
 Ambiguous-device errors list the attached nodes. Remote addressing requires a
 Gateway, and gateway brokerage commands such as `nodes` remain gateway-only.
