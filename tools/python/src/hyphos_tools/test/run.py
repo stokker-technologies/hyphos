@@ -29,7 +29,7 @@ from pathlib import Path
 from .. import temporary
 from ..build import paths, storage
 from ..process import spawn_flags
-from . import archive, nextest, policy, pytest, report, vitest
+from . import archive, nextest, policy, pytest, report
 
 # Type Checking Imports
 
@@ -40,7 +40,6 @@ from . import archive, nextest, policy, pytest, report, vitest
 COVERAGE_VARIABLE = "COVERAGE"
 CRITERION = report.BENCHMARKS / "criterion"
 BASELINE = "dev"
-SCRIPTS = ("typescript", "javascript")
 
 # === Types === #
 
@@ -81,20 +80,17 @@ def test(
             junit = scratch / "store" / nextest.PROFILE / "junit.xml"
             command = nextest.run(path, directory, configuration, scratch / "extract", expression, rest)
             cwd = directory
-        elif language == "python":
+        else:
             junit = scratch / "junit.xml"
             command = pytest.run(cwd, f"tests/{category}", deadline, junit, extra)
             environment = pytest.environment(directory)
-        else:
-            junit = scratch / "junit.xml"
-            command = vitest.run(extra, junit, deadline)
 
         environment["TEST_PROFILE"] = profile
         environment.pop("TEST_REPORT_DIR", None)
         if category == "system":
             traces = report.native_directory(directory, report.TRACES / profile / paths.target() / key)
             environment["TEST_REPORT_DIR"] = str(traces)
-        lane = _lane(
+        passed = _lane(
             directory,
             rules,
             key,
@@ -108,8 +104,7 @@ def test(
             junit,
             scratch,
         )
-        lane["arguments"] = list(extra)
-        return 0 if lane["outcome"] == "passed" else 1
+        return 0 if passed else 1
 
 
 def coverage(
@@ -143,19 +138,17 @@ def coverage(
             junit = scratch / "store" / nextest.PROFILE / "junit.xml"
             command = nextest.coverage(profile, configuration, expression, rest)
             cwd = directory
-        elif language == "python":
+        else:
             cwd = directory / project
             junit = scratch / "junit.xml"
             suite = f"tests/{category}" if category else "tests"
             command = pytest.run(cwd, suite, deadline, junit, [*pytest.coverage(cwd, cobertura), *extra])
             environment = pytest.environment(directory)
             environment[COVERAGE_VARIABLE] = "1"
-        else:
-            raise policy.TestError("coverage is measured for rust and python")
 
         environment["TEST_PROFILE"] = profile
         environment.pop("TEST_REPORT_DIR", None)
-        lane = _lane(
+        passed = _lane(
             directory,
             rules,
             key,
@@ -171,17 +164,14 @@ def coverage(
             coverage=True,
         )
         if language == "rust" and _execute(nextest.report(profile, cobertura), directory, environment) != 0:
-            lane["outcome"] = "failed"
+            passed = False
         if not cobertura.is_file():
             raise policy.TestError(f"{key}: no coverage report was written")
-        lane["kind"] = "coverage"
-        lane["arguments"] = list(extra)
-        lane["coverage"] = (report.location(directory, profile, key) / "coverage.xml").relative_to(directory).as_posix()
         report.write(
             report.location(directory, profile, key) / "coverage.xml",
             cobertura.read_text(encoding="utf-8"),
         )
-        return 0 if lane["outcome"] == "passed" else 1
+        return 0 if passed else 1
 
 
 def bench(
@@ -250,11 +240,11 @@ def main(arguments: Sequence[str] | None = None) -> int:
     lane.add_argument("--coverage", action="store_true")
     bench_lane = commands.add_parser("bench", help="run one benchmark layer")
     bench_lane.add_argument("--category", choices=policy.BENCH_CATEGORIES, required=True)
-    bench_lane.add_argument("--language", choices=("rust", "python"), required=True)
+    bench_lane.add_argument("--language", choices=policy.LANGUAGES, required=True)
     bench_lane.add_argument("--refresh-baseline", action="store_true")
     bench_lane.add_argument("--archive-argument", action="append", default=[])
     measured = commands.add_parser("coverage", help="instrumented run of every layer")
-    measured.add_argument("--language", choices=("rust", "python"), required=True)
+    measured.add_argument("--language", choices=policy.LANGUAGES, required=True)
     for command in (lane, bench_lane, measured):
         command.add_argument("--project", default=".")
     for command in (lane, measured):
@@ -347,12 +337,10 @@ def _lane(
     scratch: Path,
     *,
     coverage: bool = False,
-) -> dict:
-    """Execute a lane command and turn its JUnit report into a lane record."""
+) -> bool:
+    """Execute a lane command, keep its JUnit report and tell whether every story passed."""
     junit.parent.mkdir(parents=True, exist_ok=True)
-    started = time.time()
     status = _execute(command, cwd, environment, output=junit.parent / "runner.log")
-    seconds = time.time() - started
     destination = report.location(directory, profile, key)
     if (
         not junit.resolve().is_relative_to(scratch.resolve())
@@ -390,35 +378,8 @@ def _lane(
         print(f"{key}: {story} exceeded its liveness deadline", file=sys.stderr)
 
     report.write(destination / "junit.xml", text)
-    durations = {}
-    for case in found:
-        if case.outcome == "passed":
-            durations.setdefault(case.suite, {})[case.name] = {"seconds": case.seconds}
-    report.dump(destination / "durations.json", durations)
     print(f"{key}: {passed} passed, {failed} failed, {len(found) - passed - failed} skipped")
-    ran = passed > 0 or failed > 0
-    return {
-        "category": category,
-        "language": language,
-        "kind": "test",
-        "outcome": "passed" if status == 0 and ran and not failed else "failed",
-        "project": project,
-        "profile": profile,
-        "tests": len(found),
-        "passed": passed,
-        "failed": failed,
-        "skipped": sum(case.outcome == "skipped" for case in found),
-        "overruns": overruns,
-        "seconds": round(seconds, 3),
-        "started_at": int(started),
-        "junit": (destination / "junit.xml").relative_to(directory).as_posix(),
-        "coverage": None,
-        "durations": [
-            (case.suite, case.name, case.package, case.seconds)
-            for case in found
-            if case.outcome == "passed" and f"{case.file}::{case.story}" not in overruns
-        ],
-    }
+    return status == 0 and passed > 0 and not failed
 
 
 def _deadline(rules: policy.Policy, language: str, case: report.Case, *, coverage: bool = False) -> int:
