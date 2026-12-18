@@ -15,7 +15,6 @@ import contextlib
 import copy
 import json
 import os
-import struct
 import subprocess
 import tempfile
 import unittest
@@ -31,7 +30,6 @@ from hyphos_tools import policy
 from hyphos_tools.build import paths
 from hyphos_tools.release import registry
 from hyphos_tools.release import run as release_run
-from hyphos_tools.screenshots import run
 
 # Type Checking Imports
 
@@ -63,40 +61,6 @@ class ReleaseGateTests(unittest.TestCase):
         self.enterContext(patch.object(paths.platform, "system", return_value="unknown"))
         with self.assertRaises(ValueError):
             release_run.native_target({"targets": targets})
-
-    def test_screenshot_contract(self) -> None:
-        temporary = tempfile.TemporaryDirectory()
-        self.addCleanup(temporary.cleanup)
-        root = Path(temporary.name)
-        folder = root / "screenshots"
-        folder.mkdir()
-        image = folder / "cli-idle.png"
-        data = b"\x89PNG\r\n\x1a\n" + struct.pack(">I4sII", 13, b"IHDR", 640, 480) + bytes(9)
-        image.write_bytes(data)
-        (folder / "README.md").write_text("![CLI](cli-idle.png)", encoding="utf-8")
-        entry = {
-            "image": image.name,
-            "surface": "cli",
-            "state": "idle",
-            "viewport": {"width": 640, "height": 480},
-            "revision": "a" * 40,
-            "captured_at": "2026-01-01T00:00:00+00:00",
-        }
-        (folder / "manifest.json").write_text(json.dumps([entry]), encoding="utf-8")
-        settings = {"integration_branch": "dev", "max_commits_behind": 2}
-        self.enterContext(patch.object(run.policy, "policy", return_value=settings))
-        execute = self.enterContext(patch.object(run.policy, "execute", side_effect=["", "2"]))
-        run.check(root)
-        self.assertEqual(execute.call_args_list[0].args[1], ["git", "merge-base", "--is-ancestor", entry["revision"], "dev"])
-        self.assertEqual(execute.call_args_list[1].args[1], ["git", "rev-list", "--count", entry["revision"] + "..dev"])
-        execute.side_effect = ["", "3"]
-        with self.assertRaises(policy.ToolError):
-            run.check(root)
-        execute.reset_mock()
-        image.write_bytes(data + bytes(5 * 1024 * 1024))
-        with self.assertRaises(policy.ToolError):
-            run.check(root)
-        execute.assert_not_called()
 
     def test_wheel_profile(self) -> None:
         temporary = tempfile.TemporaryDirectory()

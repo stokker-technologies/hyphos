@@ -21,7 +21,6 @@ import subprocess
 import sys
 import urllib.parse
 from datetime import UTC, datetime
-from functools import cache
 from pathlib import Path
 
 # Third Party Imports
@@ -31,7 +30,6 @@ from ..build import paths
 from ..package import product
 from ..package.changelog import notes
 from ..process import spawn_flags
-from ..screenshots.run import capture
 from ..test import archive
 from . import compliance, layout, pins, registry, version
 
@@ -239,22 +237,9 @@ def prepare(directory: Path, settings: dict) -> None:
         raise policy.ToolError(f"the next version is not a stable version: {planned}")
     version.run(directory, "sync", value=planned)
     _policy_version(directory, planned)
-    commands = settings.get("lock_commands")
-    if commands is None:
-        commands = []
-        if (directory / "Cargo.toml").is_file():
-            # Cold runners start with an empty Cargo home, so the workspace-only update may fetch the index.
-            commands.append(["cargo", "update", "--workspace"])
-        for lock in _tracked(directory, "*package-lock.json"):
-            commands.append(["npm", "install", "--package-lock-only", "--ignore-scripts", "--prefix", str(directory / Path(lock).parent)])
-        for lock in _tracked(directory, "*pnpm-lock.yaml"):
-            commands.append(["pnpm", "install", "--lockfile-only", "--ignore-scripts", "--dir", str(directory / Path(lock).parent)])
-        for lock in _tracked(directory, "*uv.lock"):
-            commands.append(["uv", "lock", "--offline", "--project", str(directory / Path(lock).parent)])
-    for command in commands:
+    # tools/project.toml declares every lock file's refresh; nothing is guessed from tracked files.
+    for command in settings.get("lock_commands", []):
         policy.execute(directory, policy.command(command, "release.lock_commands"))
-    if policy.policy(directory, "screenshots").get("scenes"):
-        capture(directory)
     print(f"Prepared v{planned}; review the changes, or let Release / Prepare refresh the standing release review")
 
 
@@ -806,13 +791,6 @@ def _run(directory: Path, command: list[str], secret: str) -> str:
     if result.returncode:
         raise policy.ToolError(f"{command[0]} {command[1]} failed with exit code {result.returncode}")
     return scrub(result.stdout or "")
-
-
-@cache
-def _tracked(directory: Path, *patterns: str) -> list[str]:
-    """Tracked paths matching Git pathspec patterns, where `*` also crosses directories."""
-    listed = policy.execute(directory, ["git", "ls-files", "-z", "--", *patterns], capture=True)
-    return sorted(filter(None, listed.split("\0")))
 
 
 # === Entry Point === #
