@@ -737,8 +737,8 @@ where
         if self.inner.operations.lease.end().is_none() {
             return;
         }
-        self.invocations.cancel_all();
-        self.invocations.settled().await;
+        self.invocations.cancel_matching(None, None);
+        self.invocations.idle(None, None).await;
         self.role.finalize(end).await;
     }
 

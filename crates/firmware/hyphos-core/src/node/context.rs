@@ -131,12 +131,12 @@ impl<N: Node> Context<'_, N> {
 
     /// Cancels every other invocation that holds or waits for one of `lanes`; each runs its cleanup.
     pub fn cancel(&self, lanes: LaneSet) {
-        self.invocations.cancel_lanes(lanes, self.invocation);
+        self.invocations.cancel_matching(Some(lanes), Some(self.invocation));
     }
 
     /// Waits until no other invocation holds or waits for one of `lanes`.
     pub async fn idle(&self, lanes: LaneSet) {
-        self.invocations.idle(lanes, self.invocation).await;
+        self.invocations.idle(Some(lanes), Some(self.invocation)).await;
     }
 }
 
