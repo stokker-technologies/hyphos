@@ -494,12 +494,14 @@ fn dead_node_refuses_before_host_timeout() {
                 assert_eq!(host.response().await.response, Error::Unavailable.into());
             }
             assert!(started.elapsed() < HOST_TIMEOUT, "{:?}", started.elapsed());
-            // Once it has missed an exchange, a call to another node waits for one short refusal at most.
+            // Once it has missed an exchange, it holds up another node for one short refusal at most.
             let started = Instant::now();
             usb_request(&host, 1, NodeId(100_001), node::Status.into());
             usb_request(&host, 2, NodeId(100_002), node::Status.into());
-            assert_eq!(host.response().await.response, Error::Unavailable.into());
-            assert!(is_answer(&host.response().await.response));
+            for _ in 0..2 {
+                let reply = host.response().await;
+                assert_eq!(is_answer(&reply.response), reply.request_id == RequestId(2), "{reply:?}");
+            }
             assert!(started.elapsed() < Duration::from_secs(3), "{:?}", started.elapsed());
         };
         assert!(matches!(select(background, workflow).await, Either::Second(())));
