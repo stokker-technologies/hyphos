@@ -324,8 +324,8 @@ the lease, best effort, when its last clone drops; expiry is the guarantee if
 that release never arrives. In Python, `async with node.lease():` holds the
 lease for a block, with `acquire_lease`, `release_lease`, and `lease_status`
 alongside; a refused write raises `LeasedError`.
-`NodeHandle::peripherals()` (Python `await node.peripherals()`) names every
-declared peripheral with its state. The CLI waits for each command's
+`NodeHandle::peripherals(&description)` (Python `await node.peripherals()`)
+names every peripheral the description declares, with its state. The CLI waits for each command's
 work to finish before it exits and releases.
 
 ## Device Selection
