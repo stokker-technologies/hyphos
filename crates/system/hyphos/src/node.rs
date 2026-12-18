@@ -275,7 +275,7 @@ impl NodeHandle {
         let timeout = self.timeout.unwrap_or(if extended || self.remote { EXTENDED_TIMEOUT } else { DEFAULT_TIMEOUT });
         let result = self.connection.call(self.id, timeout, call).await;
         if let Err(error) = &result {
-            tracing::warn!(node = self.id.0, remote = self.remote, request = core::any::type_name::<C>(), timeout_ms = timeout.as_millis(), %error, "node request failed");
+            tracing::debug!(node = self.id.0, remote = self.remote, request = core::any::type_name::<C>(), timeout_ms = timeout.as_millis(), %error, "node request failed");
         }
         result
     }

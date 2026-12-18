@@ -59,6 +59,13 @@ fn main() -> ExitCode {
 }
 
 fn run(cli: Cli) -> error::Result<()> {
+    // Host warnings go to stderr; stdout carries only command output.
+    tracing_subscriber::fmt()
+        .with_writer(std::io::stderr)
+        .with_max_level(tracing_subscriber::filter::LevelFilter::WARN)
+        .with_target(false)
+        .without_time()
+        .init();
     boot::initialize(cli.env_file.as_deref())?;
 
     let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build()?;
