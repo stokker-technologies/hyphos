@@ -121,7 +121,7 @@ impl Link for SimulatedLink {
     }
 
     async fn receive(&mut self, buffer: &mut [u8], timeout: Duration) -> Result<usize, LinkError> {
-        let deadline = Instant::now() + timeout;
+        let deadline = Instant::now().checked_add(timeout).unwrap_or(Instant::MAX);
         // Frames Sent While The Receiver Was Not Listening Are Lost.
         self.air.borrow_mut().arrivals.retain(|arrival| arrival.at >= Instant::now());
         let arrival = self.air.borrow().arrivals.front().map(|arrival| arrival.at).filter(|at| *at <= deadline);

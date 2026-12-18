@@ -806,7 +806,9 @@ and the runtime do not depend on a particular radio or flash part:
   while the medium is closed. `longest_send` bounds how long a peer may hold
   its answer, which sets how long the manager waits for one. The `Transceiver`
   encodes envelopes and listens again until its own deadline when a link
-  returns early. `LoraLink` drives the RFM95 through `lora-phy`;
+  returns early. A node that does not route receives with `Duration::MAX`, which
+  a link serves without a gap until a frame arrives: between two receive windows
+  a radio misses a frame. `LoraLink` drives the RFM95 through `lora-phy`;
   `link::simulated::SimulatedLink` (feature `std`) is a scripted, deterministic
   link for tests. `link::usb::UsbLink` is the full-duplex, reliable USB host
   link over any `FrameRead`/`FrameWrite` pair. `LinkManager::new(usb, radio)`
