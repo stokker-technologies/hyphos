@@ -25,7 +25,7 @@ from pathlib import Path
 from .. import temporary
 from ..build import paths, storage
 from ..process import spawn_flags
-from . import archive, nextest, policy, pytest, report, vitest
+from . import archive, nextest, policy, pytest, report
 
 # Type Checking Imports
 
@@ -34,7 +34,6 @@ from . import archive, nextest, policy, pytest, report, vitest
 # === Constants === #
 
 COVERAGE_VARIABLE = "COVERAGE"
-SCRIPTS = ("typescript", "javascript")
 
 # === Types === #
 
@@ -75,13 +74,10 @@ def test(
             junit = scratch / "store" / nextest.PROFILE / "junit.xml"
             command = nextest.run(path, directory, configuration, scratch / "extract", expression, rest)
             cwd = directory
-        elif language == "python":
+        else:
             junit = scratch / "junit.xml"
             command = pytest.run(cwd, f"tests/{category}", deadline, junit, extra)
             environment = pytest.environment(directory)
-        else:
-            junit = scratch / "junit.xml"
-            command = vitest.run(extra, junit, deadline)
 
         environment["TEST_PROFILE"] = profile
         environment.pop("TEST_REPORT_DIR", None)
@@ -137,15 +133,13 @@ def coverage(
             junit = scratch / "store" / nextest.PROFILE / "junit.xml"
             command = nextest.coverage(profile, configuration, expression, rest)
             cwd = directory
-        elif language == "python":
+        else:
             cwd = directory / project
             junit = scratch / "junit.xml"
             suite = f"tests/{category}" if category else "tests"
             command = pytest.run(cwd, suite, deadline, junit, [*pytest.coverage(cwd, cobertura), *extra])
             environment = pytest.environment(directory)
             environment[COVERAGE_VARIABLE] = "1"
-        else:
-            raise policy.TestError("coverage is measured for rust and python")
 
         environment["TEST_PROFILE"] = profile
         environment.pop("TEST_REPORT_DIR", None)
@@ -192,10 +186,9 @@ def main(arguments: Sequence[str] | None = None) -> int:
     lane.add_argument("--language", choices=policy.LANGUAGES, required=True)
     lane.add_argument("--coverage", action="store_true")
     measured = commands.add_parser("coverage", help="instrumented run of every layer")
-    measured.add_argument("--language", choices=("rust", "python"), required=True)
+    measured.add_argument("--language", choices=policy.LANGUAGES, required=True)
     for command in (lane, measured):
         command.add_argument("--project", default=".")
-    for command in (lane, measured):
         command.add_argument("--profile", choices=policy.PROFILES, default="dev")
     options = parser.parse_args(values)
 
