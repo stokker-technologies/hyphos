@@ -41,6 +41,9 @@ pub const DISCOVERY_SEARCH_INTERVAL_MS: u64 = 2_000;
 pub const DISCOVERY_SETTLED_INTERVAL_MS: u64 = 60_000;
 pub const DISCOVERY_SETTLE_WINDOW_MS: u64 = 30_000;
 pub const DISCOVERY_COLLECTION_WINDOW_MS: u64 = 650;
+/// How long one receive lasts once every known node answered the sweep: short enough for a host that calls now, long
+/// enough that few answers of new nodes fall between two receives.
+pub const DISCOVERY_SLICE_MS: u64 = 130;
 /// A due sweep waits this long after the host's last request, so its collection window does not stall a host that is
 /// still calling.
 pub const DISCOVERY_HOST_QUIET_MS: u64 = 2_000;
@@ -110,10 +113,22 @@ pub struct NodeRecord {
     last_served_order: u32,
 }
 
+/// A broadcast Describe still collecting answers, its times in milliseconds of uptime.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct Sweep {
+    request_id: RequestId,
+    started: u64,
+    ends: u64,
+
+    /// Sent although the host never went quiet: it keeps the radio to itself, so that new nodes still get in.
+    exclusive: bool,
+}
+
 /// Discovery deadlines, all in milliseconds of uptime.
 struct DiscoverySchedule {
     due: u64,
     settled: u64,
+    sweep: Option<Sweep>,
 
     /// Until when the host counts as active; a due sweep waits for it, at most [`DISCOVERY_MAX_POSTPONE_MS`].
     host_quiet_until: u64,
@@ -331,9 +346,20 @@ impl Priority {
     pub const DISCOVERY: u8 = 224;
 }
 
+impl Sweep {
+    const fn answered_by(&self, record: &NodeRecord) -> bool {
+        record.last_seen_ms > self.started
+    }
+}
+
 impl DiscoverySchedule {
     const fn new() -> Self {
-        Self { due: 0, settled: 0, host_quiet_until: 0 }
+        Self {
+            due: 0,
+            settled: 0,
+            sweep: None,
+            host_quiet_until: 0,
+        }
     }
 
     const fn interval_ms(&self, registered: usize, now_ms: u64) -> u64 {
@@ -357,6 +383,10 @@ impl DiscoverySchedule {
 
     const fn settle_from(&mut self, now_ms: u64) {
         self.settled = now_ms.saturating_add(DISCOVERY_SETTLE_WINDOW_MS);
+    }
+
+    fn sweep(&self, now_ms: u64) -> Option<Sweep> {
+        self.sweep.filter(|sweep| now_ms < sweep.ends)
     }
 
     const fn defer(&mut self, registered: usize, now_ms: u64) {
@@ -552,7 +582,7 @@ impl<const NODES: usize, const QUEUED: usize> GatewayCore<NODES, QUEUED> {
         self.nodes
             .iter()
             .flatten()
-            .filter(|record| record.maintenance_due_ms <= now_ms)
+            .filter(|record| record.maintenance_due_ms <= now_ms && self.discovery.sweep(now_ms).is_none())
             .min_by_key(|record| (record.maintenance_due_ms, record.last_served_order))
             .map(|record| record.description.info.id)
     }
@@ -565,6 +595,40 @@ impl<const NODES: usize, const QUEUED: usize> GatewayCore<NODES, QUEUED> {
     /// Notes a host request, which holds a due discovery sweep back until the host goes quiet.
     pub const fn observe_host_request(&mut self, now_ms: u64) {
         self.discovery.host_active(now_ms);
+    }
+
+    /// Opens the collection window of the sweep just sent.
+    pub const fn begin_sweep(&mut self, request_id: RequestId, now_ms: u64) {
+        self.discovery.sweep = Some(Sweep {
+            request_id,
+            started: now_ms,
+            ends: now_ms.saturating_add(DISCOVERY_COLLECTION_WINDOW_MS),
+            exclusive: now_ms < self.discovery.host_quiet_until,
+        });
+    }
+
+    /// Whether `request_id` names the sweep still collecting answers.
+    #[must_use]
+    pub fn collects(&self, request_id: RequestId, now_ms: u64) -> bool {
+        self.discovery.sweep(now_ms).is_some_and(|sweep| sweep.request_id == request_id)
+    }
+
+    /// How long the next receive of the open sweep lasts. An answer ends a receive, so a host request only needs a
+    /// shorter one when no more answers are expected.
+    #[must_use]
+    pub fn sweep_receive_ms(&self, now_ms: u64) -> Option<u64> {
+        let sweep = self.discovery.sweep(now_ms)?;
+        let remaining = sweep.ends - now_ms;
+        let answered = self.node_count() > 0 && self.nodes.iter().flatten().all(|record| sweep.answered_by(record));
+        Some(if answered && !sweep.exclusive { remaining.min(DISCOVERY_SLICE_MS) } else { remaining })
+    }
+
+    /// Whether `request` may go out now. An open sweep holds back all but the host's requests to nodes that answered it:
+    /// a node hears nothing between a sweep and its own answer, and background work would talk over the others' answers.
+    fn is_ready(&self, request: &ScheduledRequest, now_ms: u64) -> bool {
+        self.discovery.sweep(now_ms).is_none_or(|sweep| {
+            !sweep.exclusive && request.reply.is_some() && self.node(request.node).is_some_and(|record| sweep.answered_by(record))
+        })
     }
 
     pub fn defer_discovery(&mut self, now_ms: u64) {
@@ -603,12 +667,11 @@ impl<const NODES: usize, const QUEUED: usize> GatewayCore<NODES, QUEUED> {
 
     /// Takes the request with the best aged priority; equal ones go oldest first, then to the node served longest ago.
     pub fn take_next(&mut self, now_ms: u64) -> Option<ScheduledRequest> {
-        let (selected, _) = self.requests.iter().enumerate().filter_map(|(index, request)| Some((index, request.as_ref()?))).min_by_key(
-            |(_, request)| {
-                let served = self.node(request.node).map_or(u32::MAX, |record| record.last_served_order);
-                (request.effective_priority(now_ms), request.queued_at_ms, served, request.order)
-            },
-        )?;
+        let queued = self.requests.iter().enumerate().filter_map(|(index, request)| Some((index, request.as_ref()?)));
+        let (selected, _) = queued.filter(|(_, request)| self.is_ready(request, now_ms)).min_by_key(|(_, request)| {
+            let served = self.node(request.node).map_or(u32::MAX, |record| record.last_served_order);
+            (request.effective_priority(now_ms), request.queued_at_ms, served, request.order)
+        })?;
         self.requests[selected].take()
     }
 
@@ -1045,6 +1108,41 @@ mod tests {
         assert!(!coordinator.due_discovery(latest - 1));
         assert_eq!(coordinator.discovery.start_ms(), latest);
         assert!(coordinator.due_discovery(latest));
+    }
+
+    #[test]
+    fn forced_sweep_keeps_radio() {
+        let node = NodeId(100_001);
+        let mut coordinator = GatewayCore::<2, 4>::new(30_000);
+        coordinator.register(description(node.0), 0).unwrap();
+        coordinator.observe_host_request(1_000);
+        coordinator.begin_sweep(RequestId(1), 1_001);
+        coordinator.register(description(node.0), 1_100).unwrap();
+        coordinator.enqueue(poll(node, Priority::INTERACTIVE).with_reply(RequestId(5))).unwrap();
+
+        // The host never went quiet, so even an answered node waits: the sweep is how new ones get in.
+        let ends = 1_001 + DISCOVERY_COLLECTION_WINDOW_MS;
+        assert!(coordinator.take_next(ends - 1).is_none());
+        assert_eq!(coordinator.sweep_receive_ms(1_101), Some(ends - 1_101));
+        assert!(coordinator.take_next(ends).is_some());
+    }
+
+    #[test]
+    fn sweep_listens_unbroken() {
+        let mut coordinator = GatewayCore::<2, 4>::new(30_000);
+        coordinator.register(description(100_001), 0).unwrap();
+        coordinator.register(description(100_002), 0).unwrap();
+        coordinator.begin_sweep(RequestId(1), 1_000);
+
+        // An answer that starts between two receives is lost, so there is one receive while answers are expected.
+        let ends = 1_000 + DISCOVERY_COLLECTION_WINDOW_MS;
+        assert_eq!(coordinator.sweep_receive_ms(1_000), Some(DISCOVERY_COLLECTION_WINDOW_MS));
+        coordinator.register(description(100_001), 1_100).unwrap();
+        assert_eq!(coordinator.sweep_receive_ms(1_100), Some(ends - 1_100));
+        coordinator.register(description(100_002), 1_200).unwrap();
+        assert_eq!(coordinator.sweep_receive_ms(1_200), Some(DISCOVERY_SLICE_MS));
+        assert_eq!(coordinator.sweep_receive_ms(ends - 1), Some(1));
+        assert_eq!(coordinator.sweep_receive_ms(ends), None);
     }
 
     #[test]

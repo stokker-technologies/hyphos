@@ -27,7 +27,7 @@ use embassy_time::{Duration, Instant, Timer};
 use super::{
     Ports, ROUTED_BACKLOG,
     retry::{BACKGROUND, INTERACTIVE, Policy},
-    routes::{self, DISCOVERY_COLLECTION_WINDOW_MS, DiscoveryOutcome, FailureOutcome, GatewayCore, Priority, ScheduledRequest},
+    routes::{self, DiscoveryOutcome, FailureOutcome, GatewayCore, Priority, ScheduledRequest},
 };
 use crate::{
     diagnostics::Diagnostics,
@@ -48,7 +48,6 @@ use hyphos_protocol::{
 
 const MAINTENANCE_INTERVAL_MS: u64 = 30_000;
 const INVOCATION_EVENT_POLL_INTERVAL_MS: u64 = 250;
-const RECEIVE_SLICE: Duration = Duration::from_millis(250);
 /// How long a routing node listens before it checks for host requests again, which bounds how long one waits for
 /// the radio. A window is never cut short mid-SPI, and the `SX127x` finishes a packet whose preamble it already heard.
 const ROUTING_RECEIVE_SLICE: Duration = Duration::from_millis(10);
@@ -136,7 +135,11 @@ impl Default for Routes {
 pub(super) async fn respond<L: Link, R: Node + 'static>(link: L, ports: Ports<'_, R>) -> ! {
     let mut link = Transceiver::new(link);
     loop {
-        listen(&mut link, ports, RECEIVE_SLICE).await;
+        // Nothing but a frame interrupts this node, so it listens without the gaps between receive windows, in which a
+        // request is lost.
+        if let Some(frame) = receive(&mut link, Duration::MAX).await {
+            serve(&mut link, ports, frame).await;
+        }
     }
 }
 
@@ -162,8 +165,8 @@ impl<'a, L: Link> Radio<'a, L> {
                 continue;
             }
             // Short slices keep routed requests from waiting long for the radio; a closing duty-cycle wait shortens one.
-            let slice = if ready_in == Duration::MIN { ROUTING_RECEIVE_SLICE } else { ROUTING_RECEIVE_SLICE.min(ready_in) };
-            listen(&mut self.link, ports, slice).await;
+            let slice = self.state.core.sweep_receive_ms(now_ms).map_or(ROUTING_RECEIVE_SLICE, Duration::from_millis);
+            self.listen(ports, if ready_in == Duration::MIN { slice } else { slice.min(ready_in) }).await;
         }
     }
 
@@ -394,46 +397,41 @@ impl<'a, L: Link> Radio<'a, L> {
         if self.transmit(&packet, diagnostics).await.is_err() {
             return;
         }
+        self.state.core.begin_sweep(request_id, Instant::now().as_millis());
+    }
 
-        let deadline = Instant::now() + Duration::from_millis(DISCOVERY_COLLECTION_WINDOW_MS);
-        loop {
-            let remaining = deadline.saturating_duration_since(Instant::now());
-            if remaining == Duration::MIN {
-                return;
-            }
-            let Ok(incoming) = self.link.receive_timeout(remaining).await else {
-                return;
-            };
-            if incoming.destination != gateway.id
-                || !incoming.is_supported()
-                || !incoming.source.is_device()
-                || incoming.request_id != request_id
-            {
-                continue;
-            }
-            let Message::Response { response, event } = incoming.message else {
-                continue;
-            };
-            let Some(description) = discovered_description(incoming.source, response) else {
-                continue;
-            };
-            let now_ms = Instant::now().as_millis();
-            if absorb_broadcast_response(
-                &mut self.state.core,
-                BroadcastReply {
-                    source: incoming.source,
-                    source_session: incoming.session,
-                    description,
-                    event,
-                    request_id,
-                },
-                diagnostics,
-                now_ms,
-            )
-            .is_ok()
-            {
-                self.push_nearby(ports, incoming.source).await;
-            }
+    /// Listens for one slice: answers to the open sweep enroll their nodes, requests are served.
+    async fn listen<R: Node + 'static>(&mut self, ports: Ports<'_, R>, slice: Duration) {
+        let Some(frame) = receive(&mut self.link, slice).await else {
+            return;
+        };
+        let incoming = match frame {
+            Frame::Envelope(incoming) if matches!(incoming.message, Message::Response { .. }) => incoming,
+            request => return serve(&mut self.link, ports, request).await,
+        };
+        let now_ms = Instant::now().as_millis();
+        if incoming.destination != ports.node.node_id()
+            || !incoming.is_supported()
+            || !self.state.core.collects(incoming.request_id, now_ms)
+        {
+            return;
+        }
+        let source = incoming.source;
+        let Message::Response { response, event } = incoming.message else {
+            return;
+        };
+        let Some(description) = discovered_description(source, response) else {
+            return;
+        };
+        let reply = BroadcastReply {
+            source,
+            source_session: incoming.session,
+            description,
+            event,
+            request_id: incoming.request_id,
+        };
+        if absorb_broadcast_response(&mut self.state.core, reply, ports.node.diagnostics(), now_ms).is_ok() {
+            self.push_nearby(ports, source).await;
         }
     }
 
@@ -540,14 +538,15 @@ impl<'a, L: Link> Radio<'a, L> {
 
 /* === Private Functions === */
 
-/// Listens for at most `slice` and answers a frame heard in it; a failing radio pauses instead of spinning. The link
-/// itself logs why it failed.
-async fn listen<L: Link, R: Node + 'static>(link: &mut Transceiver<L>, ports: Ports<'_, R>, slice: Duration) {
+/// The frame heard within `slice`, if any; a failing radio pauses instead of spinning. The link itself logs why it
+/// failed.
+async fn receive<L: Link>(link: &mut Transceiver<L>, slice: Duration) -> Option<Frame> {
     match link.receive_frame_timeout(slice).await {
-        Ok(frame) => serve(link, ports, frame).await,
+        Ok(frame) => return Some(frame),
         Err(LinkError::Timeout) => {}
         Err(_) => Timer::after_millis(100).await,
     }
+    None
 }
 
 /// Answers one frame heard on the radio: a request for this node, or one it cannot serve.
