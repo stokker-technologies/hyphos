@@ -301,6 +301,12 @@ once the invocation completes; nothing is registered on the host.
 the node admits it, so the work can be cancelled with `await invocation.cancel()`.
 Missing or mismatched operations raise `OperationError`. `NodeInfo.identifier` is the node's dotted identifier.
 
+Host warnings, such as an attached board that `discover()` leaves out because it
+did not answer, reach Python's `logging` under the `hyphos` logger. Python prints
+them on standard error unless the application configures logging;
+`logging.getLogger("hyphos").setLevel(logging.DEBUG)` adds failed requests. A
+thread of their own delivers them, so a slow handler never stalls a connection.
+
 ## Leases
 
 A node runs writes for one holder at a time: its lease holder, a USB host or a
