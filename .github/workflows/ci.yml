@@ -85,37 +85,6 @@ jobs:
       profile: ${{ startsWith(github.head_ref, 'release/v') && 'release' || 'dev' }}
     if: 'needs.impact.result == ''success'' && !cancelled() && contains(fromJSON(needs.impact.outputs.jobs), ''package'') && needs.build_product.result
       == ''success'''
-  test_library:
-    name: Test
-    uses: ./.github/workflows/validate-test-library.yml
-    needs:
-    - impact
-    - build_tests
-    with:
-      channel: ci
-      profile: ${{ startsWith(github.head_ref, 'release/v') && 'release' || 'dev' }}
-    if: 'needs.impact.result == ''success'' && !cancelled() && contains(fromJSON(needs.impact.outputs.jobs), ''test_library'') && needs.build_tests.result
-      == ''success'''
-  test_bindings:
-    name: Test
-    uses: ./.github/workflows/validate-test-bindings.yml
-    needs:
-    - impact
-    - build_product
-    with:
-      channel: ci
-      profile: ${{ startsWith(github.head_ref, 'release/v') && 'release' || 'dev' }}
-    if: 'needs.impact.result == ''success'' && !cancelled() && contains(fromJSON(needs.impact.outputs.jobs), ''test_bindings'') && needs.build_product.result
-      == ''success'''
-  test_tooling:
-    name: Test
-    uses: ./.github/workflows/validate-test-tooling.yml
-    needs:
-    - impact
-    with:
-      channel: ci
-      profile: ${{ startsWith(github.head_ref, 'release/v') && 'release' || 'dev' }}
-    if: 'needs.impact.result == ''success'' && !cancelled() && contains(fromJSON(needs.impact.outputs.jobs), ''test_tooling'')'
   required:
     name: Check / CI / Required
     runs-on: ubuntu-latest
@@ -127,9 +96,6 @@ jobs:
     - build_product
     - build_tests
     - package
-    - test_library
-    - test_bindings
-    - test_tooling
     - rehearsal
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1

@@ -39,10 +39,13 @@ jobs:
       with:
         caches: true
     - run: mise run ci:build -- mise run build:rust:tests --profile ${{ env.PROFILE }}
+    # Only Nightly Coverage Reads the Archive From Another Job.
     - name: Archive Output
+      if: inputs.channel == 'nightly' && runner.os == 'Linux'
       run: mise run ci:artifacts -- pack --archive target/ci/build-${{
         env.PROFILE }}-tests-${{ matrix.platform }}.tar.zst --profile ${{ env.PROFILE }} --paths 5b227461726765742f6275696c642f7b70726f66696c657d2f7b7461726765747d2f7465737473222c20227461726765742f6275696c642f7b70726f66696c657d2f7b7461726765747d2f6669787475726573225d
     - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      if: inputs.channel == 'nightly' && runner.os == 'Linux'
       with:
         name: build-${{ env.PROFILE }}-tests-${{ matrix.platform }}
         path: target/ci/build-${{ env.PROFILE }}-tests-${{ matrix.platform }}.tar.zst
@@ -52,6 +55,13 @@ jobs:
     - uses: ./.github/actions/save-caches
       with:
         setup: ${{ steps.setup.outputs.steps }}
+    - run: mise run test --language rust --profile ${{ env.PROFILE }}
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      if: always()
+      with:
+        name: junit-rust-${{ matrix.platform }}
+        path: target/tests/
+        if-no-files-found: ignore
     strategy:
       fail-fast: false
       matrix:

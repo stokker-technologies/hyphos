@@ -28,17 +28,13 @@ use panic_probe as _;
 use static_cell::StaticCell;
 
 // Local Imports
-use hyphos_board_feather_rp2040::{
-    self as board, FeatherRp2040Rfm95, Hardware, Wing,
-    radio::LoraRadio,
-    wings::{TftFeatherWing, TftV2},
-};
+use hyphos_board_feather_rp2040::{self as board, Hardware, radio::LoraRadio, wings::TftFeatherWing};
 use hyphos_core::{
     boot::Boot,
     firmware::Firmware,
     link::{LinkManager, manager::Routes, usb::UsbLink},
     node::{self, Node as _},
-    peripheral::{self, Optional},
+    peripheral::Optional,
 };
 use hyphos_node_gateway::Gateway;
 
@@ -47,6 +43,10 @@ use hyphos_node_gateway::Gateway;
 static NODE: StaticCell<node::Runtime<Gateway, board::Storage, board::Platform>> = StaticCell::new();
 static ROUTES: StaticCell<Routes> = StaticCell::new();
 static LINKS: StaticCell<Links> = StaticCell::new();
+
+/// What the image attaches to the board. A conflict between its peripherals, or with the pins claimed here, fails the
+/// build.
+const HARDWARE: Hardware = Hardware::new::<Peripherals>();
 
 /* === Macros === */
 
@@ -83,9 +83,7 @@ async fn main(spawner: Spawner) {
 #[embassy_executor::task]
 async fn gateway() {
     let spawner = board::priority::current_spawner().await;
-    peripheral::verified::<FeatherRp2040Rfm95, Peripherals>();
-    let hardware = defmt::unwrap!(Hardware::new().wing(Wing::Tft(TftV2::standard())).validate());
-    let mut board = board::Board::start(spawner, Gateway::METADATA.identifier, hardware).await;
+    let mut board = board::Board::start(spawner, Gateway::METADATA.identifier, &HARDWARE).await;
     let node_id = board.identity.node;
     let mut boot = Boot::new();
     let radio = defmt::unwrap!(boot.initialize::<Optional<LoraRadio>>(board.radio.take()).await);

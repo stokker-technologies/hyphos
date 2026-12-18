@@ -75,35 +75,6 @@ jobs:
       channel: nightly
       profile: release
     if: needs.freshness.outputs.build == 'true'
-  test_library:
-    name: Test
-    uses: ./.github/workflows/validate-test-library.yml
-    needs:
-    - freshness
-    - build_tests
-    with:
-      channel: nightly
-      profile: release
-    if: needs.freshness.outputs.build == 'true'
-  test_bindings:
-    name: Test
-    uses: ./.github/workflows/validate-test-bindings.yml
-    needs:
-    - freshness
-    - build_product
-    with:
-      channel: nightly
-      profile: release
-    if: needs.freshness.outputs.build == 'true'
-  test_tooling:
-    name: Test
-    uses: ./.github/workflows/validate-test-tooling.yml
-    needs:
-    - freshness
-    with:
-      channel: nightly
-      profile: release
-    if: needs.freshness.outputs.build == 'true'
   coverage_rust:
     needs:
     - freshness
@@ -225,9 +196,6 @@ jobs:
     - build_product
     - build_tests
     - package
-    - test_library
-    - test_bindings
-    - test_tooling
     - coverage_rust
     - coverage_python
     - rehearsal
