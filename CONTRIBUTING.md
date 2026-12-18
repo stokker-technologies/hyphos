@@ -51,7 +51,7 @@ sets. Build, test and focused tasks only compile; Clippy runs only in
 `mise run lint:rust`, which Check / Rust calls. Tests Build needs no Product
 outputs; test lanes receive the matching archive and Product artifacts they require. Package consumes Product
 independently of Tests. Linux Product also
-cross-compiles all three shipped RP2040 firmware images.
+cross-compiles all four shipped RP2040 firmware images.
 
 Product uses Cargo's default `dev` or `release` profile, Bench uses default
 `bench`, and Tests use default unoptimized `test`
