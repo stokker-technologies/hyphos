@@ -116,10 +116,6 @@ jobs:
     env:
       MISE_ENABLE_TOOLS: python,rust,sccache,uv,aqua:nextest-rs/nextest/cargo-nextest,aqua:taiki-e/cargo-llvm-cov
       COMPILER_CACHE_KIND: coverage
-      COMPILER_CACHE_BACKEND: disk
-      COMPILER_CACHE_MODE: READ_WRITE
-      SCCACHE_DIR: ${{ github.workspace }}/.cache/sccache
-      SCCACHE_CACHE_SIZE: 8G
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       with:
@@ -142,9 +138,7 @@ jobs:
     - name: Extract Output
       run: mise run ci:artifacts -- extract --archive target/ci/build-${{
         env.PROFILE }}-tests-unix.tar.zst --profile ${{ env.PROFILE }}
-    - run: mise run ci:build --
-      env:
-        BUILD_SCRIPT: mise run test:rust:coverage --profile release
+    - run: mise run ci:build -- mise run test:rust:coverage --profile release
     - uses: ./.github/actions/save-caches
       with:
         setup: ${{ steps.setup.outputs.steps }}
@@ -161,10 +155,6 @@ jobs:
     timeout-minutes: 120
     env:
       MISE_ENABLE_TOOLS: python,uv
-      COMPILER_CACHE_BACKEND: disk
-      COMPILER_CACHE_MODE: READ_WRITE
-      SCCACHE_DIR: ${{ github.workspace }}/.cache/sccache
-      SCCACHE_CACHE_SIZE: 8G
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       with:

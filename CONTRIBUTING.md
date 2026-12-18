@@ -69,8 +69,8 @@ The compatibility task also cross-checks ARM binaries and needs the declared
 reuse the workspace Cargo directory without replacing the canonical archive.
 CI jobs allow 120 minutes. Correctness-test hang guards use doubled hosted-runner budgets; operation deadlines remain unchanged. Pull requests restore compatible caches without saving them. New PR and ordinary `dev` commits cancel superseded validation while
 release tagging and publication retain their required handoff.
-CI prepares native compiler and archive tools before restoring caches; runner
-slots use isolated mise stores. Lane artifacts retain native diagnostics beside
+CI uses the compilers and archive tools of the hosted images; mise installs the
+rest. Builds run through sccache with `mise run ci:build -- <command>`. Lane artifacts retain native diagnostics beside
 JUnit reports, including on failure, for seven days.
 
 Linux and Windows native checks are both required. Hardware tests and
