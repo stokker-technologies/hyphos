@@ -59,6 +59,8 @@ const UNREACHABLE_PATIENCE: Duration = Duration::from_secs(30);
 const ROSTER_SILENCE_CHECK_INTERVAL: Duration = Duration::from_secs(5);
 const UNREACHABLE_SILENCE_S: u16 = 12;
 const PROBE_TIMEOUT: Duration = Duration::from_secs(2);
+// Far above any real descriptor; a longer claim is a corrupt or hostile answer, refused before it is allocated or read.
+const MAX_DESCRIPTOR_BYTES: u32 = 64 * 1024;
 
 /* === Macros === */
 
@@ -342,13 +344,13 @@ impl NodeHandle {
 
     /// Reads the rest of a descriptor whose first window is `first`, checking it against the fingerprint.
     async fn read_descriptor(&self, first: DescriptorChunk) -> Result<NodeDescriptor> {
-        let total = usize::try_from(first.total).map_err(|_| Error::UnexpectedResponse)?;
-        let mut bytes = Vec::with_capacity(total);
+        if first.total > MAX_DESCRIPTOR_BYTES {
+            return Err(Error::UnexpectedResponse);
+        }
+        let mut bytes = Vec::new();
         let mut chunk = first.clone();
         loop {
-            if chunk.fingerprint != first.fingerprint
-                || chunk.total != first.total
-                || usize::try_from(chunk.offset).ok() != Some(bytes.len())
+            if chunk.fingerprint != first.fingerprint || chunk.total != first.total || u32::try_from(bytes.len()).ok() != Some(chunk.offset)
             {
                 // The node was reflashed while it was read; the next call reads it afresh.
                 return Err(Error::UnexpectedResponse);
@@ -357,7 +359,7 @@ impl NodeHandle {
             let Some(offset) = chunk.next() else { break };
             chunk = self.request(node::ReadDescriptor { offset, length: 0 }).await?;
         }
-        if bytes.len() != total || descriptor_fingerprint(&bytes) != first.fingerprint {
+        if u32::try_from(bytes.len()).ok() != Some(first.total) || descriptor_fingerprint(&bytes) != first.fingerprint {
             return Err(Error::UnexpectedResponse);
         }
         NodeDescriptor::decode(&bytes)

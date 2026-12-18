@@ -614,3 +614,19 @@ async fn reflashed_operation_found() {
     let seen = responder.await.unwrap();
     assert_eq!(seen.iter().filter(|envelope| matches!(envelope.request, Request::Node(node::Request::Catalog(_)))).count(), 2);
 }
+
+#[tokio::test(start_paused = true)]
+async fn oversized_descriptor_refused() {
+    let (connection, device) = testing::connected();
+    let responder = testing::respond(device, |request| match request {
+        Request::Node(node::Request::ReadDescriptor(_)) => node::Response::Descriptor(hyphos_protocol::descriptor::DescriptorChunk {
+            total: u32::MAX,
+            bytes: heapless::Vec::from_slice(&[0]).unwrap(),
+            ..Default::default()
+        })
+        .into(),
+        other => panic!("unexpected request: {other:?}"),
+    });
+    assert!(matches!(testing::node(connection, NODE, false).descriptor().await, Err(Error::UnexpectedResponse)));
+    assert_eq!(responder.await.unwrap().len(), 1);
+}
