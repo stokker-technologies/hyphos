@@ -276,7 +276,8 @@ impl<'a, L: Link> Radio<'a, L> {
             destination: scheduled.node,
             request_id,
         };
-        let policy = if scheduled.priority >= Priority::MAINTENANCE { self.state.background } else { self.state.interactive };
+        let started = Instant::now();
+        let policy = self.policy(&scheduled, started.as_millis());
         let response = self.exchange(route, scheduled.request.clone(), &mut cursor, policy, diagnostics).await;
         let now_ms = Instant::now().as_millis();
         let _ = self.state.core.mark_served(scheduled.node);
@@ -291,6 +292,7 @@ impl<'a, L: Link> Radio<'a, L> {
             return;
         };
         let _ = self.state.core.observe_cursor(scheduled.node, cursor.session, cursor.event, now_ms);
+        let _ = self.state.core.observe_answer(scheduled.node, started.elapsed() > INTERACTIVE.response_timeout, now_ms);
         let override_response =
             observe_invocation_response(&mut self.state.core, scheduled.node, &scheduled.request, &response, now_ms, diagnostics);
         self.schedule_invocation_collection(scheduled.node, now_ms);
@@ -301,6 +303,34 @@ impl<'a, L: Link> Radio<'a, L> {
         if let Some(reply) = scheduled.reply {
             ports.reply(reply, override_response.unwrap_or(response)).await;
         }
+    }
+
+    /// How long to wait for an answer, and how often to ask.
+    ///
+    /// A node that has spent its airtime holds each answer until it may transmit again, and hears nothing meanwhile, so
+    /// asking again sooner only wastes airtime; a lost frame is best asked for again soon. The last answer tells which to
+    /// expect. A node that missed its whole last exchange is probably gone: short windows alone keep it from occupying
+    /// the radio. Background work goes to idle nodes, which have airtime.
+    fn policy(&self, scheduled: &ScheduledRequest, now_ms: u64) -> Policy {
+        if scheduled.priority >= Priority::MAINTENANCE {
+            return self.state.background;
+        }
+        let mut policy = self.state.interactive;
+        if let Some(record) = self.state.core.node(scheduled.node)
+            && record.consecutive_failures == 0
+        {
+            policy.hold = self.link.longest_answer();
+            // Quiet for that long, a node has earned the airtime for any answer.
+            let quiet = now_ms.saturating_sub(record.answered_ms) >= policy.hold.as_millis();
+            policy.short_attempts = if quiet {
+                2
+            } else if record.answered_late {
+                0
+            } else {
+                1
+            };
+        }
+        policy
     }
 
     async fn service_discovery<R: Node + 'static>(
@@ -457,7 +487,7 @@ impl<'a, L: Link> Radio<'a, L> {
             if self.transmit(&packet, diagnostics).await.is_err() {
                 continue;
             }
-            let deadline = Instant::now() + policy.response_timeout;
+            let deadline = Instant::now() + policy.window(attempt);
             loop {
                 let remaining = deadline.saturating_duration_since(Instant::now());
                 if remaining == Duration::MIN {

@@ -17,7 +17,7 @@
 
 // Standard Library Imports
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     collections::VecDeque,
     convert::Infallible,
     future::Future,
@@ -39,7 +39,8 @@ use hyphos_core::{
     firmware::Firmware,
     identity::Identity,
     link::{
-        LinkManager,
+        Link, LinkCapabilities, LinkError, LinkManager,
+        airtime::DutyCycle,
         manager::{Routes, retry::INTERACTIVE},
         simulated::{Air, Arrival, SimulatedLink},
         usb::{self, UsbLink, pipe::Host},
@@ -68,6 +69,17 @@ use hyphos_protocol::{
 const GATEWAY: NodeId = NodeId(100_000);
 const SESSION: SessionId = SessionId(7);
 
+/// The airtime of the largest frame, and of a short request, at SF7 and 250 kHz.
+const LARGEST_AIRTIME: Duration = Duration::from_millis(83);
+const REQUEST_AIRTIME: Duration = Duration::from_millis(30);
+
+/// The host gives up on a routed request after this long, and keeps this many in flight.
+const HOST_TIMEOUT: Duration = Duration::from_secs(20);
+const HOST_IN_FLIGHT: u32 = 16;
+
+/// More answers of the largest size than a leaf may send before it has to wait for airtime.
+const DRAINING_CALLS: u32 = 60;
+
 /* === Macros === */
 
 /* === Type Aliases === */
@@ -85,11 +97,69 @@ struct Leaf {
     writes: usize,
 }
 
+/// The simulated link in a 10% band, like the radio.
+struct Metered {
+    link: SimulatedLink,
+    duty: DutyCycle,
+}
+
+/// A leaf in the same band, full at boot: once its airtime is spent it holds each answer until it may transmit, and
+/// hears nothing meanwhile.
+struct BusyLeaf {
+    leaf: Leaf,
+    duty: DutyCycle,
+    deaf_until: Instant,
+}
+
 /* === Enums === */
 
 /* === Traits === */
 
 /* === Implementations === */
+
+impl Link for Metered {
+    const CAPABILITIES: LinkCapabilities = SimulatedLink::CAPABILITIES;
+
+    async fn send(&mut self, frame: &[u8]) -> Result<(), LinkError> {
+        Timer::after(self.duty.ready_in(Instant::now(), REQUEST_AIRTIME) + REQUEST_AIRTIME).await;
+        self.duty.spend(Instant::now(), REQUEST_AIRTIME);
+        self.link.send(frame).await
+    }
+
+    async fn receive(&mut self, buffer: &mut [u8], timeout: Duration) -> Result<usize, LinkError> {
+        self.link.receive(buffer, timeout).await
+    }
+
+    fn ready_in(&self, _: usize) -> Duration {
+        self.duty.ready_in(Instant::now(), LARGEST_AIRTIME)
+    }
+
+    fn longest_send(&self, _: usize) -> Duration {
+        self.duty.longest_wait(LARGEST_AIRTIME) + LARGEST_AIRTIME
+    }
+}
+
+impl BusyLeaf {
+    fn new(id: u32) -> Self {
+        Self {
+            leaf: Leaf::new(id),
+            duty: DutyCycle::new(100),
+            deaf_until: Instant::from_ticks(0),
+        }
+    }
+
+    /// Answers with a frame of the largest size, once the leaf may transmit one.
+    fn hear(&mut self, request: &Envelope, arrivals: &mut VecDeque<Arrival>) {
+        let now = Instant::now();
+        if now < self.deaf_until {
+            return;
+        }
+        let delay = self.duty.ready_in(now, LARGEST_AIRTIME) + LARGEST_AIRTIME;
+        self.deaf_until = now + delay;
+        self.duty.spend(self.deaf_until, LARGEST_AIRTIME);
+        arrivals.push_back(Arrival::packet(delay.as_millis(), &self.leaf.response(request)));
+    }
+}
 
 impl Leaf {
     fn new(id: u32) -> Self {
@@ -287,7 +357,7 @@ async fn usb(host: &Host, id: u32, destination: NodeId, request: Request) -> Res
 }
 
 /// A gateway: the runtime, and a routing link manager over a USB pipe and the simulated radio.
-fn gateway(link: SimulatedLink) -> (impl Future<Output = ()>, Host) {
+fn gateway(link: impl Link + 'static) -> (impl Future<Output = ()>, Host) {
     let runtime = Runtime::compose(Identity { node: GATEWAY, session: SESSION }, NoStorage, Board, BootReport::default(), Gateway);
     let (host, reader, writer) = usb::pipe();
     let links = LinkManager::new(UsbLink::new(reader, writer), Some(link)).routing(Box::leak(Box::new(Routes::new())));
@@ -300,7 +370,183 @@ fn gateway(link: SimulatedLink) -> (impl Future<Output = ()>, Host) {
     )
 }
 
+/// A 10% duty cycle with no airtime left.
+fn spent() -> DutyCycle {
+    let mut duty = DutyCycle::new(100);
+    duty.spend(Instant::now(), Duration::from_secs(60));
+    duty
+}
+
+fn is_status(request: &Envelope) -> bool {
+    matches!(
+        request.message,
+        Message::Request {
+            request: Request::Node(node::Request::Status(_)),
+            ..
+        }
+    )
+}
+
+fn is_answer(response: &Response) -> bool {
+    matches!(response, Response::Node(node::Response::Status(_)))
+}
+
 /* === Tests === */
+
+#[test]
+fn busy_node_answers_every_call() {
+    let _clock = clock();
+    let mut leaf = BusyLeaf::new(100_001);
+    let air = Air::new(move |request, arrivals| {
+        if request.destination == NodeId::BROADCAST {
+            arrivals.push_back(Arrival::packet(20, &leaf.leaf.response(request)));
+        } else {
+            leaf.hear(request, arrivals);
+        }
+    });
+    let (background, host) = gateway(Metered {
+        link: SimulatedLink::new(air.clone()),
+        duty: DutyCycle::new(100),
+    });
+    drive(async {
+        let workflow = async {
+            Timer::after(Duration::from_millis(1_000)).await;
+            let before = air.borrow().sent.len();
+            for id in 1..=DRAINING_CALLS {
+                assert!(is_answer(&usb(&host, id, NodeId(100_001), node::Status.into()).await), "call {id}");
+            }
+            let requests = air.borrow().sent[before..].iter().filter(|(_, sent)| is_status(sent)).count();
+            // Only the first answer the node holds is asked for again.
+            assert!(requests <= DRAINING_CALLS as usize + 2, "{requests} requests for {DRAINING_CALLS} calls");
+        };
+        assert!(matches!(select(background, workflow).await, Either::Second(())));
+    });
+}
+
+#[test]
+fn lost_frame_retried_quickly() {
+    let _clock = clock();
+    let losing = Rc::new(Cell::new(0_u32));
+    let lost = losing.clone();
+    let mut leaf = BusyLeaf::new(100_001);
+    let air = Air::new(move |request, arrivals| {
+        if request.destination == NodeId::BROADCAST {
+            arrivals.push_back(Arrival::packet(20, &leaf.leaf.response(request)));
+        } else if lost.get() > 0 {
+            lost.set(lost.get() - 1);
+        } else {
+            leaf.hear(request, arrivals);
+        }
+    });
+    let (background, host) = gateway(Metered {
+        link: SimulatedLink::new(air),
+        duty: DutyCycle::new(100),
+    });
+    drive(async {
+        let workflow = async {
+            Timer::after(Duration::from_millis(1_000)).await;
+            // A node that just held its answers, then rested, is asked again as soon as one that never did.
+            for calls in [1, DRAINING_CALLS] {
+                for id in 1..=calls {
+                    assert!(is_answer(&usb(&host, id, NodeId(100_001), node::Status.into()).await), "call {id}");
+                }
+                Timer::after(Duration::from_millis(2_500)).await;
+                for lost in [1, 2] {
+                    losing.set(lost);
+                    let started = Instant::now();
+                    assert!(is_answer(&usb(&host, 1, NodeId(100_001), node::Status.into()).await));
+                    assert!(started.elapsed() < Duration::from_millis(200 + 250 * u64::from(lost)), "{:?}", started.elapsed());
+                    Timer::after(Duration::from_millis(2_500)).await;
+                }
+            }
+        };
+        assert!(matches!(select(background, workflow).await, Either::Second(())));
+    });
+}
+
+#[test]
+fn dead_node_refuses_before_host_timeout() {
+    let _clock = clock();
+    let alive = Rc::new(Cell::new(true));
+    let answering = alive.clone();
+    let mut dying = Leaf::new(100_001);
+    let mut healthy = Leaf::new(100_002);
+    let air = Air::new(move |request, arrivals| {
+        if request.destination == NodeId::BROADCAST {
+            arrivals.push_back(Arrival::packet(20, &dying.response(request)));
+            arrivals.push_back(Arrival::packet(60, &healthy.response(request)));
+        } else if request.destination == dying.id && answering.get() {
+            arrivals.push_back(Arrival::packet(40, &dying.response(request)));
+        } else if request.destination == healthy.id {
+            arrivals.push_back(Arrival::packet(40, &healthy.response(request)));
+        }
+    });
+    let (background, host) = gateway(Metered {
+        link: SimulatedLink::new(air),
+        duty: spent(),
+    });
+    drive(async {
+        let workflow = async {
+            Timer::after(Duration::from_millis(2_000)).await;
+            // It dies while healthy, so nothing has marked it yet.
+            assert!(is_answer(&usb(&host, 1, NodeId(100_001), node::Status.into()).await));
+            alive.set(false);
+            let started = Instant::now();
+            for id in 1..=HOST_IN_FLIGHT {
+                usb_request(&host, id, NodeId(100_001), node::Status.into());
+            }
+            for _ in 0..HOST_IN_FLIGHT {
+                assert_eq!(host.response().await.response, Error::Unavailable.into());
+            }
+            assert!(started.elapsed() < HOST_TIMEOUT, "{:?}", started.elapsed());
+            // Once it has missed an exchange, it holds up another node for one short refusal at most.
+            let started = Instant::now();
+            usb_request(&host, 1, NodeId(100_001), node::Status.into());
+            usb_request(&host, 2, NodeId(100_002), node::Status.into());
+            for _ in 0..2 {
+                let reply = host.response().await;
+                assert_eq!(is_answer(&reply.response), reply.request_id == RequestId(2), "{reply:?}");
+            }
+            assert!(started.elapsed() < Duration::from_secs(3), "{:?}", started.elapsed());
+        };
+        assert!(matches!(select(background, workflow).await, Either::Second(())));
+    });
+}
+
+#[test]
+fn recovered_node_regains_long_window() {
+    let _clock = clock();
+    let alive = Rc::new(Cell::new(true));
+    let heard = alive.clone();
+    let mut leaf = BusyLeaf::new(100_001);
+    let air = Air::new(move |request, arrivals| {
+        if request.destination == NodeId::BROADCAST {
+            arrivals.push_back(Arrival::packet(20, &leaf.leaf.response(request)));
+        } else if heard.get() {
+            leaf.hear(request, arrivals);
+        }
+    });
+    let (background, host) = gateway(Metered {
+        link: SimulatedLink::new(air),
+        duty: DutyCycle::new(100),
+    });
+    drive(async {
+        let workflow = async {
+            Timer::after(Duration::from_millis(1_000)).await;
+            for id in 1..=DRAINING_CALLS {
+                assert!(is_answer(&usb(&host, id, NodeId(100_001), node::Status.into()).await), "call {id}");
+            }
+            alive.set(false);
+            assert_eq!(usb(&host, 1, NodeId(100_001), node::Status.into()).await, Error::Unavailable.into());
+            alive.set(true);
+            // It had time to earn airtime, so it answers within the short window, then spends what it earned.
+            for id in 1..=DRAINING_CALLS {
+                assert!(is_answer(&usb(&host, id, NodeId(100_001), node::Status.into()).await), "call {id}");
+            }
+        };
+        assert!(matches!(select(background, workflow).await, Either::Second(())));
+    });
+}
 
 #[test]
 fn exchange_survives_corruption() {
@@ -553,7 +799,7 @@ fn exchange_deadline_authoritative() {
                     ..
                 }
             ) {
-                // Another Pair's Traffic Must Not Renew This Attempt's 200ms Budget.
+                // Another Pair's Traffic Must Not Renew This Attempt's Budget.
                 for delay in (50..=500).step_by(50) {
                     arrivals.push_back(Arrival::packet(delay, &packet(NodeId(100_002), RequestId(999))));
                 }

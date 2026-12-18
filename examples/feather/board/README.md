@@ -799,17 +799,19 @@ and the runtime do not depend on a particular radio or flash part:
 
 - `link::Link` carries radio frames. It declares `CAPABILITIES` (MTU, duplex,
   broadcast, reliability) and implements `send`, `receive(buffer, timeout)`,
-  and `ready_in(length)`. The adapter owns its medium's rules: airtime and
-  duty-cycle accounting, half-duplex turnaround, and any listen-before-talk or
-  backoff. `ready_in` tells the link manager how long until a frame may be
-  sent, so a routing node listens instead of scheduling while the medium is
-  closed. The `Transceiver` encodes envelopes and listens again until its own
-  deadline when a link returns early. `LoraLink` drives the RFM95 through
-  `lora-phy`; `link::simulated::SimulatedLink` (feature `std`) is a scripted,
-  deterministic link for tests. `link::usb::UsbLink` is the full-duplex,
-  reliable USB host link over any `FrameRead`/`FrameWrite` pair.
-  `LinkManager::new(usb, radio)` takes any radio link; `.routing(routes)` turns
-  on routing with a `&'static mut Routes`.
+  `ready_in(length)`, and `longest_send(length)`. The adapter owns its medium's
+  rules: airtime and duty-cycle accounting, half-duplex turnaround, and any
+  listen-before-talk or backoff. `ready_in` tells the link manager how long
+  until a frame may be sent, so a routing node listens instead of scheduling
+  while the medium is closed. `longest_send` bounds how long a peer may hold
+  its answer, which sets how long the manager waits for one. The `Transceiver`
+  encodes envelopes and listens again until its own deadline when a link
+  returns early. `LoraLink` drives the RFM95 through `lora-phy`;
+  `link::simulated::SimulatedLink` (feature `std`) is a scripted, deterministic
+  link for tests. `link::usb::UsbLink` is the full-duplex, reliable USB host
+  link over any `FrameRead`/`FrameWrite` pair. `LinkManager::new(usb, radio)`
+  takes any radio link; `.routing(routes)` turns on routing with a `&'static
+  mut Routes`.
 - `node::storage::Storage` persists the configuration document with
   synchronous `load` and `store`; `FlashStorage` adapts NOR flash, keeping two
   checksummed, generation-numbered slots in the last two sectors. A document

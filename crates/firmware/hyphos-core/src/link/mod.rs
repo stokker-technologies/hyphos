@@ -123,6 +123,12 @@ pub trait Link {
         Duration::from_ticks(0)
     }
 
+    /// The longest [`send`](Self::send) takes for a frame of `length` bytes once the medium's budget is spent. A peer
+    /// on the same medium may take this long to answer.
+    fn longest_send(&self, _length: usize) -> Duration {
+        Duration::MIN
+    }
+
     /// How long the last transmission took the hardware, when the link measures it.
     fn send_timing(&self) -> SendTiming {
         SendTiming::default()
@@ -148,6 +154,12 @@ impl<L: Link> Transceiver<L> {
     #[must_use]
     pub fn ready_in(&self) -> Duration {
         self.link.ready_in(MAX_PACKET_SIZE)
+    }
+
+    /// The longest a peer's answer may wait for the medium, whatever its size.
+    #[must_use]
+    pub fn longest_answer(&self) -> Duration {
+        self.link.longest_send(MAX_PACKET_SIZE)
     }
 
     #[must_use]

@@ -94,14 +94,16 @@ impl DutyCycle {
         if self.unlimited() {
             return Duration::from_ticks(0);
         }
-        let needed = airtime.as_micros().min(self.burst_us);
-        let credit = self.credit_at(now);
-        if credit >= needed {
+        self.refill_time(airtime.as_micros().min(self.burst_us).saturating_sub(self.credit_at(now)))
+    }
+
+    /// How long until `airtime` may be spent once the bucket is empty: the longest [`ready_in`](Self::ready_in) gets.
+    #[must_use]
+    pub fn longest_wait(&self, airtime: Duration) -> Duration {
+        if self.unlimited() {
             return Duration::from_ticks(0);
         }
-        // Rounded up, so waiting this long always leaves enough credit.
-        let refill = self.refill_per_period();
-        Duration::from_micros(((needed - credit) * PERIOD_US).div_ceil(refill))
+        self.refill_time(airtime.as_micros().min(self.burst_us))
     }
 
     /// Spends `airtime` at `now`.
@@ -111,6 +113,11 @@ impl DutyCycle {
         }
         self.credit_us = self.credit_at(now).saturating_sub(airtime.as_micros());
         self.updated = now;
+    }
+
+    /// Rounded up, so waiting this long always leaves enough credit.
+    const fn refill_time(&self, missing_us: u64) -> Duration {
+        Duration::from_micros((missing_us * PERIOD_US).div_ceil(self.refill_per_period()))
     }
 
     const fn unlimited(&self) -> bool {
@@ -156,6 +163,7 @@ mod tests {
         let wait = duty.ready_in(now, PACKET);
         // The bucket refills at (360 - 3.6) s per hour, so 100 ms of airtime takes just over a second.
         assert!(wait > Duration::from_millis(1_000) && wait < Duration::from_millis(1_020), "{wait:?}");
+        assert_eq!(duty.longest_wait(PACKET), wait);
         now += wait;
         assert_eq!(duty.ready_in(now, PACKET), Duration::from_ticks(0));
     }

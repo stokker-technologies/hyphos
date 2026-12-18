@@ -26,7 +26,7 @@ use lora_phy::{
 };
 
 // Local Imports
-use super::{Link, LinkCapabilities, LinkError, SendTiming, airtime::DutyCycle, elapsed_ms, turnaround};
+use super::{HALF_DUPLEX_TURNAROUND, Link, LinkCapabilities, LinkError, SendTiming, airtime::DutyCycle, elapsed_ms, turnaround};
 use hyphos_protocol::mesh::MAX_PACKET_SIZE;
 
 /* === Constants === */
@@ -188,6 +188,11 @@ where
 
     fn ready_in(&self, length: usize) -> Duration {
         self.duty.ready_in(Instant::now(), time_on_air(length))
+    }
+
+    fn longest_send(&self, length: usize) -> Duration {
+        let airtime = time_on_air(length);
+        self.duty.longest_wait(airtime) + HALF_DUPLEX_TURNAROUND + airtime
     }
 
     async fn receive(&mut self, buffer: &mut [u8], timeout: Duration) -> Result<usize, LinkError> {

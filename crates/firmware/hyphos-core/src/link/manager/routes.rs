@@ -100,6 +100,12 @@ pub struct NodeRecord {
 
     pub consecutive_failures: u8,
 
+    /// When the node last answered a request of its own; a discovery sweep does not count.
+    pub answered_ms: u64,
+
+    /// Whether that answer outlasted the short window: a retry was needed, or the node held it for airtime.
+    pub answered_late: bool,
+
     next_request_id: RequestId,
     last_served_order: u32,
 }
@@ -456,6 +462,8 @@ impl<const NODES: usize, const QUEUED: usize> GatewayCore<NODES, QUEUED> {
             last_seen_ms: now_ms,
             maintenance_due_ms: now_ms.saturating_add(phase),
             consecutive_failures: 0,
+            answered_ms: 0,
+            answered_late: false,
             next_request_id: RequestId(1),
             last_served_order: 0,
         });
@@ -515,6 +523,13 @@ impl<const NODES: usize, const QUEUED: usize> GatewayCore<NODES, QUEUED> {
         record.maintenance_due_ms = now_ms.saturating_add(interval);
         record.consecutive_failures = 0;
         Ok(session_changed)
+    }
+
+    pub fn observe_answer(&mut self, node: NodeId, late: bool, now_ms: u64) -> Result<(), Error> {
+        let record = self.node_mut(node)?;
+        record.answered_ms = now_ms;
+        record.answered_late = late;
+        Ok(())
     }
 
     pub fn observe_failure(&mut self, node: NodeId, now_ms: u64) -> Result<FailureOutcome, Error> {
