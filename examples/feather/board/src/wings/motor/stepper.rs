@@ -233,8 +233,6 @@ impl Power {
 }
 
 impl Duty {
-    pub const ZERO: Self = Self(0);
-
     #[must_use]
     pub const fn percent(percent: u8) -> Self {
         Self(if percent > 100 { 100 } else { percent })
