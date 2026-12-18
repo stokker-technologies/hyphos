@@ -179,7 +179,7 @@ mod tests {
         for line in template["mise.toml"].lines().filter(|line| line.starts_with("usage = '")) {
             assert!(!line.contains("\\n"), "template/mise.toml writes a multi-line usage spec in a literal string: {line}");
         }
-        // Requirements are single `name = value` lines in both manifests.
+        // Pins are single `name = value` lines in both manifests.
         let workspace = fs::read_to_string(repository.join("Cargo.toml")).unwrap();
         let generated = template["Cargo.toml.tmpl"];
         let required = generated.split("# Required by").nth(1).unwrap().split("\n\n").next().unwrap();
