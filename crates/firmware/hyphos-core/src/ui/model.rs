@@ -21,16 +21,13 @@
 
 // Local Imports
 use super::RequestActivity;
-use crate::node::StatusRows;
-use hyphos_protocol::{
-    contract::Metadata,
-    node::{NodeId, NodeLabel},
-    nodes::NodeIdentifier,
+use crate::node::{
+    StatusRows,
+    services::peers::{MAX_NEARBY_DEVICES, Record as NearbyPage},
 };
+use hyphos_protocol::{contract::Metadata, node::NodeId};
 
 /* === Constants === */
-
-pub const MAX_NEARBY_DEVICES: usize = crate::node::services::peers::MAX_NEARBY_DEVICES;
 
 /* === Macros === */
 
@@ -64,19 +61,6 @@ pub struct LocalPage {
     pub metadata: Metadata,
 
     pub rows: StatusRows,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct NearbyPage {
-    pub id: NodeId,
-
-    /// The peer's dotted identifier; empty until a gateway describes it.
-    pub identifier: NodeIdentifier,
-
-    /// The peer's label; empty until a gateway describes it.
-    pub label: NodeLabel,
-
-    pub last_seen_ms: u64,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -165,16 +149,6 @@ impl Snapshot {
         }
         let _ = self.nearby.push(page);
     }
-
-    #[must_use]
-    pub fn nearby_count(&self) -> usize {
-        self.nearby.len()
-    }
-
-    #[must_use]
-    pub fn nearby(&self, id: NodeId) -> Option<&NearbyPage> {
-        self.nearby.iter().find(|page| page.id == id)
-    }
 }
 
 /* === Public Functions === */
@@ -186,15 +160,6 @@ impl Snapshot {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn nearby(id: u32) -> NearbyPage {
-        NearbyPage {
-            id: NodeId(id),
-            identifier: NodeIdentifier::new(),
-            label: NodeLabel::new(),
-            last_seen_ms: 0,
-        }
-    }
 
     #[test]
     fn rolling_mean_sample() {
@@ -210,9 +175,9 @@ mod tests {
     #[test]
     fn upsert_replaces_identity() {
         let mut snapshot = Snapshot::new(LocalPage::new(NodeId(100_000), Metadata::new("hyphos.gateway", "Gateway")));
-        snapshot.upsert_nearby(nearby(200_000));
-        snapshot.upsert_nearby(nearby(200_000));
+        snapshot.upsert_nearby(NearbyPage::sighted(NodeId(200_000), 0));
+        snapshot.upsert_nearby(NearbyPage::sighted(NodeId(200_000), 0));
 
-        assert_eq!(snapshot.nearby_count(), 1);
+        assert_eq!(snapshot.nearby.len(), 1);
     }
 }

@@ -61,7 +61,7 @@ use crate::{
     diagnostics::Diagnostics,
     identity::Identity,
     platform::Platform,
-    ui::{self, LocalPage, NearbyPage, RequestActivity, RoundTripStats, Snapshot},
+    ui::{self, LocalPage, RequestActivity, RoundTripStats, Snapshot},
 };
 use hyphos_protocol::{
     contract::OperationCall,
@@ -815,12 +815,7 @@ where
         let mut snapshot = Snapshot::new(local);
         snapshot.activity = inner.activity;
         for record in inner.events.peers.iter() {
-            snapshot.upsert_nearby(NearbyPage {
-                id: record.id,
-                identifier: record.identifier.clone(),
-                label: record.label.clone(),
-                last_seen_ms: record.last_seen_ms,
-            });
+            snapshot.upsert_nearby(record.clone());
         }
         self.shared.ui.sender().send(snapshot);
     }
