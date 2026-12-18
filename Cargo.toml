@@ -19,7 +19,6 @@ default-members = [
   "crates/common/hyphos-protocol",
   "crates/system/hyphos",
   "crates/system/hyphos-build",
-  "crates/system/hyphos-build",
   "crates/system/hyphos-cli",
   "crates/system/hyphos-python",
   "crates/firmware/hyphos-core",

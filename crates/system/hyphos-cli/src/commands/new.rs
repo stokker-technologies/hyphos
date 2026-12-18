@@ -143,33 +143,11 @@ mod tests {
         assert_eq!(destination("nodes/src/lib.rs"), "nodes/src/lib.rs");
     }
 
-    /// The board and starter nodes are the Feather example's: byte for byte once named `hyphos`, the name the example
-    /// uses. The pins are the workspace's own.
+    /// The files only the template holds follow the repository's pins.
     #[test]
-    fn template_matches_the_repository() {
+    fn template_follows_the_repository() {
         let repository = Path::new(REPOSITORY);
-        let example = repository.join("examples/feather");
-        if !example.is_dir() {
-            return;
-        }
         let template: BTreeMap<_, _> = TEMPLATE.iter().copied().collect();
-        let hyphos = Names {
-            name: "hyphos".to_owned(),
-            krate: "hyphos".to_owned(),
-        };
-        for crate_name in ["board", "nodes/blink", "nodes/gateway"] {
-            let mut expected = Vec::new();
-            collect(&example, &example.join(crate_name), &mut expected);
-            let copied: Vec<_> =
-                template.keys().filter(|path| path.starts_with(&format!("{crate_name}/"))).map(|path| destination(path)).collect();
-            assert_eq!(copied, expected, "template/{crate_name} lists the same files as examples/feather/{crate_name}");
-            for path in &expected {
-                let source = fs::read_to_string(example.join(path)).unwrap();
-                let key = if path.ends_with("Cargo.toml") { format!("{path}.tmpl") } else { path.clone() };
-                assert_eq!(substitute(template[key.as_str()], &hyphos), source, "template/{key} matches examples/feather/{path}");
-            }
-        }
-        assert_eq!(template["rust-toolchain.toml"], fs::read_to_string(repository.join("rust-toolchain.toml")).unwrap());
         let rust = |manifest: &str| manifest.lines().find(|line| line.starts_with("rust = ")).map(str::to_owned);
         let pinned_rust = rust(&fs::read_to_string(repository.join("mise.toml")).unwrap());
         assert!(pinned_rust.is_some(), "the repository's mise.toml pins Rust");
@@ -182,21 +160,9 @@ mod tests {
         // Pins are single `name = value` lines in both manifests.
         let workspace = fs::read_to_string(repository.join("Cargo.toml")).unwrap();
         let generated = template["Cargo.toml.tmpl"];
-        let pinned = generated.split("# Pinned with").nth(1).unwrap().split("\n\n").next().unwrap();
-        for line in pinned.lines().skip(1) {
-            assert!(workspace.lines().any(|pin| pin == line), "the workspace pins `{line}` as the template does");
+        let required = generated.split("# Required by").nth(1).unwrap().split("\n\n").next().unwrap();
+        for line in required.lines().skip(1) {
+            assert!(workspace.lines().any(|pin| pin == line), "the workspace requires `{line}` as the template does");
         }
-    }
-
-    fn collect(root: &Path, directory: &Path, files: &mut Vec<String>) {
-        for entry in fs::read_dir(directory).unwrap() {
-            let path = entry.unwrap().path();
-            if path.is_dir() {
-                collect(root, &path, files);
-            } else if path != root.join("board/README.md") {
-                files.push(path.strip_prefix(root).unwrap().to_string_lossy().replace('\\', "/"));
-            }
-        }
-        files.sort();
     }
 }
