@@ -37,11 +37,11 @@ repository = "https://github.com/stokker-technologies/hyphos"
 
 [workspace.dependencies]
 # Local
-hyphos = { path = "crates/system/hyphos", default-features = false, version = "0.1.0" }
-hyphos-build = { path = "crates/system/hyphos-build", version = "0.1.0" }
-hyphos-board-feather-rp2040 = { path = "examples/feather/board", version = "0.1.0" }
-hyphos-core = { path = "crates/firmware/hyphos-core", version = "0.1.0" }
-hyphos-protocol = { path = "crates/common/hyphos-protocol", version = "0.1.0" }
+hyphos = { path = "crates/system/hyphos", default-features = false, version = "=0.1.9" }
+hyphos-build = { path = "crates/system/hyphos-build", version = "=0.1.9" }
+hyphos-board-feather-rp2040 = { path = "examples/feather/board", version = "=0.1.9" }
+hyphos-core = { path = "crates/firmware/hyphos-core", version = "=0.1.9" }
+hyphos-protocol = { path = "crates/common/hyphos-protocol", version = "=0.1.9" }
 
 # Git
 
@@ -53,6 +53,7 @@ defmt = "1.0"
 defmt-rtt = { version = "1.0" }
 panic-probe = { version = "1.0" }
 tracing = { version = "0.1", default-features = false, features = ["std"] }
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt"] }
 
 # Utilities
 cortex-m-rt = "0.7"

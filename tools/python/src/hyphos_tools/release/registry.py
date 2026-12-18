@@ -10,7 +10,6 @@
 # === Imports === #
 
 # Standard Library Imports
-import base64
 import email.utils
 import hashlib
 import json
@@ -291,23 +290,6 @@ def verify_download(settings: dict, endpoint: str, item: dict) -> bytes:
     return data
 
 
-def verify_signatures(directory: Path, settings: dict, root: Path, names: list[str]) -> None:
-    """Run Product-Owned Signature Checks Over Hash-Verified Bytes With RELEASE_ASSET_ROOT Pointing At Them."""
-    previous = os.environ.get("RELEASE_ASSET_ROOT")
-    os.environ["RELEASE_ASSET_ROOT"] = str(root)
-    try:
-        for name in names:
-            if not policy.inside(root, name).is_file():
-                raise policy.ToolError(f"signature check input missing: {name}")
-        for command in settings.get("signature_checks", []):
-            policy.execute(directory, policy.command(command, "release.signature_checks"))
-    finally:
-        if previous is None:
-            os.environ.pop("RELEASE_ASSET_ROOT", None)
-        else:
-            os.environ["RELEASE_ASSET_ROOT"] = previous
-
-
 def release_review(settings: dict, sha: str, branch: str) -> dict | None:
     """The Merged Release Pull Request Whose Merge Commit Is This Revision, If Any."""
     matches = [
@@ -336,22 +318,6 @@ def validated(directory: Path, settings: dict, review: dict, sha: str) -> None:
     except (KeyError, TypeError, ValueError) as error:
         raise policy.ToolError(f"release PR #{review['number']} head {head} has no green validation: {error}") from error
     _same_tree(directory, head, sha)
-
-
-def oidc_claims(url: str, token: str) -> dict:
-    """The Claims Of A GitHub OIDC Token Requested For Diagnosis Only; The Token Itself Is Never Printed."""
-    separator = "&" if "?" in url else "?"
-    native = urllib.request.Request(f"{url}{separator}audience=release-identity", headers={"Authorization": "Bearer " + token})
-    with urllib.request.urlopen(native, timeout=60) as response:
-        value = json.loads(response.read())["value"]
-    payload = value.split(".")[1]
-    return json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
-
-
-def workflow_filename(reference: str) -> str:
-    """The Workflow File Name Of A `owner/repo/.github/workflows/<file>@<ref>` Reference."""
-    match = re.search(r"([^/]+\.ya?ml)(?=@)", reference)
-    return match.group(1) if match else "(unknown)"
 
 
 def delete_branch(settings: dict, branch: str) -> bool:

@@ -77,9 +77,6 @@ def ignored(directory: Path, field: str) -> None:
 
 def publishable(directory: Path, metadata: dict) -> dict:
     """Select Library Workspace Members And Refuse Publishable Artifact-Only Packages."""
-    settings = config(directory)
-    plugin_project = settings.get("project", {}).get("profile") in {"plugin", "sidecar", "guest"}
-    plugins = {plugin["package"] for plugin in settings.get("release", {}).get("plugins", [])}
     members = set(metadata["workspace_members"])
     packages = {}
     for package in metadata["packages"]:
@@ -88,7 +85,7 @@ def publishable(directory: Path, metadata: dict) -> dict:
         name = package["name"]
         manifest = Path(package["manifest_path"]).resolve()
         relative = manifest.relative_to(directory.resolve()) if manifest.is_relative_to(directory.resolve()) else manifest
-        plugin = plugin_project or name in plugins or (not relative.is_absolute() and "plugins" in relative.parts[:-1])
+        plugin = not relative.is_absolute() and "plugins" in relative.parts[:-1]
         library = any(LIBRARY_TARGETS.intersection(target["kind"]) for target in package["targets"])
         if plugin or not library:
             role = "plugin" if plugin else "non-library"

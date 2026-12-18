@@ -201,7 +201,9 @@ assert!(snapshot.cleanup_error.is_none());
 let status = sidecar.status().await?;
 ```
 
-`discover()` enumerates and handshakes all attached Hyphos USB devices;
+`discover()` enumerates and handshakes all attached Hyphos USB devices at once,
+giving each two seconds to describe itself. A device that does not answer is logged and left out;
+the call fails only when none answers.
 `discover_identifier(kinds::GATEWAY)` filters by the node identifier the firmware reports.
 Opening a discovered entry rechecks both its device ID and identifier.
 `NodeHandle::connect` and `GatewayNode::connect` accept a `DeviceSelector` for
@@ -278,6 +280,8 @@ async def main():
 asyncio.run(main())
 ```
 
+Every asynchronous call is a coroutine: it starts when awaited, so
+`asyncio.run(hyphos.discover())` and `asyncio.create_task(node.status())` work.
 `discover(identifier=None)` filters attached nodes by their metadata
 identifier. Use `await hyphos.discover(hyphos.NodeKind.GATEWAY)` to find gateways. For mesh
 selection, `await gateway.scan_one("hyphos.rotator")` followed by
@@ -292,8 +296,10 @@ returns the whole descriptor as a dict, and `await node.catalog()` lists the
 operations and events with their keys and fingerprints. `await
 node.operation("hyphos.rotator.stop", {"lane": 1})` calls any operation the
 node describes with a JSON-compatible body and returns its decoded response
-once the invocation completes; nothing is registered on the host. Missing or
-mismatched operations raise `OperationError`. `NodeInfo.identifier` is the node's dotted identifier.
+once the invocation completes; nothing is registered on the host.
+`start_operation` takes the same arguments and returns the `Invocation` as soon as
+the node admits it, so the work can be cancelled with `await invocation.cancel()`.
+Missing or mismatched operations raise `OperationError`. `NodeInfo.identifier` is the node's dotted identifier.
 
 ## Leases
 
@@ -320,8 +326,8 @@ the lease, best effort, when its last clone drops; expiry is the guarantee if
 that release never arrives. In Python, `async with node.lease():` holds the
 lease for a block, with `acquire_lease`, `release_lease`, and `lease_status`
 alongside; a refused write raises `LeasedError`.
-`NodeHandle::peripherals()` (Python `await node.peripherals()`) names every
-declared peripheral with its state. The CLI waits for each command's
+`NodeHandle::peripherals(&description)` (Python `await node.peripherals()`)
+names every peripheral the description declares, with its state. The CLI waits for each command's
 work to finish before it exits and releases.
 
 ## Device Selection
@@ -470,13 +476,17 @@ Ordinary node reads remain open over radio; writes need the node's
 [lease](#leases). A radio source ID is a transport identity, not a
 cryptographically authenticated principal.
 
+The command prints results on standard output, and errors and host warnings, such as
+an attached board that does not answer, on standard error.
+
 `diagnostics` projects the selected node's live request counters; `events` reads
 its bounded in-memory journal. `record journal.jsonl` follows events into the
 versioned `hyphos::journal` record schema until Ctrl-C, which stops it at once
-even while it is catching up. Recording does not await or fill the behavioral
-mailbox. Journal sequence numbers and boot-relative timestamps
-are local to each node; compare intervals and ordering rather than absolute
-timestamps between boards. Capture evidence before rebooting.
+even while it is catching up. A record's `id` is its event's name, such as
+`hyphos.mesh.transmit`; files recorded by 0.1.9 and earlier say `hnm.` instead of
+`hyphos.`. Recording does not await or fill the behavioral mailbox. Journal sequence
+numbers and boot-relative timestamps are local to each node; compare intervals and
+ordering rather than absolute timestamps between boards. Capture evidence before rebooting.
 
 `restart` reboots the selected attached node; `--node <id> restart` forwards
 the request and needs the node's lease like any write; the lease ends,
@@ -486,5 +496,5 @@ the selected node's USB BOOTSEL mode.
 Connection requests include queueing, USB writing and response waiting in their existing deadline.
 A stalled or partially written USB frame terminates the driver and its reader, releasing the transport; reconnect before issuing another command.
 GPIO writes and pulses are never replayed automatically after an uncertain acknowledgement.
-Host `tracing` events report the node, request type, remote route, deadline and failure; gateway probe events also name the USB port.
+Host `tracing` events report the node, request type, remote route, deadline and failure; failed discovery probes name the USB port instead.
 The application owns subscriber installation and capturing those messages. Serial-open errors include the port in their returned error.

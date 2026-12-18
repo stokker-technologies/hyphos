@@ -322,7 +322,7 @@ run = "{{vars.tools}} hyphos_tools.release.nightly"
 
 [tasks."release:publish:assets"]
 hide = true
-description = "Draft the Release with Its Signed Assets"
+description = "Draft the Release with Its Assets"
 run = "{{vars.tools}} hyphos_tools.release.run publish"
 
 [tasks."release:publish:finalize"]

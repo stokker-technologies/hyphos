@@ -212,7 +212,10 @@ fn candidates_list(candidates: &[Candidate]) -> String {
         if index > 0 {
             list.push_str(", ");
         }
-        let _ = write!(list, "{:06} \"{}\"", candidate.id.0, candidate.label);
+        let _ = write!(list, "{:06}", candidate.id.0);
+        if !candidate.label.is_empty() {
+            let _ = write!(list, " \"{}\"", candidate.label);
+        }
     }
     list
 }
@@ -230,6 +233,12 @@ mod tests {
         assert!(matches!(Error::from(WireError::Leased { holder: LeaseHolder::Usb }), Error::Leased { holder: LeaseHolder::Usb }));
         assert!(matches!(Error::from(WireError::Unavailable), Error::Unavailable));
         assert!(matches!(Error::from(WireError::UnsupportedVersion), Error::ProtocolMismatch { host: PROTOCOL_VERSION, device: None }));
+    }
+
+    #[test]
+    fn candidates_without_labels() {
+        let candidate = |id, label: &str| Candidate { id: NodeId(id), label: label.into() };
+        assert_eq!(candidates_list(&[candidate(273_282, "Gateway"), candidate(471_810, "")]), "273282 \"Gateway\", 471810");
     }
 
     #[test]

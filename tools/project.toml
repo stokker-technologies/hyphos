@@ -50,16 +50,13 @@ targets = ["linux-x86_64", "windows-x86_64"]
 tests = ["unit-rust", "integration-rust", "acceptance-rust", "acceptance-python"]
 
 [[release.assets]]
-kind = "tool"
 name = "{product}-firmware-{version}-thumbv6m-none-eabi.zip"
 path = "target/package/{profile}/{target}/rust/firmware/hyphos-firmware-feather-rp2040.zip"
 target = "linux-x86_64"
 
 [[package.executables]]
 command = "hyphos"
-installers = ["mise"]
 name = "hyphos-cli"
-package = "hyphos-cli"
 release = true
 verify = ["--version"]
 

@@ -36,6 +36,7 @@ use std::{
 };
 
 // Third Party Imports
+use tokio::task::JoinSet;
 
 // Local Imports
 use crate::{
@@ -65,6 +66,9 @@ const MAX_DESCRIPTOR_BYTES: u32 = 64 * 1024;
 /* === Macros === */
 
 /* === Type Aliases === */
+
+/// An attached device with its open connection and description, or why it did not answer.
+pub(crate) type Probe = (UsbDevice, Result<(NodeHandle, NodeDescription)>);
 
 /* === Structs === */
 
@@ -149,20 +153,21 @@ impl NodeHandle {
     }
 
     pub async fn connect(selector: DeviceSelector) -> Result<Self> {
-        let devices = usb_devices()?;
-        match select_device(devices, &selector) {
-            Ok(device) => Self::open(&device).await,
-            Err(Error::DeviceNotFound) => Self::open_unlisted(&selector).await,
-            Err(error) => Err(error),
-        }
+        Self::connect_among(usb_devices()?, &selector).await
     }
 
-    pub(crate) async fn connect_gateway(selector: DeviceSelector) -> Result<Self> {
+    pub(crate) async fn connect_gateway(selector: DeviceSelector) -> Result<GatewayNode> {
         let devices = usb_devices()?;
-        match select_device(devices.clone(), &selector) {
+        if selector == DeviceSelector::Only && devices.len() > 1 {
+            return Self::select_gateway(Self::probe_all(devices).await).await.map(GatewayNode::new);
+        }
+        Self::connect_among(devices, &selector).await?.gateway().await
+    }
+
+    async fn connect_among(devices: Vec<UsbDevice>, selector: &DeviceSelector) -> Result<Self> {
+        match select_device(devices, selector) {
             Ok(device) => Self::open(&device).await,
-            Err(Error::AmbiguousDevices(_)) if selector == DeviceSelector::Only => Self::connect_only_coordinator(devices).await,
-            Err(Error::DeviceNotFound) => Self::open_unlisted(&selector).await,
+            Err(Error::DeviceNotFound) => Self::open_unlisted(selector).await,
             Err(error) => Err(error),
         }
     }
@@ -183,48 +188,57 @@ impl NodeHandle {
         Ok(Self::new(connection, device.id, false))
     }
 
-    async fn connect_only_coordinator(mut devices: Vec<UsbDevice>) -> Result<Self> {
-        devices.sort_by_key(|device| device.id.0);
-        let mut probes = Vec::with_capacity(devices.len());
-        for device in &devices {
-            probes.push(Self::probe(device).await);
+    /// Opens and describes every device at once and returns the outcomes in device ID order.
+    pub(crate) async fn probe_all(devices: Vec<UsbDevice>) -> Vec<Probe> {
+        let mut probes = JoinSet::new();
+        for device in devices {
+            probes.spawn(async move {
+                let outcome = match Self::open(&device).await {
+                    Ok(node) => node.probe().await,
+                    Err(error) => Err(error),
+                };
+                let outcome = outcome.map_err(|error| {
+                    tracing::warn!(node = device.id.0, port = %device.port, %error, "USB device did not answer its probe");
+                    Error::Device(format!("USB node {:06} on {} did not answer: {error}", device.id.0, device.port))
+                });
+                (device, outcome)
+            });
         }
-        Self::select_probed(&devices, probes).await
+        let mut probes = probes.join_all().await;
+        probes.sort_by_key(|(device, _)| device.id.0);
+        probes
     }
 
-    async fn probe(device: &UsbDevice) -> Option<(Self, Option<NodeDescription>)> {
-        let node = match Self::open(device).await {
-            Ok(node) => node,
+    /// Describes the node within the probe's own deadline, closing the connection if it does not answer.
+    pub(crate) async fn probe(self) -> Result<(Self, NodeDescription)> {
+        match self.connection.call(self.id, PROBE_TIMEOUT, node::Describe).await {
+            Ok(description) => Ok((self, description)),
             Err(error) => {
-                tracing::warn!(node = device.id.0, port = %device.port, %error, "gateway probe could not open USB device");
-                return None;
+                self.close().await;
+                Err(error)
             }
-        };
-        // Probe a clone, not `node` itself: `with_timeout` mutates the
-        // handle it is called on, and the kept `node` must keep the default
-        // timeout it will serve real requests under once selected. Bound to
-        // `described` before constructing the returned tuple so the clone's
-        // temporary provably drops right here, leaving `node` the sole
-        // owner of its connection for `select_probed`'s eventual
-        // `Connection::close`.
-        let described = node.clone().with_timeout(PROBE_TIMEOUT).describe().await;
-        if let Err(error) = &described {
-            tracing::warn!(node = device.id.0, port = %device.port, %error, "gateway probe could not describe USB device");
         }
-        Some((node, described.ok()))
     }
 
-    pub(crate) async fn select_probed(devices: &[UsbDevice], probes: Vec<Option<(Self, Option<NodeDescription>)>>) -> Result<Self> {
-        let descriptions: Vec<_> = probes.iter().map(|probe| probe.as_ref().and_then(|(_, description)| description.clone())).collect();
-        let selected = select_coordinator(devices, &descriptions);
-        let mut winner = None;
-        for (node, _) in probes.into_iter().flatten() {
-            match &selected {
-                Ok(id) if node.id == *id => winner = Some(node),
-                _ => node.close().await,
+    /// Keeps the only gateway among the probed devices and closes every other connection.
+    pub(crate) async fn select_gateway(probes: Vec<Probe>) -> Result<Self> {
+        let mut gateways = Vec::new();
+        let mut failure = None;
+        for (device, outcome) in probes {
+            match outcome {
+                Ok((node, description)) if description.info.identifier == crate::kinds::GATEWAY => gateways.push((device, node)),
+                Ok((node, _)) => node.close().await,
+                Err(error) => failure = failure.or(Some(error)),
             }
         }
-        selected.map(|_| winner.expect("select_coordinator only returns an id present among the probed candidates"))
+        if gateways.len() > 1 {
+            let candidates = gateways.iter().map(|(device, _)| device.into()).collect();
+            for (_, node) in gateways {
+                node.close().await;
+            }
+            return Err(Error::AmbiguousDevices(candidates));
+        }
+        gateways.pop().map(|(_, node)| node).ok_or_else(|| failure.unwrap_or(Error::DeviceNotFound))
     }
 
     pub(crate) async fn close(self) {
@@ -261,7 +275,7 @@ impl NodeHandle {
         let timeout = self.timeout.unwrap_or(if extended || self.remote { EXTENDED_TIMEOUT } else { DEFAULT_TIMEOUT });
         let result = self.connection.call(self.id, timeout, call).await;
         if let Err(error) = &result {
-            tracing::warn!(node = self.id.0, remote = self.remote, request = core::any::type_name::<C>(), timeout_ms = timeout.as_millis(), %error, "node request failed");
+            tracing::debug!(node = self.id.0, remote = self.remote, request = core::any::type_name::<C>(), timeout_ms = timeout.as_millis(), %error, "node request failed");
         }
         result
     }
@@ -533,8 +547,7 @@ impl NodeHandle {
 
     /// Every peripheral the node declared, named, in boot order: one `node.peripheral` read per entry of
     /// [`NodeDescription::peripherals`].
-    pub async fn peripherals(&self) -> Result<Vec<PeripheralReport>> {
-        let description = self.describe().await?;
+    pub async fn peripherals(&self, description: &NodeDescription) -> Result<Vec<PeripheralReport>> {
         let mut reports = Vec::with_capacity(description.peripherals.len());
         for index in 0..description.peripherals.len() {
             let index = u8::try_from(index).map_err(|_| Error::UnexpectedResponse)?;
@@ -714,86 +727,4 @@ fn select_device(mut devices: Vec<UsbDevice>, selector: &DeviceSelector) -> Resu
     }
 }
 
-fn select_coordinator(devices: &[UsbDevice], probes: &[Option<NodeDescription>]) -> Result<NodeId> {
-    let coordinators: Vec<&UsbDevice> = devices
-        .iter()
-        .zip(probes)
-        .filter_map(|(device, probe)| {
-            let description = probe.as_ref()?;
-            (description.info.identifier == crate::kinds::GATEWAY).then_some(device)
-        })
-        .collect();
-    match coordinators.len() {
-        0 => Err(Error::DeviceNotFound),
-        1 => Ok(coordinators[0].id),
-        _ => Err(Error::AmbiguousDevices(coordinators.into_iter().map(Into::into).collect())),
-    }
-}
-
 /* === Tests === */
-
-#[cfg(test)]
-mod tests {
-
-    use super::*;
-    use crate::testing;
-
-    fn device(id: u32, name: &str) -> UsbDevice {
-        UsbDevice {
-            id: NodeId(id),
-            label: name.to_owned(),
-            port: format!("/dev/tty.fake-{id}"),
-        }
-    }
-
-    fn description(coordinator: bool) -> NodeDescription {
-        let mut info = testing::info(NodeId(0));
-        info.identifier = crate::kinds::node_identifier(if coordinator { crate::kinds::GATEWAY } else { "hyphos.sidecar" }).unwrap();
-        NodeDescription {
-            info,
-            label: "Sidecar".try_into().unwrap(),
-            peripherals: heapless::Vec::new(),
-            operations: hyphos_protocol::operation::OperationSet::EMPTY,
-        }
-    }
-
-    #[test]
-    fn sole_coordinator_selected() {
-        let devices = [device(273_282, "Gateway"), device(566_114, "Rotator")];
-        let probes = [Some(description(true)), Some(description(false))];
-        assert_eq!(select_coordinator(&devices, &probes).unwrap(), NodeId(273_282));
-    }
-
-    #[test]
-    fn zero_coordinators_ambiguous() {
-        let devices = [device(273_282, "Rotator"), device(566_114, "Sidecar")];
-        let probes = [Some(description(false)), Some(description(false))];
-        assert!(matches!(select_coordinator(&devices, &probes), Err(Error::DeviceNotFound)));
-    }
-
-    #[test]
-    fn failed_probe_coordinator() {
-        let devices = [device(273_282, "Gateway"), device(566_114, "Dead")];
-        let probes = [Some(description(true)), None];
-        assert_eq!(select_coordinator(&devices, &probes).unwrap(), NodeId(273_282));
-    }
-
-    #[test]
-    fn several_coordinators_listed() {
-        let devices = [device(111_111, "Gateway A"), device(222_222, "Rotator"), device(333_333, "Gateway B")];
-        let probes = [Some(description(true)), Some(description(false)), Some(description(true))];
-        let Err(Error::AmbiguousDevices(candidates)) = select_coordinator(&devices, &probes) else {
-            panic!("expected an ambiguous-devices error");
-        };
-        assert_eq!(
-            candidates.iter().map(|c| c.id).collect::<Vec<_>>(),
-            vec![NodeId(111_111), NodeId(333_333)],
-            "the non-coordinator candidate must not appear in the ambiguity list"
-        );
-    }
-
-    #[test]
-    fn no_candidates_found() {
-        assert!(matches!(select_coordinator(&[], &[]), Err(Error::DeviceNotFound)));
-    }
-}

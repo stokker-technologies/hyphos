@@ -58,7 +58,7 @@ def test_i2c_baud_neighbor() -> None:
     # this assertion instead of passing by coincidence.
     event = JournalEvent.i2c_baud_applied(frequency_hz=400_000, hcnt=126, lcnt=187, spklen=11)
 
-    assert event.name == "hnm.i2c.baud-applied"
+    assert event.name == "hyphos.i2c.baud-applied"
     assert event.frequency_hz == 400_000
     assert event.hcnt == 126
     assert event.lcnt == 187

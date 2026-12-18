@@ -27,7 +27,7 @@ use super::{
     PyAuxGpioId, PyAuxGpioMode, PyBootloader, PyDeviceSelector, PyInvocationId, PyInvocationSnapshot, PyJournalEntry, PyJournalPage,
     PyLeaseStatus, PyNodeDescription, PyNodeDiagnostics, PyNodeId, PyNodeStatus, PyPeripheralReport,
 };
-use crate::runtime::awaitable;
+use crate::runtime::{awaitable, coroutine};
 
 /* === Constants === */
 
@@ -174,7 +174,8 @@ impl PyNodeHandle {
     fn peripherals<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         let node = self.inner.clone();
         awaitable(py, async move {
-            node.peripherals().await.map(|reports| reports.into_iter().map(|inner| PyPeripheralReport { inner }).collect::<Vec<_>>())
+            let reports = node.peripherals(&node.describe().await?).await?;
+            Ok(reports.into_iter().map(|inner| PyPeripheralReport { inner }).collect::<Vec<_>>())
         })
     }
 
@@ -263,15 +264,18 @@ impl PyNodeHandle {
     /// Calls an operation by identifier, such as `hyphos.gpio.pulse`, with a JSON-compatible body.
     #[pyo3(signature = (operation, body = None))]
     fn operation<'py>(&self, py: Python<'py>, operation: String, body: Option<&Bound<'py, PyAny>>) -> PyResult<Bound<'py, PyAny>> {
-        let body = match body {
-            Some(body) => {
-                let text: String = py.import("json")?.call_method1("dumps", (body,))?.extract()?;
-                serde_json::from_str(&text).map_err(|error| PyValueError::new_err(error.to_string()))?
-            }
-            None => serde_json::Value::Null,
-        };
+        let body = json_body(body)?;
         let node = self.inner.clone();
         json_awaitable(py, async move { node.operation(&operation, &body).await })
+    }
+
+    /// Starts an operation by identifier, as `operation` does, and returns its invocation, which can be cancelled, once
+    /// the node admits it.
+    #[pyo3(signature = (operation, body = None))]
+    fn start_operation<'py>(&self, py: Python<'py>, operation: String, body: Option<&Bound<'py, PyAny>>) -> PyResult<Bound<'py, PyAny>> {
+        let body = json_body(body)?;
+        let node = self.inner.clone();
+        awaitable(py, async move { node.start_operation(&operation, &body).await.map(PyInvocation::wrap) })
     }
 
     fn invocation(&self, id: &PyInvocationId) -> PyInvocation {
@@ -354,10 +358,18 @@ fn lease_duration(seconds: Option<f64>) -> PyResult<Option<Duration>> {
         .transpose()
 }
 
+fn json_body(body: Option<&Bound<'_, PyAny>>) -> PyResult<serde_json::Value> {
+    let Some(body) = body else {
+        return Ok(serde_json::Value::Null);
+    };
+    let text: String = body.py().import("json")?.call_method1("dumps", (body,))?.extract()?;
+    serde_json::from_str(&text).map_err(|error| PyValueError::new_err(error.to_string()))
+}
+
 fn json_awaitable(
     py: Python<'_>, future: impl Future<Output = hyphos::Result<serde_json::Value>> + Send + 'static,
 ) -> PyResult<Bound<'_, PyAny>> {
-    pyo3_async_runtimes::tokio::future_into_py(py, async move {
+    coroutine(py, async move {
         let value = future.await.map_err(|error| crate::error::map_error(&error))?;
         Python::attach(|py| -> PyResult<Py<PyAny>> { Ok(py.import("json")?.call_method1("loads", (value.to_string(),))?.unbind()) })
     })
