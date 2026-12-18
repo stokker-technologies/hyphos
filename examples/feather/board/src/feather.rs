@@ -222,16 +222,16 @@ mod rp2040 {
         clocks::RoscRng,
         flash::{self, Blocking},
         gpio::{Flex, Input, Level, Output, Pin, Pull},
-        i2c::{self, Async as I2cAsync, I2c, InterruptHandler as I2cInterruptHandler},
+        i2c::{self, I2c},
         multicore::{Stack, spawn_core1},
         peripherals::{
             CORE1, DMA_CH0, DMA_CH1, DMA_CH2, FLASH, I2C1, PIN_0, PIN_1, PIN_2, PIN_3, PIN_5, PIN_6, PIN_8, PIN_9, PIN_10, PIN_11, PIN_12,
             PIN_13, PIN_14, PIN_15, PIN_24, PIN_25, PIN_26, PIN_27, PIN_28, PIN_29, PIO0, SPI1, USB, WATCHDOG,
         },
-        pio::{InterruptHandler as PioInterruptHandler, Pio},
+        pio::{self, Pio},
         pio_programs::ws2812::{PioWs2812, PioWs2812Program},
-        spi::{Async as SpiAsync, Config as SpiConfig, Spi},
-        usb::{Driver, InterruptHandler as UsbInterruptHandler},
+        spi::{self, Spi},
+        usb::Driver,
         watchdog::Watchdog,
     };
     use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};
@@ -242,7 +242,7 @@ mod rp2040 {
     // Local Imports
     use super::FeatherRp2040Rfm95;
     use crate::{
-        auxiliary::{AuxiliaryGpio, AuxiliaryPin, State as AuxiliaryState},
+        auxiliary::{self, AuxiliaryGpio, AuxiliaryPin},
         bus::{HybridAsyncSpi, SharedI2c, SharedSpi},
         hardware::Hardware,
         radio::{self, RFM_SPI_FREQUENCY_HZ, Radio},
@@ -252,11 +252,11 @@ mod rp2040 {
     };
     use hyphos_core::{
         identity::{self, Identity},
-        peripheral::{Level as SafeLevel, Role},
+        peripheral::{self, Role},
         platform::led,
     };
     use hyphos_protocol::{
-        error::Error as ProtocolError,
+        error,
         node::{AUX_GPIO_COUNT, AuxGpioAccess, AuxGpioId, AuxGpioMode, Bootloader, SessionId},
     };
 
@@ -266,7 +266,7 @@ mod rp2040 {
     const FLASH_UNIQUE_ID_SIZE: usize = 16;
     const SPI_DMA_MINIMUM_BYTES: usize = 512;
     const SECONDARY_STACK_BYTES: usize = 8192;
-    static AUXILIARY: StaticCell<AuxiliaryState> = StaticCell::new();
+    static AUXILIARY: StaticCell<auxiliary::State> = StaticCell::new();
     static LED_SIGNALS: led::Signals = led::Signals::new();
     static RESTART_REQUESTS: Requests = Requests::new();
     static I2C_BUS: StaticCell<I2cBus> = StaticCell::new();
@@ -285,16 +285,16 @@ mod rp2040 {
     /* === Macros === */
 
     bind_interrupts!(struct Irqs {
-        USBCTRL_IRQ => UsbInterruptHandler<USB>;
-        PIO0_IRQ_0 => PioInterruptHandler<PIO0>;
-        I2C1_IRQ => I2cInterruptHandler<I2C1>;
+        USBCTRL_IRQ => embassy_rp::usb::InterruptHandler<USB>;
+        PIO0_IRQ_0 => pio::InterruptHandler<PIO0>;
+        I2C1_IRQ => i2c::InterruptHandler<I2C1>;
         DMA_IRQ_0 => embassy_rp::dma::InterruptHandler<DMA_CH0>, embassy_rp::dma::InterruptHandler<DMA_CH1>, embassy_rp::dma::InterruptHandler<DMA_CH2>;
     });
 
     /* === Type Aliases === */
 
-    pub type I2cBus = SharedI2c<CriticalSectionRawMutex, I2c<'static, I2C1, I2cAsync>>;
-    pub type SpiBus = SharedSpi<CriticalSectionRawMutex, HybridAsyncSpi<Spi<'static, SPI1, SpiAsync>>>;
+    pub type I2cBus = SharedI2c<CriticalSectionRawMutex, I2c<'static, I2C1, i2c::Async>>;
+    pub type SpiBus = SharedSpi<CriticalSectionRawMutex, HybridAsyncSpi<Spi<'static, SPI1, spi::Async>>>;
     pub type Flash = flash::Flash<'static, FLASH, Blocking, FLASH_SIZE>;
     pub type Storage = hyphos_core::node::storage::FlashStorage<Flash>;
 
@@ -313,7 +313,7 @@ mod rp2040 {
 
         pub secondary_core: SecondaryCore,
 
-        auxiliary: &'static AuxiliaryState,
+        auxiliary: &'static auxiliary::State,
         motor: Option<MotorResources>,
         tft: Option<TftResources>,
         oled: Option<OledResources>,
@@ -349,7 +349,7 @@ mod rp2040 {
     }
 
     pub struct Platform {
-        auxiliary: &'static AuxiliaryState,
+        auxiliary: &'static auxiliary::State,
         restart: &'static Requests,
         led: led::Handle,
     }
@@ -420,7 +420,7 @@ mod rp2040 {
             let (device, usb) = usb::build(driver, identity.node, product, &RESTART_REQUESTS);
             spawner.spawn(defmt::unwrap!(usb::device_task(device)));
 
-            let mut radio_config = SpiConfig::default();
+            let mut radio_config = spi::Config::default();
             radio_config.frequency = RFM_SPI_FREQUENCY_HZ;
             let cs = Output::new(peripherals.PIN_16, Level::High);
             let reset = Output::new(peripherals.PIN_17, Level::High);
@@ -434,7 +434,7 @@ mod rp2040 {
             let oled = hardware.declares(oled::METADATA.identifier).then(|| OledResources::new(&mut header, i2c.expect("claimed I2C")));
             let motor = hardware.declares(motor::METADATA.identifier).then(|| MotorResources::new(i2c.expect("claimed I2C")));
             let red_led = hardware.has_red_led().then(|| RedLed::new(header.take(super::RED_LED)));
-            let auxiliary = AUXILIARY.init(AuxiliaryState::new(AuxiliaryGpio::new(hardware, |pin| header.take(pin))));
+            let auxiliary = AUXILIARY.init(auxiliary::State::new(AuxiliaryGpio::new(hardware, |pin| header.take(pin))));
 
             let platform = Platform::new(auxiliary, &RESTART_REQUESTS, led);
 
@@ -453,7 +453,7 @@ mod rp2040 {
             }
         }
 
-        pub fn take_auxiliary(&mut self, id: AuxGpioId) -> Result<AuxiliaryPin, ProtocolError> {
+        pub fn take_auxiliary(&mut self, id: AuxGpioId) -> Result<AuxiliaryPin, error::Error> {
             self.auxiliary.take(id)
         }
 
@@ -575,7 +575,7 @@ mod rp2040 {
     }
 
     impl Platform {
-        pub(crate) fn new(auxiliary: &'static AuxiliaryState, restart: &'static Requests, led: led::Handle) -> Self {
+        pub(crate) fn new(auxiliary: &'static auxiliary::State, restart: &'static Requests, led: led::Handle) -> Self {
             Self { auxiliary, restart, led }
         }
     }
@@ -607,8 +607,8 @@ mod rp2040 {
             let idle = plan.idle(pin);
             rp_pac::PADS_BANK0.gpio(usize::from(pin)).modify(|value| {
                 value.set_ie(true);
-                value.set_pue(idle == SafeLevel::PullUp);
-                value.set_pde(idle == SafeLevel::PullDown);
+                value.set_pue(idle == peripheral::Level::PullUp);
+                value.set_pde(idle == peripheral::Level::PullDown);
             });
         }
     }
@@ -634,7 +634,7 @@ mod rp2040 {
 
     fn start_spi(
         peripheral: Peri<'static, SPI1>, pads: SpiPads, transmit_dma: Peri<'static, DMA_CH1>, receive_dma: Peri<'static, DMA_CH2>,
-        config: SpiConfig,
+        config: spi::Config,
     ) -> &'static SpiBus {
         let (sck, mosi, miso) = pads.into_parts();
         let spi = Spi::new(peripheral, sck, mosi, miso, transmit_dma, receive_dma, Irqs, config);
@@ -671,13 +671,13 @@ mod rp2040 {
         pin.set_drive_strength(embassy_rp::gpio::Drive::_2mA);
         pin.set_pull(Pull::None);
         match plan.idle(number) {
-            SafeLevel::PullUp => {
+            peripheral::Level::PullUp => {
                 pin.set_high();
                 pin.set_pull(Pull::Up);
             }
-            SafeLevel::PullDown => pin.set_pull(Pull::Down),
+            peripheral::Level::PullDown => pin.set_pull(Pull::Down),
             // `Hardware` refuses the driven levels when the firmware builds.
-            SafeLevel::HighImpedance | SafeLevel::Low | SafeLevel::High => {}
+            peripheral::Level::HighImpedance | peripheral::Level::Low | peripheral::Level::High => {}
         }
         ManuallyDrop::new(pin)
     }
