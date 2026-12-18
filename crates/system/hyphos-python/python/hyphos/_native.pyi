@@ -131,7 +131,6 @@ __all__ = [
     "UnexpectedResponseError",
     "UnsupportedError",
     "UsbDevice",
-    "_PendingProbe",
     "discover",
     "event_name",
     "gateway",
@@ -204,15 +203,6 @@ class UsbDevice:
     def port(self) -> str: ...
     def __repr__(self) -> str: ...
     def __eq__(self, other: object, /) -> bool: ...
-
-# Test-only: exercises the `awaitable()` cancellation bridge without
-# hardware. Not part of the public contract; never re-exported by `hyphos`.
-@final
-class _PendingProbe:
-    def __new__(cls) -> _PendingProbe: ...
-    async def wait(self) -> None: ...
-    @property
-    def dropped(self) -> bool: ...
 
 # === Public Functions === #
 
