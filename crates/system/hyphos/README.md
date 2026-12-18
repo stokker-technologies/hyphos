@@ -296,8 +296,10 @@ returns the whole descriptor as a dict, and `await node.catalog()` lists the
 operations and events with their keys and fingerprints. `await
 node.operation("hyphos.rotator.stop", {"lane": 1})` calls any operation the
 node describes with a JSON-compatible body and returns its decoded response
-once the invocation completes; nothing is registered on the host. Missing or
-mismatched operations raise `OperationError`. `NodeInfo.identifier` is the node's dotted identifier.
+once the invocation completes; nothing is registered on the host.
+`start_operation` takes the same arguments and returns the `Invocation` as soon as
+the node admits it, so the work can be cancelled with `await invocation.cancel()`.
+Missing or mismatched operations raise `OperationError`. `NodeInfo.identifier` is the node's dotted identifier.
 
 ## Leases
 
@@ -480,10 +482,11 @@ an attached board that does not answer, on standard error.
 `diagnostics` projects the selected node's live request counters; `events` reads
 its bounded in-memory journal. `record journal.jsonl` follows events into the
 versioned `hyphos::journal` record schema until Ctrl-C, which stops it at once
-even while it is catching up. Recording does not await or fill the behavioral
-mailbox. Journal sequence numbers and boot-relative timestamps
-are local to each node; compare intervals and ordering rather than absolute
-timestamps between boards. Capture evidence before rebooting.
+even while it is catching up. A record's `id` is its event's name, such as
+`hyphos.mesh.transmit`; files recorded by 0.1.9 and earlier say `hnm.` instead of
+`hyphos.`. Recording does not await or fill the behavioral mailbox. Journal sequence
+numbers and boot-relative timestamps are local to each node; compare intervals and
+ordering rather than absolute timestamps between boards. Capture evidence before rebooting.
 
 `restart` reboots the selected attached node; `--node <id> restart` forwards
 the request and needs the node's lease like any write; the lease ends,

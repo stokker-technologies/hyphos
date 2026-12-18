@@ -67,7 +67,7 @@ impl PyJournalEvent {
 
     #[getter]
     const fn name(&self) -> &'static str {
-        hyphos::journal::event_name(&self.inner)
+        self.inner.name()
     }
 
     #[getter]

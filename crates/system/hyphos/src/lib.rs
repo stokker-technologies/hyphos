@@ -103,7 +103,7 @@ pub use hyphos_protocol::peripheral::{MAX_PERIPHERALS, PeripheralReport, Periphe
 #[cfg(feature = "host")]
 pub use journal::{
     Cursor as JournalCursor, Header as JournalHeader, Kind as JournalKind, Metadata as JournalMetadata, RECORD_VERSION,
-    Record as JournalRecord, SCHEMA_VERSION, event_name, now_us,
+    Record as JournalRecord, SCHEMA_VERSION, now_us,
 };
 
 #[cfg(feature = "firmware")]
