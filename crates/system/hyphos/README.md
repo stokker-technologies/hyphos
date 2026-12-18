@@ -425,7 +425,7 @@ The Gateway has capacity for 16 registered nodes and 32 pending radio requests,
 including two slots reserved for calls with a priority below 64. Selection
 orders work by priority (interactive 128, invocation polling 160, maintenance
 192, discovery 224, or the call's own admission priority), aged one step per
-250 ms of waiting, then deadline and least-recently served node. Maintenance deadlines are staggered over thirty seconds,
+250 ms of waiting, then oldest first and least-recently served node. Maintenance deadlines are staggered over thirty seconds,
 and any answered exchange with a node counts as its poll. A missed poll is retried after two seconds, doubling per
 miss up to thirty seconds; an
 arriving host request takes precedence over new background work. Node listings
@@ -433,8 +433,8 @@ are paged in stable ID order. Best-effort broadcast discovery continues while
 nodes are registered so newly powered nodes can join without a Gateway restart.
 
 These are shared bounds, not per-node credits: the host allows 16 in-flight USB
-requests, but firmware retains only eight pending forwards. Excess forwards or
-scheduled work return `Busy`. Firmware has eight input slots, eight USB response
+requests, and the gateway holds those waiting for the radio in the queue above.
+Excess requests return `Busy`. Firmware has eight input slots, eight USB response
 slots with oldest-response eviction, six cached radio replies per node, and one
 mesh reply slot for its single radio resident. Nearby/UI observations hold 16
 peers. Each node runs four workers, queues eight calls, and keeps 16
