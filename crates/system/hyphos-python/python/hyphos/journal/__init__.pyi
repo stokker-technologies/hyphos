@@ -26,7 +26,6 @@ __all__ = [
     "Header",
     "Metadata",
     "Record",
-    "event_name",
     "now_us",
 ]
 
@@ -96,7 +95,6 @@ class Cursor:
 
 # === Public Functions === #
 
-def event_name(event: JournalEvent) -> str: ...
 def now_us() -> int: ...
 
 # === Private Functions === #

@@ -158,7 +158,7 @@ impl PyRecord {
 
     #[getter]
     const fn id(&self) -> &'static str {
-        journal::event_name(&self.inner.event)
+        self.inner.event.name()
     }
 
     #[getter]
@@ -252,11 +252,6 @@ impl PyCursor {
 }
 
 /* === Public Functions === */
-
-#[pyfunction]
-pub(super) const fn event_name(event: &PyJournalEvent) -> &'static str {
-    journal::event_name(&event.inner)
-}
 
 #[pyfunction]
 pub(super) fn now_us() -> i64 {
