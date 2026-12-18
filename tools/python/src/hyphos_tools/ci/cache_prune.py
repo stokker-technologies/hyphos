@@ -15,6 +15,7 @@
 import json
 import os
 import re
+import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Callable, Iterable, Mapping
@@ -83,21 +84,34 @@ def run(request: Request | None = None) -> int:
         if len(entries) < 100:
             break
         page += 1
-    pruned = {cache["id"] for cache in superseded(caches, closed)}
+    pruned = superseded(caches, closed)
+    identifiers = {cache["id"] for cache in pruned}
     print(f"Prune Caches: Listed {len(caches)}, Pruning {len(pruned)}", flush=True)
-    released = 0
+    print("::group::Kept Caches", flush=True)
     for cache in caches:
-        decision = "Prune" if cache["id"] in pruned else "Keep"
-        size = cache.get("size_in_bytes", 0)
-        print(f"{decision} Cache: {cache['ref']} {cache['key']} ({size / 2**20:.0f} MiB, {cache['created_at']})", flush=True)
-        if cache["id"] in pruned:
+        if cache["id"] not in identifiers:
+            print(f"Keep Cache: {_describe(cache)}", flush=True)
+    print("::endgroup::", flush=True)
+    released = 0
+    for cache in pruned:
+        print(f"Prune Cache: {_describe(cache)}", flush=True)
+        try:
             call("DELETE", f"repos/{repository}/actions/caches/{cache['id']}")
-            released += size
+        except urllib.error.HTTPError as error:
+            # A Concurrent Prune of Another Ref Already Deleted It.
+            if error.code != 404:
+                raise
+            continue
+        released += cache.get("size_in_bytes", 0)
     print(f"Prune Caches: Released {released / 2**30:.1f} GiB", flush=True)
     return 0
 
 
 # === Private Functions === #
+
+
+def _describe(cache: Mapping[str, Any]) -> str:
+    return f"{cache['ref']} {cache['key']} ({cache.get('size_in_bytes', 0) / 2**20:.0f} MiB, {cache['created_at']})"
 
 
 def _request(method: str, path: str) -> dict[str, Any] | None:

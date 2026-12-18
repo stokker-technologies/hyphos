@@ -67,27 +67,27 @@ pub(crate) async fn run(node: &NodeHandle, args: Args) -> Result<()> {
 
     let mut cursor = Cursor::new();
     let mut position = 1_u64;
+    let mut pause = Duration::ZERO;
     let interrupted = tokio::signal::ctrl_c();
     tokio::pin!(interrupted);
     loop {
-        let entries = cursor.next(node).await?;
+        let entries = tokio::select! {
+            biased;
+            result = &mut interrupted => {
+                result?;
+                break;
+            }
+            entries = async {
+                sleep(pause).await;
+                cursor.next(node).await
+            } => entries?,
+        };
         for entry in &entries {
             write_line(&mut writer, &Record::new(position, node_id, entry))?;
             position = position.saturating_add(1);
         }
         writer.flush()?;
-
-        if !cursor.is_caught_up() {
-            continue;
-        }
-
-        tokio::select! {
-            result = &mut interrupted => {
-                result?;
-                break;
-            }
-            () = sleep(POLL_INTERVAL) => {}
-        }
+        pause = if cursor.is_caught_up() { POLL_INTERVAL } else { Duration::ZERO };
     }
 
     println!("saved {} records to {}", position - 1, args.output.display());

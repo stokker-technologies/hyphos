@@ -1,4 +1,4 @@
-name: Validation / Check Generated
+name: Validation / Test / Tooling
 'on':
   workflow_call:
     inputs:
@@ -23,8 +23,8 @@ env:
   UV_CACHE_DIR: ${{ github.workspace }}/.cache/uv
   CARGO_BUILD_JOBS: '6'
 jobs:
-  generated:
-    name: Bindings / Python / Generated (${{ matrix.platform }})
+  tests_tooling:
+    name: Tooling / Python (${{ matrix.platform }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 120
     env:
@@ -49,14 +49,13 @@ jobs:
         cache-backend: disk
         cache-mode: READ_WRITE
         bootstrap: '[]'
-    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+    - run: mise run test:python:integration --profile ${{ env.PROFILE }}
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      if: always()
       with:
-        name: build-${{ env.PROFILE }}-product-${{ matrix.platform }}
-        path: target/ci
-    - name: Extract Output
-      run: mise run ci:artifacts -- extract --archive target/ci/build-${{
-        env.PROFILE }}-product-${{ matrix.platform }}.tar.zst --profile ${{ env.PROFILE }}
-    - run: mise run check:python:generated --profile ${{ env.PROFILE }}
+        name: junit-python-integration-${{ matrix.platform }}
+        path: target/tests/
+        if-no-files-found: ignore
     - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
       if: success() && github.ref == 'refs/heads/dev' && github.event_name != 'pull_request' && steps.setup.outputs.mise-cache-hit
         != 'true' && steps.setup.outputs.mise-path != ''
