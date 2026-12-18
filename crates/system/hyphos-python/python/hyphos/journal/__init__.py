@@ -20,7 +20,6 @@ from hyphos._native import Cursor as Cursor
 from hyphos._native import Header as Header
 from hyphos._native import Metadata as Metadata
 from hyphos._native import Record as Record
-from hyphos._native import event_name as event_name
 from hyphos._native import now_us as now_us
 
 # Type Checking Imports
@@ -34,7 +33,6 @@ __all__ = [
     "Header",
     "Metadata",
     "Record",
-    "event_name",
     "now_us",
 ]
 

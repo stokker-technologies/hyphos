@@ -24,7 +24,6 @@ from hyphos.journal import Cursor as Cursor
 from hyphos.journal import Header as Header
 from hyphos.journal import Metadata as Metadata
 from hyphos.journal import Record as Record
-from hyphos.journal import event_name as event_name
 from hyphos.journal import now_us as now_us
 from hyphos.node import AUX_GPIO_COUNT as AUX_GPIO_COUNT
 from hyphos.node import JOURNAL_PAGE_SIZE as JOURNAL_PAGE_SIZE
@@ -132,7 +131,6 @@ __all__ = [
     "UnsupportedError",
     "UsbDevice",
     "discover",
-    "event_name",
     "gateway",
     "journal",
     "node",
