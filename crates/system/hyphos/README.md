@@ -465,8 +465,9 @@ cryptographically authenticated principal.
 
 `diagnostics` projects the selected node's live request counters; `events` reads
 its bounded in-memory journal. `record journal.jsonl` follows events into the
-versioned `hyphos::journal` record schema. Recording does not await or fill
-the behavioral mailbox. Journal sequence numbers and boot-relative timestamps
+versioned `hyphos::journal` record schema until Ctrl-C, which stops it at once
+even while it is catching up. Recording does not await or fill the behavioral
+mailbox. Journal sequence numbers and boot-relative timestamps
 are local to each node; compare intervals and ordering rather than absolute
 timestamps between boards. Capture evidence before rebooting.
 
