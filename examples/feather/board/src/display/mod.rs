@@ -319,8 +319,11 @@ impl Navigation {
 
 impl PageOrder {
     pub(crate) fn new(snapshot: &Snapshot) -> Self {
-        let mut nearby: heapless::Vec<u32, MAX_NEARBY_PAGES> = snapshot.nearby.iter().map(|page| page.identity.id).collect();
-        nearby.sort_unstable();
+        let mut nearby: heapless::Vec<u32, MAX_NEARBY_PAGES> = heapless::Vec::new();
+        for page in &snapshot.nearby {
+            let id = page.identity.id;
+            let _ = nearby.insert(nearby.partition_point(|other| *other < id), id);
+        }
         Self { nearby }
     }
 
