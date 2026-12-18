@@ -72,10 +72,10 @@ class ReleaseGateTests(unittest.TestCase):
             wheel.write_bytes(profile.encode())
         self.enterContext(patch.dict(os.environ, {"PROFILE": "dev"}, clear=True))
         execute = self.enterContext(patch.object(registry.policy, "execute"))
-        registry.python(root, {"provider": "github"}, dry_run=True)
+        registry.python(root, dry_run=True)
         self.assertEqual(Path(execute.call_args.args[1][-1]), Path("target/package/dev/native/python/example.whl"))
         self.enterContext(patch.dict(os.environ, {"RELEASE_PROFILE": "release"}))
-        registry.python(root, {"provider": "github"}, dry_run=True)
+        registry.python(root, dry_run=True)
         self.assertEqual(Path(execute.call_args.args[1][-1]), Path("target/package/release/native/python/example.whl"))
 
     def test_rehearsal_dry_runs_every_registry_on_its_channel(self) -> None:
@@ -90,7 +90,7 @@ class ReleaseGateTests(unittest.TestCase):
                 release_run.rehearse(ROOT, settings, channel=channel)
                 stage.assert_called_with(ROOT, settings, profile="release", targets=["linux-x86_64"], channel=channel)
                 self.assertEqual(pins.call_args.kwargs["warn"], channel == "nightly")
-                python.assert_called_with(ROOT, settings, dry_run=True)
+                python.assert_called_with(ROOT, dry_run=True)
 
     def test_exact_gate(self) -> None:
         guard = vars(green)
@@ -310,7 +310,7 @@ class ReleaseReviewTests(unittest.TestCase):
     """Prepare Opens Or Refreshes One Standing Release Review And Never Merges It."""
 
     def setUp(self) -> None:
-        self.settings = {"provider": "github", "repository": "stokker-technologies/hyphos"}
+        self.settings = {"repository": "stokker-technologies/hyphos"}
         self.enterContext(patch.dict(os.environ, {"RELEASE_TOKEN": "token", "CI": "true"}, clear=True))
         self.enterContext(patch.object(release_run, "release_tag", return_value="v0.1.7"))
         self.enterContext(patch.object(release_run.version, "run"))
@@ -364,7 +364,7 @@ class TagEventTests(unittest.TestCase):
     """Release / Tag Runs Only From A dev Validation Completion Or Dispatch In release.yml."""
 
     def setUp(self) -> None:
-        self.settings = {"provider": "github", "repository": "stokker-technologies/hyphos"}
+        self.settings = {"repository": "stokker-technologies/hyphos"}
         self.sha = "e" * 40
         self.execute = self.enterContext(patch.object(release_run.policy, "execute"))
 

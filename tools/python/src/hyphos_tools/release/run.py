@@ -83,7 +83,7 @@ class NothingToRelease(policy.ToolError):
 
 def continuous_integration() -> bool:
     """Whether A CI Runner Executes This Process."""
-    return any(os.environ.get(name, "").lower() in {"1", "true"} for name in ("CI", "GITHUB_ACTIONS", "GITLAB_CI"))
+    return any(os.environ.get(name, "").lower() in {"1", "true"} for name in ("CI", "GITHUB_ACTIONS"))
 
 
 def release_tag(directory: Path) -> str:
@@ -254,17 +254,16 @@ def review(directory: Path, settings: dict) -> None:
     tag = release_tag(directory)
     version.run(directory, "check")
     branch = registry.RELEASE_BRANCH + tag
-    if settings["provider"] == "github":
-        os.environ["GH_TOKEN"] = token
+    os.environ["GH_TOKEN"] = token
     title = f"chore(release): prepare {tag}"
     current = None
     for open_review in registry.open_releases(settings):
-        if registry.review_branch(settings, open_review) == branch:
+        if open_review["head"]["ref"] == branch:
             current = open_review
             continue
         # A Newer Version Supersedes The Standing Review Of An Older One.
         registry.close_review(settings, open_review)
-        registry.delete_branch(settings, registry.review_branch(settings, open_review))
+        registry.delete_branch(settings, open_review["head"]["ref"])
     policy.execute(directory, ["git", "add", "--all"])
     _commit_review(directory, settings, branch, title)
     body = policy.inside(directory, "target/release-notes.md")
@@ -274,27 +273,8 @@ def review(directory: Path, settings: dict) -> None:
         registry.update_review(settings, current, title, body.read_text(encoding="utf-8"))
         print(f"{branch}: refreshed the standing release review")
         return
-    if settings["provider"] == "github":
-        command = ["gh", "pr", "create", "--base", "dev", "--head", branch, "--title", title, "--body-file", str(body)]
-        environment = {**os.environ, "GH_TOKEN": token}
-    else:
-        command = [
-            "glab",
-            "mr",
-            "create",
-            "--source-branch",
-            branch,
-            "--target-branch",
-            "dev",
-            "--title",
-            title,
-            "--description",
-            body.read_text(encoding="utf-8"),
-            "--squash-before-merge",
-            "--remove-source-branch",
-            "--yes",
-        ]
-        environment = {**os.environ, "GITLAB_TOKEN": token}
+    command = ["gh", "pr", "create", "--base", "dev", "--head", branch, "--title", title, "--body-file", str(body)]
+    environment = {**os.environ, "GH_TOKEN": token}
     if subprocess.run(
         command,
         stdin=sys.stdin,
@@ -343,23 +323,12 @@ def publish(directory: Path, settings: dict) -> None:
     stage(directory, settings, tag, targets, signed=True)
     files = layout.uploads(directory, staged=True)
     state = {"sha": sha, "tag": tag, "name": tag, "files": {}}
-    if settings["provider"] == "github":
-        release = registry.draft(settings, tag, sha, notes(directory, tag, tagged=True))
-        state["release_id"] = release["id"]
-        for item in files:
-            data = _bytes(directory, item)
-            state["files"][item["name"]] = {**item, "endpoint": registry.upload(settings, release["id"], item, data)}
-            policy.write_json(root / SHARED / STATE, state)
-    else:
-        if registry.document(settings, "releases/" + _quote(tag)):
-            raise policy.ToolError("published release cannot be replaced; use a new patch version")
-        registry.verify_duplicate_policy(settings)
-        for item in files:
-            state["files"][item["name"]] = {
-                **item,
-                **registry.upload_generic(settings, _package(settings), tag, item, _bytes(directory, item)),
-            }
-            policy.write_json(root / SHARED / STATE, state)
+    release = registry.draft(settings, tag, sha, notes(directory, tag, tagged=True))
+    state["release_id"] = release["id"]
+    for item in files:
+        data = _bytes(directory, item)
+        state["files"][item["name"]] = {**item, "endpoint": registry.upload(settings, release["id"], item, data)}
+        policy.write_json(root / SHARED / STATE, state)
     policy.write_json(root / SHARED / STATE, state)
 
 
@@ -380,35 +349,16 @@ def finalize(directory: Path, settings: dict) -> None:
         registry.verify_signatures(directory, settings, downloads, list(inventory))
     if registry.remote_tag(settings, state["tag"]) != state["sha"]:
         raise policy.ToolError("the release tag is absent or identifies another revision")
-    if settings["provider"] == "github":
-        current = registry.document(settings, f"releases/{state['release_id']}")
-        if not isinstance(current, dict) or not current.get("draft") or current.get("tag_name") != state["tag"]:
-            raise policy.ToolError("the release is no longer the staged draft; verify it manually")
-        listed = {item["name"] for item in registry.pages(settings, f"releases/{state['release_id']}/assets")}
-        if listed != set(inventory):
-            raise policy.ToolError("draft assets differ from upload.json")
-        registry.document(settings, f"releases/{state['release_id']}", "PATCH", {"draft": False})
-        visible = registry.document(settings, "releases/tags/" + _quote(state["tag"]))
-        if not isinstance(visible, dict) or visible.get("draft") or visible.get("prerelease"):
-            raise policy.ToolError("published release visibility cannot be verified")
-        return
-    created = registry.document(
-        settings,
-        "releases",
-        "POST",
-        {
-            "tag_name": state["tag"],
-            "ref": state["sha"],
-            "name": state["tag"],
-            "description": notes(directory, state["tag"], tagged=True),
-            "assets": {"links": [item["link"] for item in state["files"].values()]},
-        },
-    )
-    if not isinstance(created, dict) or created.get("tag_name") != state["tag"] or (created.get("commit") or {}).get("id") != state["sha"]:
-        raise policy.ToolError("published release tag identity cannot be verified")
-    remote = registry.document(settings, "releases/" + _quote(state["tag"])) or {}
-    if {link.get("name") for link in (remote.get("assets") or {}).get("links", [])} != set(inventory):
-        raise policy.ToolError("release links differ from upload.json")
+    current = registry.document(settings, f"releases/{state['release_id']}")
+    if not isinstance(current, dict) or not current.get("draft") or current.get("tag_name") != state["tag"]:
+        raise policy.ToolError("the release is no longer the staged draft; verify it manually")
+    listed = {item["name"] for item in registry.pages(settings, f"releases/{state['release_id']}/assets")}
+    if listed != set(inventory):
+        raise policy.ToolError("draft assets differ from upload.json")
+    registry.document(settings, f"releases/{state['release_id']}", "PATCH", {"draft": False})
+    visible = registry.document(settings, "releases/tags/" + _quote(state["tag"]))
+    if not isinstance(visible, dict) or visible.get("draft") or visible.get("prerelease"):
+        raise policy.ToolError("published release visibility cannot be verified")
 
 
 def verify(directory: Path, settings: dict, *, tag: str | None = None) -> None:
@@ -418,18 +368,10 @@ def verify(directory: Path, settings: dict, *, tag: str | None = None) -> None:
     if registry.remote_tag(settings, tag) != sha:
         raise policy.ToolError(f"{tag} does not identify the checked-out revision")
     inventory = {item["name"]: item for item in layout.uploads(directory)}
-    quoted = _quote(tag)
-    if settings["provider"] == "github":
-        remote = registry.document(settings, "releases/tags/" + quoted)
-        if not isinstance(remote, dict) or remote.get("draft") or bool(remote.get("prerelease")) != (tag == "nightly"):
-            raise policy.ToolError("release is not published")
-        downloads = {item["name"]: f"releases/assets/{item['id']}" for item in registry.pages(settings, f"releases/{remote['id']}/assets")}
-    else:
-        remote = registry.document(settings, "releases/" + quoted)
-        if not isinstance(remote, dict):
-            raise policy.ToolError("release is not published")
-        prefix = f"packages/generic/{_quote(_package(settings))}/{quoted}/"
-        downloads = {item["name"]: prefix + _quote(item["name"]) for item in remote["assets"]["links"]}
+    remote = registry.document(settings, "releases/tags/" + _quote(tag))
+    if not isinstance(remote, dict) or remote.get("draft") or bool(remote.get("prerelease")) != (tag == "nightly"):
+        raise policy.ToolError("release is not published")
+    downloads = {item["name"]: f"releases/assets/{item['id']}" for item in registry.pages(settings, f"releases/{remote['id']}/assets")}
     if set(downloads) != set(inventory):
         raise policy.ToolError("published downloads differ from upload.json")
     product.wheel_inventory(list(downloads), settings["targets"], release_tag(directory)[1:])
@@ -510,7 +452,7 @@ def rehearse(directory: Path, settings: dict, *, target: str | None = None, prof
         _refuse_overrides(directory)
         stage_packages(directory, settings, profile=profile, targets=targets, channel=channel)
         registry.rehearse_crates(directory, channel=channel)
-        registry.python(directory, settings, dry_run=True)
+        registry.python(directory, dry_run=True)
     print(f"release rehearsal passed using staged {profile}-profile packages on the {channel} channel")
 
 
@@ -576,7 +518,7 @@ def run(directory: Path, verb: str, *, target: str | None = None, profile: str |
         "tag": tag,
         "crates": crates,
         "publish": publish,
-        "python": lambda directory, settings: registry.python(directory, settings, dry_run=False),
+        "python": lambda directory, settings: registry.python(directory, dry_run=False),
         "finalize": finalize,
         "verify": verify,
         "verify-nightly": lambda directory, settings: verify(directory, settings, tag="nightly"),
@@ -604,94 +546,62 @@ def _checksums(path: Path, inventory: dict) -> None:
 
 
 def _tag_event(directory: Path, settings: dict, sha: str) -> None:
-    if settings["provider"] == "github":
-        workflow = f"{settings['repository']}/.github/workflows/{RELEASE_WORKFLOW}@refs/heads/dev"
-        event_sha = os.environ.get("GITHUB_SHA", "")
-        if (
-            os.environ.get("GITHUB_EVENT_NAME") not in {"workflow_run", "workflow_dispatch"}
-            or os.environ.get("GITHUB_REF") != "refs/heads/dev"
-            or not event_sha
-            or os.environ.get("GITHUB_WORKFLOW_REF") != workflow
-        ):
-            raise policy.ToolError("run Release / Tag from a dev validation completion or dispatch in release.yml")
-        # dev May Have Moved Past The Merged Release Review; The Tagged Revision Must Still Be On dev.
-        if sha != event_sha:
-            policy.execute(directory, ["git", "merge-base", "--is-ancestor", sha, event_sha])
-        if os.environ.get("RELEASE_TARGET_SHA", sha) != sha:
-            raise policy.ToolError("the checkout differs from the release mode's target revision")
-        return None
-    if settings["provider"] == "gitlab":
-        source = os.environ.get("PIPELINE_SOURCE", os.environ.get("CI_PIPELINE_SOURCE"))
-        if source != "web" or os.environ.get("CI_COMMIT_BRANCH") != "dev" or os.environ.get("CI_COMMIT_SHA") != sha:
-            raise policy.ToolError("GitLab tagging requires a web-started dev release pipeline at the checkout revision")
-        return None
-    raise policy.ToolError("declare a supported release provider")
+    workflow = f"{settings['repository']}/.github/workflows/{RELEASE_WORKFLOW}@refs/heads/dev"
+    event_sha = os.environ.get("GITHUB_SHA", "")
+    if (
+        os.environ.get("GITHUB_EVENT_NAME") not in {"workflow_run", "workflow_dispatch"}
+        or os.environ.get("GITHUB_REF") != "refs/heads/dev"
+        or not event_sha
+        or os.environ.get("GITHUB_WORKFLOW_REF") != workflow
+    ):
+        raise policy.ToolError("run Release / Tag from a dev validation completion or dispatch in release.yml")
+    # dev May Have Moved Past The Merged Release Review; The Tagged Revision Must Still Be On dev.
+    if sha != event_sha:
+        policy.execute(directory, ["git", "merge-base", "--is-ancestor", sha, event_sha])
+    if os.environ.get("RELEASE_TARGET_SHA", sha) != sha:
+        raise policy.ToolError("the checkout differs from the release mode's target revision")
 
 
 def _commit_review(directory: Path, settings: dict, branch: str, title: str) -> None:
-    """Create The Preparation Commit Through The Provider API, Signed By The Provider."""
+    """Create The Preparation Commit Through The GitHub API, Signed By GitHub."""
     head = _revision(directory)
     changed = policy.execute(directory, ["git", "diff", "--cached", "--name-status", "--no-renames", "-z", "HEAD"], capture=True)
     entries = changed.rstrip("\0").split("\0") if changed else []
-    additions, deletions, actions = [], [], []
+    additions, deletions = [], []
     for status, name in zip(entries[::2], entries[1::2], strict=True):
         if status == "D":
             deletions.append({"path": name})
-            actions.append({"action": "delete", "file_path": name})
             continue
         path = policy.inside(directory, name)
         if status not in {"A", "M"} or path.is_symlink() or not path.is_file():
             raise policy.ToolError(f"unsupported release file change: {status} {name}")
-        content = base64.b64encode(path.read_bytes()).decode("ascii")
-        additions.append({"path": name, "contents": content})
-        actions.append({"action": "create" if status == "A" else "update", "file_path": name, "content": content, "encoding": "base64"})
-    if settings["provider"] == "github":
-        name = urllib.parse.quote(branch, safe="/")
-        if registry.document(settings, "git/ref/heads/" + name) is None:
-            registry.document(settings, "git/refs", "POST", {"ref": "refs/heads/" + branch, "sha": head})
-        else:
-            # Refreshing The Standing Review Restarts Its Branch From dev.
-            registry.document(settings, "git/refs/heads/" + name, "PATCH", {"sha": head, "force": True})
-        payload = {
-            "query": "mutation($input: CreateCommitOnBranchInput!) { createCommitOnBranch(input: $input) { commit { oid signature { isValid } } } }",
-            "variables": {
-                "input": {
-                    "branch": {
-                        "repositoryNameWithOwner": settings.get("repository", os.environ.get("GITHUB_REPOSITORY")),
-                        "branchName": branch,
-                    },
-                    "expectedHeadOid": head,
-                    "message": {"headline": title},
-                    "fileChanges": {"additions": additions, "deletions": deletions},
-                }
-            },
-        }
-        response = json.loads(registry.request(settings, "graphql", "POST", json.dumps(payload).encode(), graphql=True) or b"{}")
-        if response.get("errors"):
-            raise policy.ToolError("createCommitOnBranch failed: " + json.dumps(response["errors"]))
-        commit = response.get("data", {}).get("createCommitOnBranch", {}).get("commit", {})
-        verified = (commit.get("signature") or {}).get("isValid")
+        additions.append({"path": name, "contents": base64.b64encode(path.read_bytes()).decode("ascii")})
+    name = urllib.parse.quote(branch, safe="/")
+    if registry.document(settings, "git/ref/heads/" + name) is None:
+        registry.document(settings, "git/refs", "POST", {"ref": "refs/heads/" + branch, "sha": head})
     else:
-        # start_sha creates the branch and its commit together; force restarts the standing review's branch from dev.
-        commit = registry.document(
-            settings,
-            "repository/commits",
-            "POST",
-            {
-                "branch": branch,
-                "start_sha": head,
-                "commit_message": title,
-                "actions": actions,
-                "allow_empty": True,
-                "force": True,
-            },
-        )
-        signature = registry.document(settings, "repository/commits/" + _quote(commit["id"]) + "/signature")
-        verified = signature and signature.get("verification_status") in {"verified", "verified_system"}
-        if not verified:
-            registry.request(settings, "repository/branches/" + _quote(branch), "DELETE")
-    if not verified:
-        raise policy.ToolError("preparation API commit is not verified; GitLab requires web-based commit signing enabled")
+        # Refreshing The Standing Review Restarts Its Branch From dev.
+        registry.document(settings, "git/refs/heads/" + name, "PATCH", {"sha": head, "force": True})
+    payload = {
+        "query": "mutation($input: CreateCommitOnBranchInput!) { createCommitOnBranch(input: $input) { commit { oid signature { isValid } } } }",
+        "variables": {
+            "input": {
+                "branch": {
+                    "repositoryNameWithOwner": settings.get("repository", os.environ.get("GITHUB_REPOSITORY")),
+                    "branchName": branch,
+                },
+                "expectedHeadOid": head,
+                "message": {"headline": title},
+                "fileChanges": {"additions": additions, "deletions": deletions},
+            }
+        },
+    }
+    response = json.loads(registry.request(settings, "graphql", "POST", json.dumps(payload).encode(), graphql=True) or b"{}")
+    if response.get("errors"):
+        raise policy.ToolError("createCommitOnBranch failed: " + json.dumps(response["errors"]))
+    commit = response.get("data", {}).get("createCommitOnBranch", {}).get("commit", {})
+    if not (commit.get("signature") or {}).get("isValid"):
+        raise policy.ToolError("preparation API commit is not verified")
 
 
 def _bytes(root: Path, item: dict) -> bytes:
@@ -717,17 +627,10 @@ def _policy_version(directory: Path, value: str) -> None:
     path.write_text(text[: match.start()] + match.group(1) + body + text[match.end() :], encoding="utf-8")
 
 
-def _package(settings: dict) -> str:
-    """The GitLab Generic Package That Carries The Release Downloads."""
-    return settings.get("package", settings["product"])
-
-
 def _push_remote(settings: dict, token: str) -> str:
     """An Authenticated Push URL For The Release Identity, Which The main Ruleset Admits."""
-    if settings["provider"] == "github":
-        repository = settings.get("repository", os.environ.get("GITHUB_REPOSITORY"))
-        return f"https://x-access-token:{token}@github.com/{repository}.git"
-    return f"https://oauth2:{token}@{os.environ['CI_SERVER_HOST']}/{os.environ['CI_PROJECT_PATH']}.git"
+    repository = settings.get("repository", os.environ.get("GITHUB_REPOSITORY"))
+    return f"https://x-access-token:{token}@github.com/{repository}.git"
 
 
 def _quote(value: str) -> str:

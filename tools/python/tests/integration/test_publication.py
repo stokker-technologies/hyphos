@@ -118,12 +118,12 @@ class ChannelTests(unittest.TestCase):
         for event in ("schedule", "workflow_dispatch"):
             environment = {**base, "GITHUB_EVENT_NAME": event, "GITHUB_REF": "refs/heads/dev"}
             with self.subTest(event=event), patch.dict(os.environ, environment, clear=True):
-                self.assertEqual(nightly._source(True), expected)
+                self.assertEqual(nightly._source(), expected)
 
         for event, ref in (("workflow_dispatch", "refs/heads/feature"), ("push", "refs/heads/dev")):
             environment = {**base, "GITHUB_EVENT_NAME": event, "GITHUB_REF": ref}
             with self.subTest(event=event, ref=ref), patch.dict(os.environ, environment, clear=True), self.assertRaises(policy.ToolError):
-                nightly._source(True)
+                nightly._source()
 
     def test_publication_replaces_previous(self):
         for previous in (True, False):
@@ -232,7 +232,7 @@ class ProviderRetryTests(unittest.TestCase):
                     patch.object(registry.urllib.request, "build_opener", return_value=opener),
                     patch.object(registry.time, "sleep", side_effect=pauses.append),
                 ):
-                    settings = {"provider": "github", "repository": "owner/repo"}
+                    settings = {"repository": "owner/repo"}
                     if expected is policy.ToolError:
                         with self.assertRaises(policy.ToolError):
                             registry.request(settings, "releases/1", method)
