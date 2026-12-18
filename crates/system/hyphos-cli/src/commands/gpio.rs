@@ -21,8 +21,11 @@
 use clap::{Args as ClapArgs, ValueEnum};
 
 // Local Imports
-use crate::{error::Result, node_action};
-use hyphos::{NodeHandle, node::AuxGpioMode};
+use crate::error::Result;
+use hyphos::{
+    NodeHandle,
+    node::{AuxGpioId, AuxGpioMode},
+};
 
 /* === Constants === */
 
@@ -65,7 +68,10 @@ impl From<Mode> for AuxGpioMode {
 /* === Public Functions === */
 
 pub(crate) async fn run(node: &NodeHandle, args: Args) -> Result<()> {
-    node_action::gpio(node, args.gpio, args.mode.into()).await
+    let mode = args.mode.into();
+    node.configure_aux_gpio(AuxGpioId(args.gpio), mode).await?;
+    println!("configured node {:06} gpio={} mode={mode:?}", node.id().0, args.gpio);
+    Ok(())
 }
 
 /* === Private Functions === */

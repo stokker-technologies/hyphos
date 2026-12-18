@@ -16,11 +16,10 @@
 /* === Imports === */
 
 // Standard Library Imports
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 // Third Party Imports
 use pyo3::{exceptions::PyRuntimeError, prelude::*};
-use tokio::sync::Mutex;
 
 // Local Imports
 use crate::{
@@ -45,19 +44,27 @@ pub(crate) struct PyHeader {
 #[pyclass(name = "Metadata", module = "hyphos.journal", frozen, skip_from_py_object)]
 #[derive(Clone)]
 pub(crate) struct PyMetadata {
-    inner: Arc<journal::Metadata>,
+    inner: journal::Metadata,
 }
 
 #[pyclass(name = "Record", module = "hyphos.journal", frozen, skip_from_py_object)]
 pub(crate) struct PyRecord {
     inner: hyphos::node::JournalEntry,
     position: u64,
-    metadata: Arc<journal::Metadata>,
+    metadata: journal::Metadata,
 }
 
 #[pyclass(name = "Cursor", module = "hyphos.journal", frozen, skip_from_py_object)]
 pub(crate) struct PyCursor {
-    inner: Arc<Mutex<Cursor>>,
+    inner: Arc<CursorState>,
+}
+
+struct CursorState {
+    /// Held across a whole `next`, so overlapping calls never return the same entries.
+    turn: tokio::sync::Mutex<()>,
+
+    /// Never held across an await, so reading it from Python cannot block the event loop.
+    cursor: Mutex<Cursor>,
 }
 
 /* === Enums === */
@@ -132,7 +139,7 @@ impl PyRecord {
         let record = journal::Record::new(position, node.inner, &entry);
         Self {
             position: record.position,
-            metadata: Arc::new(record.metadata),
+            metadata: record.metadata,
             inner: entry,
         }
     }
@@ -163,7 +170,7 @@ impl PyRecord {
 
     #[getter]
     fn metadata(&self) -> PyMetadata {
-        PyMetadata { inner: self.metadata.clone() }
+        PyMetadata { inner: self.metadata }
     }
 
     #[getter]
@@ -177,12 +184,7 @@ impl PyRecord {
             kind: journal::Kind::Record,
             id: self.id(),
             version: self.version(),
-            metadata: journal::Metadata {
-                node: self.metadata.node,
-                device_sequence: self.metadata.device_sequence,
-                device_uptime_ms: self.metadata.device_uptime_ms,
-                observed_at_us: self.metadata.observed_at_us,
-            },
+            metadata: self.metadata,
             payload: &self.inner.event,
         };
         serde_json::to_string(&record).map_err(|error| PyRuntimeError::new_err(error.to_string()))
@@ -193,41 +195,53 @@ impl PyRecord {
     }
 }
 
+impl CursorState {
+    fn cursor(&self) -> MutexGuard<'_, Cursor> {
+        self.cursor.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
 #[pymethods]
 impl PyCursor {
     #[new]
     fn new() -> Self {
         Self {
-            inner: Arc::new(Mutex::new(Cursor::new())),
+            inner: Arc::new(CursorState {
+                turn: tokio::sync::Mutex::new(()),
+                cursor: Mutex::new(Cursor::new()),
+            }),
         }
     }
 
     #[getter]
     fn position(&self) -> u32 {
-        self.inner.blocking_lock().position()
+        self.inner.cursor().position()
     }
 
     #[getter]
     fn latest(&self) -> u32 {
-        self.inner.blocking_lock().latest()
+        self.inner.cursor().latest()
     }
 
     #[getter]
     fn is_caught_up(&self) -> bool {
-        self.inner.blocking_lock().is_caught_up()
+        self.inner.cursor().is_caught_up()
     }
 
     fn next<'py>(&self, py: Python<'py>, node: &PyNodeHandle) -> PyResult<Bound<'py, PyAny>> {
-        let cursor = self.inner.clone();
+        let state = self.inner.clone();
         let node = node.inner.clone();
         awaitable(py, async move {
-            let mut cursor = cursor.lock().await;
-            cursor.next(&node).await.map(|entries| entries.into_iter().map(PyJournalEntry::wrap).collect::<Vec<_>>())
+            let _turn = state.turn.lock().await;
+            let mut cursor = state.cursor().clone();
+            let entries = cursor.next(&node).await?;
+            *state.cursor() = cursor;
+            Ok(entries.into_iter().map(PyJournalEntry::wrap).collect::<Vec<_>>())
         })
     }
 
     fn __repr__(&self) -> String {
-        let cursor = self.inner.blocking_lock();
+        let cursor = self.inner.cursor();
         format!(
             "Cursor(position={}, latest={}, is_caught_up={})",
             cursor.position(),

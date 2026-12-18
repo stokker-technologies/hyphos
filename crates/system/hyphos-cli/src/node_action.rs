@@ -24,7 +24,7 @@ use std::fmt::Write;
 use crate::error::Result;
 use hyphos::{
     NodeHandle,
-    node::{AuxGpioId, AuxGpioMode, Bootloader, NodeInfo, PeripheralReport, PeripheralState},
+    node::{Bootloader, NodeInfo, PeripheralReport, PeripheralState},
 };
 
 /* === Constants === */
@@ -96,12 +96,6 @@ pub(crate) async fn events(node: &NodeHandle) -> Result<()> {
 pub(crate) async fn identify(node: &NodeHandle) -> Result<()> {
     node.identify().await?;
     println!("identified node {:06}", node.id().0);
-    Ok(())
-}
-
-pub(crate) async fn gpio(node: &NodeHandle, gpio: u8, mode: AuxGpioMode) -> Result<()> {
-    node.configure_aux_gpio(AuxGpioId(gpio), mode).await?;
-    println!("configured node {:06} gpio={} mode={mode:?}", node.id().0, gpio);
     Ok(())
 }
 

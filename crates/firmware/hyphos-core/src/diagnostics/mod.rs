@@ -67,19 +67,22 @@ impl Diagnostics {
 
     pub fn record(&self, event: JournalEvent) {
         self.state.lock(|state| {
-            state.borrow_mut().record(Instant::now().as_millis(), event);
+            state.borrow_mut().journal.push(Instant::now().as_millis(), event);
         });
     }
 
     pub fn request_received(&self) {
         self.state.lock(|state| {
-            state.borrow_mut().request_received();
+            let requests = &mut state.borrow_mut().requests;
+            requests.received = requests.received.saturating_add(1);
         });
     }
 
     pub fn request_completed(&self, succeeded: bool) {
         self.state.lock(|state| {
-            state.borrow_mut().request_completed(succeeded);
+            let requests = &mut state.borrow_mut().requests;
+            let count = if succeeded { &mut requests.succeeded } else { &mut requests.failed };
+            *count = count.saturating_add(1);
         });
     }
 
@@ -90,40 +93,21 @@ impl Diagnostics {
 
     #[must_use]
     pub fn snapshot(&self, node: NodeId) -> NodeDiagnostics {
-        self.state.lock(|state| state.borrow().snapshot(node, Instant::now().as_millis()))
+        self.state.lock(|state| {
+            let state = state.borrow();
+            NodeDiagnostics {
+                node,
+                uptime_ms: Instant::now().as_millis(),
+                requests: state.requests,
+                journal: state.journal.summary(),
+            }
+        })
     }
 }
 
 impl Default for Diagnostics {
     fn default() -> Self {
         Self::new()
-    }
-}
-
-impl State {
-    fn record(&mut self, timestamp_ms: u64, event: JournalEvent) {
-        self.journal.push(timestamp_ms, event);
-    }
-
-    fn request_received(&mut self) {
-        self.requests.received = self.requests.received.saturating_add(1);
-    }
-
-    fn request_completed(&mut self, succeeded: bool) {
-        if succeeded {
-            self.requests.succeeded = self.requests.succeeded.saturating_add(1);
-        } else {
-            self.requests.failed = self.requests.failed.saturating_add(1);
-        }
-    }
-
-    fn snapshot(&self, node: NodeId, uptime_ms: u64) -> NodeDiagnostics {
-        NodeDiagnostics {
-            node,
-            uptime_ms,
-            requests: self.requests,
-            journal: self.journal.summary(),
-        }
     }
 }
 
@@ -140,31 +124,23 @@ mod tests {
         node::{NodeId, RequestId},
     };
 
-    use super::{JOURNAL_CAPACITY, State};
-    use crate::journal::Journal;
+    use super::Diagnostics;
 
     #[test]
     fn snapshot_projects_summary() {
-        let mut state = State {
-            journal: Journal::<JOURNAL_CAPACITY>::new(),
-            requests: hyphos_protocol::diagnostics::RequestDiagnostics { received: 0, succeeded: 0, failed: 0 },
-        };
-        state.request_received();
-        state.request_completed(true);
-        state.request_received();
-        state.request_completed(false);
-        state.record(
-            42,
-            JournalEvent::MeshRequestReceived {
-                peer: NodeId(273_282),
-                request_id: RequestId(7),
-            },
-        );
+        let diagnostics = Diagnostics::new();
+        diagnostics.request_received();
+        diagnostics.request_completed(true);
+        diagnostics.request_received();
+        diagnostics.request_completed(false);
+        diagnostics.record(JournalEvent::MeshRequestReceived {
+            peer: NodeId(273_282),
+            request_id: RequestId(7),
+        });
 
-        let snapshot = state.snapshot(NodeId(566_114), 84);
+        let snapshot = diagnostics.snapshot(NodeId(566_114));
 
         assert_eq!(snapshot.node, NodeId(566_114));
-        assert_eq!(snapshot.uptime_ms, 84);
         assert_eq!(snapshot.requests.received, 2);
         assert_eq!(snapshot.requests.succeeded, 1);
         assert_eq!(snapshot.requests.failed, 1);

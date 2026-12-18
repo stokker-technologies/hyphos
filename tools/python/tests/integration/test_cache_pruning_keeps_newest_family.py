@@ -18,6 +18,8 @@ import json
 import os
 import tempfile
 import unittest
+import urllib.error
+from email.message import Message
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
@@ -78,15 +80,23 @@ class CachePruningTests(unittest.TestCase):
 
             def request(method: str, path: str) -> dict[str, Any] | None:
                 calls.append((method, path))
+                if path.endswith("/caches/5"):
+                    raise urllib.error.HTTPError(path, 404, "Not Found", Message(), None)
                 return {"actions_caches": pages.pop(0)} if method == "GET" else None
 
             environment = {"GITHUB_REPOSITORY": "owner/product", "GITHUB_EVENT_NAME": "pull_request", "GITHUB_EVENT_PATH": str(event)}
-            with patch.dict(os.environ, environment, clear=True), contextlib.redirect_stdout(io.StringIO()):
+            output = io.StringIO()
+            with patch.dict(os.environ, environment, clear=True), contextlib.redirect_stdout(output):
                 self.assertEqual(cache_prune.run(request), 0)
             deleted = [path for method, path in calls if method == "DELETE"]
             self.assertEqual(len([method for method, _ in calls if method == "GET"]), 2)
             self.assertEqual(len(deleted), 100)
             self.assertIn("repos/owner/product/actions/caches/100", deleted)
+            lines = output.getvalue().splitlines()
+            kept = lines.index("::group::Kept Caches")
+            self.assertEqual(lines[kept + 1 : lines.index("::endgroup::")], [line for line in lines if line.startswith("Keep Cache: ")])
+            self.assertEqual(len([line for line in lines if line.startswith("Prune Cache: ")]), 100)
+            self.assertEqual(lines[-1], "Prune Caches: Released 0.0 GiB")
         finally:
             temporary_directory.cleanup()
 

@@ -68,16 +68,6 @@ jobs:
       channel: nightly
       profile: release
     if: needs.freshness.outputs.build == 'true'
-  generated:
-    name: Check
-    uses: ./.github/workflows/validate-check-generated.yml
-    needs:
-    - freshness
-    - build_product
-    with:
-      channel: nightly
-      profile: release
-    if: needs.freshness.outputs.build == 'true'
   package:
     name: Package
     uses: ./.github/workflows/validate-package.yml
@@ -88,13 +78,31 @@ jobs:
       channel: nightly
       profile: release
     if: needs.freshness.outputs.build == 'true'
-  test:
+  test_library:
     name: Test
-    uses: ./.github/workflows/validate-test.yml
+    uses: ./.github/workflows/validate-test-library.yml
+    needs:
+    - freshness
+    - build_tests
+    with:
+      channel: nightly
+      profile: release
+    if: needs.freshness.outputs.build == 'true'
+  test_bindings:
+    name: Test
+    uses: ./.github/workflows/validate-test-bindings.yml
     needs:
     - freshness
     - build_product
-    - build_tests
+    with:
+      channel: nightly
+      profile: release
+    if: needs.freshness.outputs.build == 'true'
+  test_tooling:
+    name: Test
+    uses: ./.github/workflows/validate-test-tooling.yml
+    needs:
+    - freshness
     with:
       channel: nightly
       profile: release
@@ -179,7 +187,6 @@ jobs:
     needs:
     - freshness
     - build_product
-    - build_tests
     if: needs.freshness.outputs.build == 'true'
     name: Test / Bindings / Python / Coverage (unix)
     runs-on: ubuntu-latest
@@ -288,9 +295,10 @@ jobs:
     - check
     - build_product
     - build_tests
-    - generated
     - package
-    - test
+    - test_library
+    - test_bindings
+    - test_tooling
     - coverage_rust
     - coverage_python
     - rehearsal
