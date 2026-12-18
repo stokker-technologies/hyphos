@@ -76,7 +76,6 @@ pub const CLAIMS: &[Claim] = &[
 pub const ELECTRICAL: Electrical = Electrical::LOGIC_3V3.drawing(100);
 
 pub const TOUCH_ADDRESS: u8 = 0x48;
-pub const MAXIMUM_TOUCH_I2C_FREQUENCY_HZ: u32 = 400_000;
 pub const MAXIMUM_SPI_FREQUENCY_HZ: u32 = 32_000_000;
 const WIDTH: usize = 320;
 const HEIGHT: usize = 240;
