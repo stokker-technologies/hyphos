@@ -15,8 +15,6 @@ publish = false
 
 [features]
 default = []
-# Development images that declare no hardware whatever the node asks for: USB diagnostics only.
-hardware-unknown = []
 
 # === Dependencies === #
 

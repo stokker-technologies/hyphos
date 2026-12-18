@@ -283,8 +283,6 @@ def main() -> None:
                 f"Build Profile: {options.profile}\n"
                 "Standard Hardware: Feather RP2040 with RFM95 radio and the declared FeatherWing.\n"
                 "Gateway: TFT FeatherWing V2. Rotator: Motor FeatherWing. Sidecar: OLED FeatherWing.\n\n"
-                "Development hardware-unknown builds are USB-only diagnostics using the same filenames.\n"
-                "Confirm your build options before selecting an image.\n\n"
                 "Extract this archive, then select the UF2 matching the board's attached hardware.\n"
                 "Hold BOOTSEL while connecting USB, then copy that UF2 to the RPI-RP2 volume.\n"
                 "Flash one board at a time. The debug directory holds the matching ELF images.\n"
