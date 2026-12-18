@@ -43,26 +43,23 @@ ROOT = Path(__file__).resolve().parents[4]
 class ImpactTests(unittest.TestCase):
     def test_dev_pushes_build_every_cache_reviews_restore(self):
         action = vars(impact)
-        selected = {"check", "build_product", "build_tests", "test", "package"}
+        selected = {"check", "build_product", "build_tests", "test_library", "test_tooling", "package"}
         self.assertEqual(action["scope"](selected, "build"), {"check", "build_product", "build_tests"})
         self.assertEqual(action["scope"](selected), selected)
 
-    def test_release_reviews_rehearse_and_closed_or_draft_reviews_run_nothing(self):
+    def test_release_reviews_rehearse_and_draft_reviews_run_nothing(self):
         action = vars(impact)
         graph = set(impact.PLAN["dependencies"])
         self.assertEqual(action["scope"]({"check"}, "release", graph), graph)
         self.assertIn("rehearsal", action["scope"]({"check"}, "release", graph))
         self.assertNotIn("rehearsal", action["scope"](set(graph)))
         self.assertNotIn("rehearsal", action["scope"](set(graph), "build"))
-        for value in ("draft", "closed"):
-            with self.subTest(value=value):
-                self.assertEqual(action["scope"](set(graph), value), set())
+        self.assertEqual(action["scope"](set(graph), "draft"), set())
 
     def test_event_scope_reads_the_review(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "event.json"
             cases = [
-                ({"action": "closed", "pull_request": {"head": {"ref": "release/v0.1.7"}}}, "closed"),
                 ({"action": "opened", "pull_request": {"draft": True, "head": {"ref": "feature"}}}, "draft"),
                 ({"action": "synchronize", "pull_request": {"head": {"ref": "release/v0.1.7"}}}, "release"),
                 ({"action": "synchronize", "pull_request": {"head": {"ref": "feature"}}}, ""),
@@ -81,7 +78,7 @@ class ImpactTests(unittest.TestCase):
             "impact": {"result": "success", "outputs": {"jobs": json.dumps(["check", "build_product"])}},
             "check": {"result": "success"},
             "build_product": {"result": "success"},
-            "test": {"result": "skipped"},
+            "test_library": {"result": "skipped"},
         }
         action["validate"](results)
         for result in ("skipped", "failure", "cancelled"):

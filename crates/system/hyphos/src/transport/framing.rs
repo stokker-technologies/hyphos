@@ -16,14 +16,7 @@
 /* === Imports === */
 
 // Standard Library Imports
-use std::{
-    collections::VecDeque,
-    io, mem,
-    sync::{
-        Arc,
-        atomic::{AtomicU64, Ordering},
-    },
-};
+use std::{collections::VecDeque, io, mem, time::Duration};
 
 // Third Party Imports
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
@@ -34,6 +27,9 @@ use hyphos_protocol::codec::{MAX_FRAME_SIZE, encode_request};
 use hyphos_protocol::wire::RequestEnvelope;
 
 /* === Constants === */
+
+const EMPTY_READ_LIMIT: u32 = 10;
+const EMPTY_READ_DELAY: Duration = Duration::from_millis(20);
 
 /* === Macros === */
 
@@ -46,7 +42,8 @@ pub struct FrameReader<R> {
     pending: Vec<u8>,
     frames: VecDeque<Vec<u8>>,
     discarding: bool,
-    corrupt: Arc<AtomicU64>,
+    /// Consecutive empty reads accepted before the stream counts as closed.
+    empty_read_limit: u32,
 }
 
 /* === Enums === */
@@ -56,17 +53,27 @@ pub struct FrameReader<R> {
 /* === Implementations === */
 
 impl<R: AsyncRead + Unpin> FrameReader<R> {
-    pub fn new(stream: R, corrupt: Arc<AtomicU64>) -> Self {
+    pub fn new(stream: R) -> Self {
         Self {
             stream,
             pending: Vec::with_capacity(MAX_FRAME_SIZE),
             frames: VecDeque::new(),
             discarding: false,
-            corrupt,
+            empty_read_limit: 0,
+        }
+    }
+
+    /// Reads a Windows serial port, where a live port can complete a read with no bytes after a process left it
+    /// mid-request; only a run of empty reads means it closed. Elsewhere an empty read is always the end of the stream.
+    pub fn windows_serial(stream: R) -> Self {
+        Self {
+            empty_read_limit: EMPTY_READ_LIMIT,
+            ..Self::new(stream)
         }
     }
 
     pub async fn next_frame(&mut self) -> io::Result<Option<Vec<u8>>> {
+        let mut empty_reads = 0;
         loop {
             if let Some(frame) = self.frames.pop_front() {
                 return Ok(Some(frame));
@@ -74,8 +81,14 @@ impl<R: AsyncRead + Unpin> FrameReader<R> {
             let mut chunk = [0_u8; MAX_FRAME_SIZE];
             let read = self.stream.read(&mut chunk).await?;
             if read == 0 {
-                return Ok(None);
+                if empty_reads == self.empty_read_limit {
+                    return Ok(None);
+                }
+                empty_reads += 1;
+                tokio::time::sleep(EMPTY_READ_DELAY).await;
+                continue;
             }
+            empty_reads = 0;
             self.ingest(&chunk[..read]);
         }
     }
@@ -100,7 +113,6 @@ impl<R: AsyncRead + Unpin> FrameReader<R> {
             if self.pending.len() >= MAX_FRAME_SIZE {
                 self.pending.clear();
                 self.discarding = true;
-                self.corrupt.fetch_add(1, Ordering::Relaxed);
             }
         }
     }

@@ -16,7 +16,7 @@ import json
 import shutil
 import subprocess
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from pathlib import Path
 
 # Third Party Imports
@@ -142,50 +142,32 @@ def install_wheels(directory: Path, profile: str, native: str | None = None) -> 
         )
 
 
-def stamp(directory: Path, profile: str, files: Sequence[str], metadata: Mapping | None = None) -> None:
+def stamp(directory: Path, profile: str, files: Sequence[str]) -> None:
     """Name And Hash The Built Fixtures, Without Binding Source Or Revision."""
     record = {
         "profile": profile,
         "target": paths.target(),
         "files": {Path(name).as_posix(): _digest(_inside(directory, name)) for name in files},
-        "metadata": dict(metadata or {}),
     }
     target = paths.output(directory, "build", profile) / "fixtures/stamp.json"
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
 
 
-def fixtures(
-    directory: Path,
-    profile: str = "dev",
-    required: Sequence[str] = (),
-    *,
-    roots: Sequence[str] | None = None,
-) -> None:
-    """Refuse stamped fixtures that changed, and required files the stamp does not cover."""
-    required = [Path(name).as_posix() for name in required]
-    roots = None if roots is None else [Path(name).as_posix() for name in roots]
+def fixtures(directory: Path, profile: str) -> None:
+    """Refuse stamped fixtures that changed."""
     path = paths.output(directory, "build", profile) / "fixtures/stamp.json"
     if not path.is_file():
-        if required:
-            raise policy.TestError("missing fixture stamp")
         return
     record = json.loads(path.read_text(encoding="utf-8"))
     if record.get("profile") != profile:
         raise policy.TestError("fixture stamp belongs to another profile")
     if record.get("target") != paths.target():
         raise policy.TestError("fixture stamp belongs to another native target")
-    files = record.get("files", {})
-    selected = None if roots is None else [*roots, *required]
-    for name, digest in files.items():
-        if selected is not None and not any(name == scope.rstrip("/") or name.startswith(scope.rstrip("/") + "/") for scope in selected):
-            continue
+    for name, digest in record.get("files", {}).items():
         target = _inside(directory, name)
         if not target.is_file() or _digest(target) != digest:
             raise policy.TestError(f"missing or stale fixture: {name}")
-    for name in required:
-        if name not in files or not _inside(directory, name).is_file():
-            raise policy.TestError(f"missing stamped fixture: {name}")
 
 
 def main(arguments: Sequence[str] | None = None) -> int:
@@ -218,15 +200,6 @@ def _inside(directory: Path, name: str) -> Path:
 def _digest(path: Path) -> str:
     with path.open("rb") as source:
         return hashlib.file_digest(source, "sha256").hexdigest()
-
-
-def _toolchain(directory: Path) -> str:
-    return subprocess.check_output(
-        ["rustc", "-Vv"],
-        creationflags=spawn_flags(),
-        cwd=directory,
-        text=True,
-    ).strip()
 
 
 # === Entry Point === #

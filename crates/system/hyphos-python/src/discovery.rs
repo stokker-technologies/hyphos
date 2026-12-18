@@ -24,7 +24,7 @@ use pyo3::prelude::*;
 use crate::{
     error::map_error,
     node::{PyNodeHandle, PyNodeInfo},
-    runtime::awaitable,
+    runtime::{awaitable, coroutine},
 };
 
 /* === Constants === */
@@ -72,7 +72,7 @@ impl PyDiscoveredNode {
     }
     fn connect<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         let entry = self.inner.clone();
-        pyo3_async_runtimes::tokio::future_into_py(py, async move {
+        coroutine(py, async move {
             let node = entry.connect().await.map_err(|error| map_error(&error))?;
             Python::attach(|py| wrap_connected(py, node))
         })

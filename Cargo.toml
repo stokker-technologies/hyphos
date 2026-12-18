@@ -19,7 +19,6 @@ default-members = [
   "crates/common/hyphos-protocol",
   "crates/system/hyphos",
   "crates/system/hyphos-build",
-  "crates/system/hyphos-build",
   "crates/system/hyphos-cli",
   "crates/system/hyphos-python",
   "crates/firmware/hyphos-core",
@@ -54,6 +53,7 @@ defmt = "1.0"
 defmt-rtt = { version = "1.0" }
 panic-probe = { version = "1.0" }
 tracing = { version = "0.1", default-features = false, features = ["std"] }
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt"] }
 
 # Utilities
 cortex-m-rt = "0.7"

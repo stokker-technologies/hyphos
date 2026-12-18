@@ -11,7 +11,6 @@
 
 # Standard Library Imports
 import argparse
-import json
 import os
 import runpy
 import shutil
@@ -42,13 +41,6 @@ FIRMWARE_PACKAGES = ("libudev-dev", "pkg-config")
 # === Public Functions === #
 
 
-def commands(environment: dict[str, str]) -> None:
-    """Run the Workflow's Declared Bootstrap Commands in the Platform Shell."""
-    shell = ["pwsh", "-NoProfile", "-NonInteractive", "-Command"] if os.name == "nt" else ["bash", "-eo", "pipefail", "-c"]
-    for command in json.loads(environment.get("SETUP_BOOTSTRAP") or "[]"):
-        subprocess.run([*shell, command], check=True, stdout=sys.stderr, creationflags=spawn_flags())
-
-
 def packages(selected: list[str]) -> None:
     """Install Debian Packages on Linux; Other Platforms Need None."""
     if not selected or not sys.platform.startswith("linux"):
@@ -67,12 +59,8 @@ def packages(selected: list[str]) -> None:
 
 def main(arguments: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--commands", action="store_true", help="Run the Commands Declared in SETUP_BOOTSTRAP")
     parser.add_argument("--firmware", action="store_true", help="Install the Firmware Converter's Native Libraries")
     options = parser.parse_args(arguments)
-    if options.commands:
-        commands(dict(os.environ))
-        return
     packages(list(FIRMWARE_PACKAGES) if options.firmware else [])
 
 

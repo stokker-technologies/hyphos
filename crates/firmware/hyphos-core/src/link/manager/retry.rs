@@ -56,13 +56,6 @@ pub struct Policy {
 
 /* === Implementations === */
 
-impl Policy {
-    #[must_use]
-    pub const fn delay(self) -> Duration {
-        self.retry_interval
-    }
-}
-
 /* === Public Functions === */
 
 /* === Private Functions === */
@@ -72,11 +65,6 @@ impl Policy {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn retry_uses_interval() {
-        assert_eq!(INTERACTIVE.delay(), Duration::from_millis(20));
-    }
 
     #[test]
     fn background_work_retries() {

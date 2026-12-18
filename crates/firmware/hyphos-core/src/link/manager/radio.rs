@@ -25,12 +25,9 @@ use embassy_time::{Duration, Instant, Timer};
 
 // Local Imports
 use super::{
-    Ports,
+    Ports, ROUTED_BACKLOG,
     retry::{BACKGROUND, INTERACTIVE, Policy},
-    routes::{
-        self, DISCOVERY_COLLECTION_WINDOW_MS, DiscoveryOutcome, FailureOutcome, GatewayCore, MAX_QUEUED_REQUESTS, Priority,
-        ScheduledRequest,
-    },
+    routes::{self, DISCOVERY_COLLECTION_WINDOW_MS, DiscoveryOutcome, FailureOutcome, GatewayCore, Priority, ScheduledRequest},
 };
 use crate::{
     diagnostics::Diagnostics,
@@ -63,11 +60,6 @@ const BROADCAST_REPLY_JITTER_MS: u64 = 500;
 
 /* === Structs === */
 
-#[derive(Clone, Debug)]
-struct Exchange {
-    response: Response,
-}
-
 #[derive(Clone, Copy)]
 struct ExchangeRoute {
     source: NodeId,
@@ -82,8 +74,6 @@ struct PeerCursor {
     event: EventId,
 }
 
-/// What a routing node knows about the other nodes: its roster, their invocations, its priority queue of requests
-/// for them, and its radio statistics. Firmware keeps it in a static cell, since it is large.
 /// The routing state of a node that routes requests for other nodes: its peer roster, outbound priority queue,
 /// exchanges and retry policies. Large, so it lives in a `StaticCell` on firmware.
 pub struct Routes {
@@ -146,14 +136,7 @@ impl Default for Routes {
 pub(super) async fn respond<L: Link, R: Node + 'static>(link: L, ports: Ports<'_, R>) -> ! {
     let mut link = Transceiver::new(link);
     loop {
-        match link.receive_frame_timeout(RECEIVE_SLICE).await {
-            Ok(frame) => serve(&mut link, ports, frame).await,
-            Err(LinkError::Timeout) => {}
-            Err(_) => {
-                warn!("radio receive failed");
-                Timer::after_millis(100).await;
-            }
-        }
+        listen(&mut link, ports, RECEIVE_SLICE).await;
     }
 }
 
@@ -163,7 +146,7 @@ impl<'a, L: Link> Radio<'a, L> {
     }
 
     pub(super) async fn run<R: Node + 'static>(
-        mut self, ports: Ports<'_, R>, routed: &Channel<CriticalSectionRawMutex, RequestEnvelope, MAX_QUEUED_REQUESTS>,
+        mut self, ports: Ports<'_, R>, routed: &Channel<CriticalSectionRawMutex, RequestEnvelope, ROUTED_BACKLOG>,
     ) -> ! {
         let node = ports.node;
         let gateway = node_info::<R>(node.node_id());
@@ -175,27 +158,12 @@ impl<'a, L: Link> Radio<'a, L> {
             // The link says when it may next send; until then this node only listens.
             let ready_in = self.link.ready_in();
             let now_ms = Instant::now().as_millis();
-            if ready_in == Duration::from_ticks(0) && self.schedule(&gateway, gateway_session, ports, now_ms).await {
+            if ready_in == Duration::MIN && self.schedule(&gateway, gateway_session, ports, now_ms).await {
                 continue;
             }
-            let mut wake_ms = self.state.core.next_discovery_deadline();
-            if let Some(deadline) = self.state.core.next_maintenance_deadline() {
-                wake_ms = wake_ms.min(deadline);
-            }
-            if let Some(deadline) = self.state.core.next_request_deadline() {
-                wake_ms = wake_ms.min(deadline);
-            }
-            let until_wake = Instant::from_millis(wake_ms).saturating_duration_since(Instant::now());
-            // Short slices keep routed requests from waiting long for the radio.
-            let slice = ROUTING_RECEIVE_SLICE.min(until_wake.max(ready_in)).max(Duration::from_millis(1));
-            match self.link.receive_frame_timeout(slice).await {
-                Ok(frame) => serve(&mut self.link, ports, frame).await,
-                Err(LinkError::Timeout) => {}
-                Err(_) => {
-                    warn!("radio receive failed");
-                    Timer::after_millis(100).await;
-                }
-            }
+            // Short slices keep routed requests from waiting long for the radio; a closing duty-cycle wait shortens one.
+            let slice = if ready_in == Duration::MIN { ROUTING_RECEIVE_SLICE } else { ROUTING_RECEIVE_SLICE.min(ready_in) };
+            listen(&mut self.link, ports, slice).await;
         }
     }
 
@@ -209,13 +177,8 @@ impl<'a, L: Link> Radio<'a, L> {
         }
         if let Some(due) = self.state.core.due_maintenance(now_ms) {
             let priority = if self.state.core.invocations().has_active(due) { Priority::INVOCATION } else { Priority::MAINTENANCE };
-            let _ = self.state.core.enqueue(ScheduledRequest::new(
-                due,
-                maintenance_request(&self.state.core, due, now_ms),
-                priority,
-                now_ms,
-                now_ms,
-            ));
+            let _ =
+                self.state.core.enqueue(ScheduledRequest::new(due, maintenance_request(&self.state.core, due, now_ms), priority, now_ms));
             return true;
         }
         // Reached only with an empty ready queue and no maintenance due, so a broadcast sweep never displaces host or
@@ -225,7 +188,6 @@ impl<'a, L: Link> Radio<'a, L> {
                 NodeId::BROADCAST,
                 Request::Node(wire_node::Request::Describe(wire_node::Describe)),
                 Priority::DISCOVERY,
-                now_ms,
                 now_ms,
             ));
             self.state.core.defer_discovery(now_ms);
@@ -273,8 +235,7 @@ impl<'a, L: Link> Radio<'a, L> {
             return;
         };
         let now_ms = Instant::now().as_millis();
-        let scheduled =
-            ScheduledRequest::new(destination, envelope.request, priority, now_ms, now_ms.saturating_add(100)).with_reply(reply);
+        let scheduled = ScheduledRequest::new(destination, envelope.request, priority, now_ms).with_reply(reply);
         // `enqueue_checked` also refuses a motion admission the invocation
         // cache could not retain in its worst case, *before* the node ever
         // sees the request: forwarding it regardless and only catching a
@@ -316,10 +277,10 @@ impl<'a, L: Link> Radio<'a, L> {
             request_id,
         };
         let policy = if scheduled.priority >= Priority::MAINTENANCE { self.state.background } else { self.state.interactive };
-        let exchange = self.exchange(route, scheduled.request.clone(), &mut cursor, policy, diagnostics).await;
+        let response = self.exchange(route, scheduled.request.clone(), &mut cursor, policy, diagnostics).await;
         let now_ms = Instant::now().as_millis();
         let _ = self.state.core.mark_served(scheduled.node);
-        let Some(exchange) = exchange else {
+        let Some(response) = response else {
             if self.state.core.observe_failure(scheduled.node, now_ms) == Ok(FailureOutcome::Evicted) {
                 diagnostics.record(JournalEvent::NodeEvicted { node: scheduled.node });
             }
@@ -331,14 +292,14 @@ impl<'a, L: Link> Radio<'a, L> {
         };
         let _ = self.state.core.observe_cursor(scheduled.node, cursor.session, cursor.event, now_ms);
         let override_response =
-            observe_invocation_response(&mut self.state.core, scheduled.node, &scheduled.request, &exchange.response, now_ms, diagnostics);
+            observe_invocation_response(&mut self.state.core, scheduled.node, &scheduled.request, &response, now_ms, diagnostics);
         self.schedule_invocation_collection(scheduled.node, now_ms);
         self.push_nearby(ports, scheduled.node).await;
         if let Some(stats) = self.state.round_trip.stats() {
             ports.node.observe(LinkEvent::RoundTrip(stats)).await;
         }
         if let Some(reply) = scheduled.reply {
-            ports.reply(reply, override_response.unwrap_or(exchange.response)).await;
+            ports.reply(reply, override_response.unwrap_or(response)).await;
         }
     }
 
@@ -384,8 +345,8 @@ impl<'a, L: Link> Radio<'a, L> {
             destination,
             request_id,
         };
-        let (source, exchange) = self.exchange_from(route, request, &mut cursor, policy, diagnostics).await?;
-        discovered_description(source, exchange.response).map(|description| (description, cursor))
+        let response = self.exchange(route, request, &mut cursor, policy, diagnostics).await?;
+        discovered_description(destination, response).map(|description| (description, cursor))
     }
 
     async fn service_broadcast_discovery<R: Node + 'static>(
@@ -406,17 +367,9 @@ impl<'a, L: Link> Radio<'a, L> {
                 acknowledged_event: EventId(0),
             },
         };
-        if self.link.send(&packet).await.is_err() {
+        if self.transmit(&packet, diagnostics).await.is_err() {
             return;
         }
-        let timing = self.link.last_send_timing();
-        diagnostics.record(JournalEvent::MeshTransmit {
-            peer: NodeId::BROADCAST,
-            request_id,
-            turnaround_ms: timing.turnaround_ms,
-            preparation_ms: timing.preparation_ms,
-            transmit_ms: timing.transmit_ms,
-        });
 
         let deadline = Instant::now() + Duration::from_millis(DISCOVERY_COLLECTION_WINDOW_MS);
         loop {
@@ -460,16 +413,24 @@ impl<'a, L: Link> Radio<'a, L> {
         }
     }
 
-    async fn exchange(
-        &mut self, route: ExchangeRoute, request: Request, cursor: &mut PeerCursor, policy: Policy, diagnostics: &Diagnostics,
-    ) -> Option<Exchange> {
-        self.exchange_from(route, request, cursor, policy, diagnostics).await.map(|(_, exchange)| exchange)
+    /// Sends one request frame and journals its timing.
+    async fn transmit(&mut self, packet: &Envelope, diagnostics: &Diagnostics) -> Result<(), LinkError> {
+        self.link.send(packet).await?;
+        let timing = self.link.last_send_timing();
+        diagnostics.record(JournalEvent::MeshTransmit {
+            peer: packet.destination,
+            request_id: packet.request_id,
+            turnaround_ms: timing.turnaround_ms,
+            preparation_ms: timing.preparation_ms,
+            transmit_ms: timing.transmit_ms,
+        });
+        Ok(())
     }
 
-    async fn exchange_from(
+    /// Sends one request to one node and waits for its answer, retrying as `policy` allows.
+    async fn exchange(
         &mut self, route: ExchangeRoute, request: Request, cursor: &mut PeerCursor, policy: Policy, diagnostics: &Diagnostics,
-    ) -> Option<(NodeId, Exchange)> {
-        let inner = &mut *self;
+    ) -> Option<Response> {
         let started = Instant::now();
         let packet = Envelope {
             version: PROTOCOL_VERSION,
@@ -491,34 +452,24 @@ impl<'a, L: Link> Radio<'a, L> {
                     request_id: route.request_id,
                     retry: attempt,
                 });
-                Timer::after(policy.delay()).await;
+                Timer::after(policy.retry_interval).await;
             }
-            if inner.link.send(&packet).await.is_err() {
+            if self.transmit(&packet, diagnostics).await.is_err() {
                 continue;
             }
-            let timing = inner.link.last_send_timing();
-            diagnostics.record(JournalEvent::MeshTransmit {
-                peer: route.destination,
-                request_id: route.request_id,
-                turnaround_ms: timing.turnaround_ms,
-                preparation_ms: timing.preparation_ms,
-                transmit_ms: timing.transmit_ms,
-            });
             let deadline = Instant::now() + policy.response_timeout;
             loop {
                 let remaining = deadline.saturating_duration_since(Instant::now());
                 if remaining == Duration::MIN {
                     break;
                 }
-                let incoming = match inner.link.receive_timeout(remaining).await {
-                    Ok(incoming) => incoming,
-                    Err(LinkError::Timeout) => break,
-                    Err(_) => return None,
+                // A failed receive ends this attempt, not the retries after it.
+                let Ok(incoming) = self.link.receive_timeout(remaining).await else {
+                    break;
                 };
                 if incoming.destination != route.source
                     || !incoming.is_supported()
-                    || !incoming.source.is_device()
-                    || (route.destination != NodeId::BROADCAST && incoming.source != route.destination)
+                    || incoming.source != route.destination
                     || incoming.request_id != route.request_id
                 {
                     continue;
@@ -530,17 +481,9 @@ impl<'a, L: Link> Radio<'a, L> {
                         request_id: route.request_id,
                         duration_ms: u32::try_from(duration_ms).unwrap_or(u32::MAX),
                     });
-                    inner.state.round_trip.record(u32::try_from(duration_ms).unwrap_or(u32::MAX));
-                    observe_event(
-                        &mut inner.state.core,
-                        cursor,
-                        incoming.source,
-                        incoming.session,
-                        incoming.request_id,
-                        event,
-                        diagnostics,
-                    );
-                    return Some((incoming.source, Exchange { response }));
+                    self.state.round_trip.record(u32::try_from(duration_ms).unwrap_or(u32::MAX));
+                    observe_event(&mut self.state.core, cursor, incoming.source, incoming.session, incoming.request_id, event, diagnostics);
+                    return Some(response);
                 }
             }
         }
@@ -572,6 +515,16 @@ impl<'a, L: Link> Radio<'a, L> {
 /* === Public Functions === */
 
 /* === Private Functions === */
+
+/// Listens for at most `slice` and answers a frame heard in it; a failing radio pauses instead of spinning. The link
+/// itself logs why it failed.
+async fn listen<L: Link, R: Node + 'static>(link: &mut Transceiver<L>, ports: Ports<'_, R>, slice: Duration) {
+    match link.receive_frame_timeout(slice).await {
+        Ok(frame) => serve(link, ports, frame).await,
+        Err(LinkError::Timeout) => {}
+        Err(_) => Timer::after_millis(100).await,
+    }
+}
 
 /// Answers one frame heard on the radio: a request for this node, or one it cannot serve.
 async fn serve<L: Link, R: Node + 'static>(link: &mut Transceiver<L>, ports: Ports<'_, R>, frame: Frame) {
@@ -815,7 +768,7 @@ mod tests {
     use hyphos_protocol::node::{InvocationId, InvocationSnapshot, LaneId, RUNTIME_VERSION};
 
     use super::*;
-    use crate::link::manager::MAX_TRACKED_INVOCATIONS;
+    use crate::link::manager::routes::MAX_TRACKED_INVOCATIONS;
     use crate::testing::motion_request;
     use hyphos_protocol::{node::LaneSet, testing::motion};
 

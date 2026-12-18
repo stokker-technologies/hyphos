@@ -16,7 +16,6 @@ lockfile = true
 [tools]
 # Languages and Runtimes
 go = "1.27.3"
-node = "26.11.1"
 python = "3.15.0"
 rust = { version = "1.99.0", components = "clippy,rustfmt,llvm-tools", profile = "minimal", targets = "thumbv6m-none-eabi" }
 
@@ -266,11 +265,6 @@ hide = true
 description = "Pack or Extract Declared CI Artifacts"
 run = "{{vars.tools}} hyphos_tools.ci.artifacts"
 
-[tasks."ci:bootstrap"]
-hide = true
-description = "Run Declared Native Prerequisite Commands Before Preparation"
-run = "python tools/python/src/hyphos_tools/ci/bootstrap.py --commands"
-
 [tasks."ci:build"]
 hide = true
 description = "Produce a Build Output Through the Compiler Cache"
@@ -328,7 +322,7 @@ run = "{{vars.tools}} hyphos_tools.release.nightly"
 
 [tasks."release:publish:assets"]
 hide = true
-description = "Draft the Release with Its Signed Assets"
+description = "Draft the Release with Its Assets"
 run = "{{vars.tools}} hyphos_tools.release.run publish"
 
 [tasks."release:publish:finalize"]

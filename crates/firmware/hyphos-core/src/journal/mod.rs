@@ -71,22 +71,12 @@ impl<const N: usize> Journal<N> {
         self.next_sequence = self.next_sequence.wrapping_add(1).max(1);
     }
 
-    pub fn contains(&self, predicate: impl Fn(JournalEntry) -> bool) -> bool {
-        self.entries.iter().flatten().copied().any(predicate)
-    }
-
     #[must_use]
-    pub fn page_where(&self, after_sequence: u32, predicate: impl Fn(JournalEntry) -> bool) -> JournalPage {
+    pub fn page(&self, after_sequence: u32) -> JournalPage {
         let mut entries = heapless::Vec::new();
         let mut cursor = after_sequence;
         while !entries.is_full() {
-            let next = self
-                .entries
-                .iter()
-                .flatten()
-                .copied()
-                .filter(|entry| entry.sequence > cursor && predicate(*entry))
-                .min_by_key(|entry| entry.sequence);
+            let next = self.entries.iter().flatten().copied().filter(|entry| entry.sequence > cursor).min_by_key(|entry| entry.sequence);
             let Some(next) = next else {
                 break;
             };
@@ -98,11 +88,6 @@ impl<const N: usize> Journal<N> {
             entries,
             latest_sequence: self.next_sequence.wrapping_sub(1),
         }
-    }
-
-    #[must_use]
-    pub fn page(&self, after_sequence: u32) -> JournalPage {
-        self.page_where(after_sequence, |_| true)
     }
 
     #[must_use]

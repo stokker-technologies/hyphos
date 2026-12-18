@@ -6,11 +6,14 @@
 #
 # ***
 
-"""Screenshot Capture And Validation"""
+
+"""Adapts native calls to Python coroutines."""
 
 # === Imports === #
 
 # Standard Library Imports
+from collections.abc import Awaitable, Callable
+from typing import Any
 
 # Third Party Imports
 
@@ -27,6 +30,12 @@
 # === Classes === #
 
 # === Public Functions === #
+
+
+async def run(begin: Callable[[], Awaitable[Any]]) -> Any:
+    """Starts a native call once awaited and returns its result."""
+    return await begin()
+
 
 # === Private Functions === #
 

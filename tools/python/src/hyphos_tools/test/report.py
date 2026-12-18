@@ -11,11 +11,8 @@
 # === Imports === #
 
 # Standard Library Imports
-import json
 import os
-import sys
-from collections.abc import Generator, Iterator, Sequence
-from contextlib import contextmanager
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from xml.etree import ElementTree
@@ -31,10 +28,7 @@ from . import policy
 
 # === Constants === #
 
-TESTS = Path("target/tests")
-BENCHMARKS = Path("target/benchmarks")
 TRACES = Path("target/traces")
-LOCK = TESTS / ".lock"
 
 # === Types === #
 
@@ -109,63 +103,12 @@ def cases(text: str, category: str, language: str, package: str) -> list[Case]:
     return found
 
 
-def merge(texts: Sequence[str]) -> str:
-    """One JUnit document holding every suite of the given reports."""
-    merged = ElementTree.Element("testsuites")
-    for text in texts:
-        root = _parse(text)
-        if root.tag == "testsuite":
-            merged.append(root)
-            continue
-        merged.extend(child for child in root if child.tag == "testsuite")
-        orphans = [child for child in root if child.tag == "testcase"]
-        if orphans:
-            wrapper = ElementTree.SubElement(merged, "testsuite", name=root.get("name", ""))
-            wrapper.extend(orphans)
-    return ElementTree.tostring(merged, encoding="unicode")
-
-
-def load(path: Path) -> dict:
-    if not path.is_file():
-        return {}
-    return json.loads(path.read_text(encoding="utf-8"))
-
-
 def write(path: Path, text: str) -> None:
     """Replace a file atomically so a concurrent reader never sees half of it."""
     path.parent.mkdir(parents=True, exist_ok=True)
     staging = path.with_name(f".{path.name}.{os.getpid()}.tmp")
     staging.write_text(text, encoding="utf-8")
     staging.replace(path)
-
-
-def dump(path: Path, value: object) -> None:
-    write(path, json.dumps(value, indent=2, sort_keys=True) + "\n")
-
-
-@contextmanager
-def locked(directory: Path) -> Generator[None]:
-    """Serialize read-modify-write of the shared evidence files across lanes."""
-    path = directory / LOCK
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a+b") as handle:
-        if sys.platform == "win32":
-            import msvcrt
-
-            handle.seek(0)
-            msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK, 1)
-        else:
-            import fcntl
-
-            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
-        try:
-            yield
-        finally:
-            if sys.platform == "win32":
-                handle.seek(0)
-                msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
-            else:
-                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
 
 
 # === Private Functions === #

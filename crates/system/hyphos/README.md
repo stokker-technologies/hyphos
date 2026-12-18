@@ -201,7 +201,9 @@ assert!(snapshot.cleanup_error.is_none());
 let status = sidecar.status().await?;
 ```
 
-`discover()` enumerates and handshakes all attached Hyphos USB devices;
+`discover()` enumerates and handshakes all attached Hyphos USB devices at once,
+giving each two seconds to describe itself. A device that does not answer is logged and left out;
+the call fails only when none answers.
 `discover_identifier(kinds::GATEWAY)` filters by the node identifier the firmware reports.
 Opening a discovered entry rechecks both its device ID and identifier.
 `NodeHandle::connect` and `GatewayNode::connect` accept a `DeviceSelector` for
@@ -246,13 +248,16 @@ later. Typed calls resolve the operation's per-node identifier through
 `operation` and `start_operation` need nothing registered: they encode the
 JSON body against the node's own `NodeDescriptor`, which
 `node.descriptor()` reads chunk by chunk and caches in the process by
-fingerprint, so a second node running the same build costs one read. A call
-the node refuses as unknown refreshes the descriptor once, for a node
-reflashed since it was read; an identifier the node does not serve is
-`OperationMissing`. `NodeDescriptor::to_json` exports a descriptor for
+fingerprint, so a second node running the same build costs one read. An
+identifier the node does not serve is `OperationMissing`. `NodeDescriptor::to_json` exports a descriptor for
 offline tools (`hyphos descriptor --output node.json` on the CLI), and
 `OperationDescriptor::of::<O>()` builds one operation's entry from firmware
 sources.
+
+Both kinds of call recover from a reflash the same way: when the cached
+catalog or descriptor does not fit the call, or the node refuses it as
+unknown, the host reads it again and tries once more. One that was already read
+for that same call is not read twice.
 
 ## Python Host API
 
@@ -275,6 +280,8 @@ async def main():
 asyncio.run(main())
 ```
 
+Every asynchronous call is a coroutine: it starts when awaited, so
+`asyncio.run(hyphos.discover())` and `asyncio.create_task(node.status())` work.
 `discover(identifier=None)` filters attached nodes by their metadata
 identifier. Use `await hyphos.discover(hyphos.NodeKind.GATEWAY)` to find gateways. For mesh
 selection, `await gateway.scan_one("hyphos.rotator")` followed by
@@ -317,8 +324,8 @@ the lease, best effort, when its last clone drops; expiry is the guarantee if
 that release never arrives. In Python, `async with node.lease():` holds the
 lease for a block, with `acquire_lease`, `release_lease`, and `lease_status`
 alongside; a refused write raises `LeasedError`.
-`NodeHandle::peripherals()` (Python `await node.peripherals()`) names every
-declared peripheral with its state. The CLI waits for each command's
+`NodeHandle::peripherals(&description)` (Python `await node.peripherals()`)
+names every peripheral the description declares, with its state. The CLI waits for each command's
 work to finish before it exits and releases.
 
 ## Device Selection
@@ -342,6 +349,9 @@ port, or a node runtime simulated on the host behind a pseudo-terminal
 (`hyphos_core::simulator`, feature `simulator`). The
 host then sends `node.describe` to `NodeId::BROADCAST`, which the attached node
 answers itself, and addresses the node by the ID it reports.
+A port that does not exist is `DeviceNotFound`; one that exists but cannot be
+opened, for example because another program holds it, is `Error::Device` with
+the port and the reason.
 
 Ambiguous-device errors list the attached nodes. Remote addressing requires a
 Gateway, and gateway brokerage commands such as `nodes` remain gateway-only.
@@ -401,8 +411,9 @@ For a registered node, an exhausted radio exchange returns `Unavailable`; an
 unsuccessful probe of an unknown ID returns `NotFound`. Three 200 ms receive
 windows with 20 ms between attempts can therefore refuse a remote conversion
 within roughly a second, before the host's 20-second remote timeout. A malformed
-packet is discarded within the same receive window; unrelated packets do not
-restart its deadline. Radio driver failures can also abort an exchange.
+packet, or a request from another wire version, is discarded within the same
+receive window; unrelated packets do not restart its deadline. A radio driver
+failure ends that attempt, and the remaining attempts still run.
 
 Retrying a read such as `Describe` is safe, within the caller's existing overall
 deadline. A new mutation call uses a new request ID: do not blindly retry an
@@ -425,7 +436,7 @@ The Gateway has capacity for 16 registered nodes and 32 pending radio requests,
 including two slots reserved for calls with a priority below 64. Selection
 orders work by priority (interactive 128, invocation polling 160, maintenance
 192, discovery 224, or the call's own admission priority), aged one step per
-250 ms of waiting, then deadline and least-recently served node. Maintenance deadlines are staggered over thirty seconds,
+250 ms of waiting, then oldest first and least-recently served node. Maintenance deadlines are staggered over thirty seconds,
 and any answered exchange with a node counts as its poll. A missed poll is retried after two seconds, doubling per
 miss up to thirty seconds; an
 arriving host request takes precedence over new background work. Node listings
@@ -433,8 +444,8 @@ are paged in stable ID order. Best-effort broadcast discovery continues while
 nodes are registered so newly powered nodes can join without a Gateway restart.
 
 These are shared bounds, not per-node credits: the host allows 16 in-flight USB
-requests, but firmware retains only eight pending forwards. Excess forwards or
-scheduled work return `Busy`. Firmware has eight input slots, eight USB response
+requests, and the gateway holds those waiting for the radio in the queue above.
+Excess requests return `Busy`. Firmware has eight input slots, eight USB response
 slots with oldest-response eviction, six cached radio replies per node, and one
 mesh reply slot for its single radio resident. Nearby/UI observations hold 16
 peers. Each node runs four workers, queues eight calls, and keeps 16
@@ -463,10 +474,14 @@ Ordinary node reads remain open over radio; writes need the node's
 [lease](#leases). A radio source ID is a transport identity, not a
 cryptographically authenticated principal.
 
+The command prints results on standard output, and errors and host warnings, such as
+an attached board that does not answer, on standard error.
+
 `diagnostics` projects the selected node's live request counters; `events` reads
 its bounded in-memory journal. `record journal.jsonl` follows events into the
-versioned `hyphos::journal` record schema. Recording does not await or fill
-the behavioral mailbox. Journal sequence numbers and boot-relative timestamps
+versioned `hyphos::journal` record schema until Ctrl-C, which stops it at once
+even while it is catching up. Recording does not await or fill the behavioral
+mailbox. Journal sequence numbers and boot-relative timestamps
 are local to each node; compare intervals and ordering rather than absolute
 timestamps between boards. Capture evidence before rebooting.
 
@@ -478,5 +493,5 @@ the selected node's USB BOOTSEL mode.
 Connection requests include queueing, USB writing and response waiting in their existing deadline.
 A stalled or partially written USB frame terminates the driver and its reader, releasing the transport; reconnect before issuing another command.
 GPIO writes and pulses are never replayed automatically after an uncertain acknowledgement.
-Host `tracing` events report the node, request type, remote route, deadline and failure; gateway probe events also name the USB port.
+Host `tracing` events report the node, request type, remote route, deadline and failure; failed discovery probes name the USB port instead.
 The application owns subscriber installation and capturing those messages. Serial-open errors include the port in their returned error.

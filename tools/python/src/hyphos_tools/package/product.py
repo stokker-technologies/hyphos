@@ -77,7 +77,7 @@ def wheel(directory: Path, selected: str, version: str) -> Path:
     return source
 
 
-def definitions(directory: Path, profile: str, target: str) -> list[dict]:
+def definitions(directory: Path, target: str) -> list[dict]:
     """Resolve Declared Products Without Looking At Native Compiler Directories."""
     config = policy.config(directory)
     version = config.get("version", {}).get("value")
@@ -107,7 +107,7 @@ def packaged(directory: Path, profile: str, target: str) -> list[dict]:
     root = paths.output(directory, "package", profile, target)
     result = [
         {"target": target, "path": (root / item["language"] / item["output"]).relative_to(directory).as_posix(), "name": item["output"]}
-        for item in definitions(directory, profile, target)
+        for item in definitions(directory, target)
         if item["release"]
     ]
     return result
@@ -136,7 +136,7 @@ def binary_bytes(source: Path, name: str) -> bytes:
 
 def verify(directory: Path, profile: str, target: str, root: Path | None = None) -> None:
     """Execute Packaged Native Bytes In An Isolated Installation Directory."""
-    for item in definitions(directory, profile, target):
+    for item in definitions(directory, target):
         # Staged release downloads hold only the executables that ship.
         if root is not None and not item["release"]:
             continue
@@ -162,7 +162,7 @@ def installed(directory: Path, settings: dict, root: Path, target: str) -> None:
     """Install Every Shipped Executable Through mise From The Published Assets And Compare Its Exact Bytes."""
     version = settings["tag"].removeprefix("v")
     environment = {name: value for name, value in os.environ.items() if name != "MISE_ENABLE_TOOLS"}
-    for item in definitions(directory, "release", target):
+    for item in definitions(directory, target):
         if not item["release"]:
             continue
         tool = f"github:{settings['repository']}[asset_pattern={item['output']},bin={item['binary']}]@{version}"
@@ -243,7 +243,7 @@ def main() -> None:
         return
 
     with temporary.directory() as staging:
-        for item in definitions(ROOT, options.profile, paths.target()):
+        for item in definitions(ROOT, paths.target()):
             archive_executable(product / "bin" / item["binary"], item["binary"], staging / item["output"])
         if platform.system() == "Linux":
             if not options.firmware_converter:

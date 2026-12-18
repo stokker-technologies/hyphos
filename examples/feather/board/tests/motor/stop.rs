@@ -7,7 +7,7 @@
  * ***
  */
 
-// Verify Reconfiguration Ownership While Motor Invocations Run.
+// Verify A Stop Interrupts A Move Whose Steps Run Late.
 
 /* === Modules === */
 
@@ -16,11 +16,10 @@
 /* === Imports === */
 
 // Standard Library Imports
-use core::cell::RefCell;
+use core::cell::Cell;
 use core::convert::Infallible;
 use std::boxed::Box;
 use std::rc::Rc;
-use std::vec::Vec;
 use std::{
     future::Future,
     pin::pin,
@@ -29,7 +28,7 @@ use std::{
 
 // Third Party Imports
 use embassy_futures::select::{Either, select};
-use embassy_time::{Duration, Instant, MockDriver, Timer};
+use embassy_time::{Duration, Instant, MockDriver};
 
 // Local Imports
 use hyphos_board_feather_rp2040::wings::motor::*;
@@ -43,8 +42,11 @@ use hyphos_protocol::node::InvocationId;
 
 /* === Structs === */
 
-#[derive(Clone)]
-struct RecordingDriver(Rc<RefCell<Vec<Microsteps>>>);
+/// A driver whose every step outlasts the step period, and whose second step coincides with a stop request.
+struct LateDriver {
+    handle: Handle,
+    steps: Rc<Cell<u32>>,
+}
 
 /* === Enums === */
 
@@ -52,15 +54,19 @@ struct RecordingDriver(Rc<RefCell<Vec<Microsteps>>>);
 
 /* === Implementations === */
 
-impl StepperDriver for RecordingDriver {
+impl StepperDriver for LateDriver {
     type Error = Infallible;
 
-    fn set_mode(&mut self, microsteps: Microsteps) -> impl core::future::Future<Output = Result<(), Self::Error>> {
-        self.0.borrow_mut().push(microsteps);
+    fn set_mode(&mut self, _microsteps: Microsteps) -> impl core::future::Future<Output = Result<(), Self::Error>> {
         core::future::ready(Ok(()))
     }
 
     fn step(&mut self, _direction: Direction) -> impl core::future::Future<Output = Result<StepTiming, Self::Error>> {
+        self.steps.set(self.steps.get() + 1);
+        MockDriver::get().advance(Duration::from_millis(50));
+        if self.steps.get() == 2 {
+            self.handle.try_stop(InvocationId(9)).unwrap();
+        }
         core::future::ready(Ok(StepTiming::default()))
     }
 
@@ -77,62 +83,47 @@ impl StepperDriver for RecordingDriver {
 
 /* === Private Functions === */
 
-fn config(microsteps: Microsteps) -> Config {
-    Config {
-        mechanics: Mechanics {
-            full_steps: 8,
-            microsteps,
-            reversed: false,
-        },
-        power: Power { moving: 80, holding: 20 },
-    }
-}
-
 /* === Tests === */
 
 #[test]
-fn reconfigure_applies_invocations() {
+fn stop_interrupts_late_steps() {
     let _clock = super::clock();
     let commands: &'static Commands = Box::leak(Box::new(Commands::new()));
     let completions: &'static Completions = Box::leak(Box::new(Completions::new()));
-    let modes = Rc::new(RefCell::new(Vec::new()));
-    let mut stepper = Stepper::new(RecordingDriver(modes.clone()), config(Microsteps::Four), commands.receiver(), completions.sender());
     let handle = Handle::new(commands);
-
+    let steps = Rc::new(Cell::new(0));
+    let config = Config {
+        mechanics: Mechanics {
+            full_steps: 8,
+            microsteps: Microsteps::Four,
+            reversed: false,
+        },
+        power: Power { moving: 80, holding: 20 },
+    };
+    let driver = LateDriver { handle, steps: steps.clone() };
+    let mut stepper = Stepper::new(driver, config, commands.receiver(), completions.sender());
     let script = async {
-        // An idle reconfigure applies before the next invocation.
-        handle.try_reconfigure(config(Microsteps::Eight)).unwrap();
-        handle.try_set_home(InvocationId(1)).unwrap();
-        let homed = completions.receive().await;
-        assert_eq!(homed.outcome, Outcome::Homed);
-
-        // A reconfigure arriving mid-motion is ignored.
         handle
             .try_move(Move {
                 invocation: InvocationId(2),
-                target_microdegrees: 90_000_000,
+                target_microdegrees: 270_000_000,
                 maximum_microdegrees_per_second: 3_600_000_000,
                 acceleration_microdegrees_per_second_squared: 3_600_000_000,
-                start: Instant::now() + Duration::from_millis(50),
+                start: Instant::now(),
             })
             .unwrap();
-        Timer::after(Duration::from_millis(5)).await;
-        handle.try_reconfigure(config(Microsteps::Four)).unwrap();
-        let reached = completions.receive().await;
-        assert!(matches!(reached.outcome, Outcome::Reached { .. }));
-
-        // The ignored definition never resynchronizes the mode.
-        handle.try_set_home(InvocationId(3)).unwrap();
-        completions.receive().await;
+        completions.receive().await
     };
     let mut running = pin!(select(stepper.run(), script));
-    loop {
+    let stopped = loop {
         match running.as_mut().poll(&mut Context::from_waker(Waker::noop())) {
-            Poll::Ready(Either::Second(())) => break,
+            Poll::Ready(Either::Second(completion)) => break completion,
             Poll::Ready(Either::First(never)) => match never {},
             Poll::Pending => MockDriver::get().advance(Duration::from_micros(20)),
         }
-    }
-
-    assert_eq!(modes.borrow().as_slice(), &[Microsteps::Eight]);
+    };
+    // Every step runs late, yet the stop lands on the very next step instead of after the move's 24.
+    assert_eq!(stopped.invocation, InvocationId(9));
+    assert_eq!(stopped.outcome, Outcome::Stopped { interrupted: Some(InvocationId(2)) });
+    assert_eq!(steps.get(), 2);
 }

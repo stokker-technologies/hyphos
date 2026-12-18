@@ -33,9 +33,10 @@ PLAN = {
         "check": [],
         "build_product": [],
         "build_tests": [],
-        "generated": ["build_product"],
         "package": ["build_product"],
-        "test": ["build_product", "build_tests"],
+        "test_library": ["build_tests"],
+        "test_bindings": ["build_product"],
+        "test_tooling": [],
         "rehearsal": ["package"],
     },
     # A Changed Path Matching No Rule Selects the Full Graph.
@@ -112,8 +113,8 @@ def scope(selected: set[str], value: str = "", graph: set[str] | None = None) ->
     selected = selected - {"rehearsal"}
     if value == "build":
         return selected & {"check", "build_product", "build_tests"}
-    if value in ("draft", "closed"):
-        # Draft and Closed Reviews Run No Jobs; Only the Ready Review's Validation Counts as Evidence.
+    if value == "draft":
+        # Draft Reviews Run No Jobs; Only the Ready Review's Validation Counts as Evidence.
         return set()
     if value:
         raise ValueError(f"unknown impact scope: {value}")
@@ -121,13 +122,11 @@ def scope(selected: set[str], value: str = "", graph: set[str] | None = None) ->
 
 
 def event_scope() -> str:
-    """The Scope the Provider Event Implies: Closed, Draft or Release Reviews, Else IMPACT_SCOPE."""
+    """The Scope the Provider Event Implies: Draft or Release Reviews, Else IMPACT_SCOPE."""
     explicit = os.environ.get("IMPACT_SCOPE", "")
     if os.environ.get("GITHUB_EVENT_NAME") != "pull_request" or not (path := os.environ.get("GITHUB_EVENT_PATH")):
         return explicit
     event = json.loads(Path(path).read_text(encoding="utf-8"))
-    if event.get("action") == "closed":
-        return "closed"
     review = event.get("pull_request", {})
     if review.get("draft"):
         return "draft"

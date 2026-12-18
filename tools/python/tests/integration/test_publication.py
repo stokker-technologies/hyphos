@@ -16,9 +16,7 @@ import copy
 import email.message
 import hashlib
 import io
-import json
 import os
-import subprocess
 import tempfile
 import unittest
 import urllib.error
@@ -42,6 +40,7 @@ ROOT = Path(__file__).resolve().parents[4]
 OLD = "b" * 40
 NEW = "a" * 40
 LATER = "c" * 40
+VERSION = policy.policy(ROOT, "version")["value"]
 
 # === Types === #
 
@@ -49,68 +48,67 @@ LATER = "c" * 40
 
 
 class FreshnessTests(unittest.TestCase):
+    SETTINGS = policy.policy(ROOT, "release")
+    RELEASE: dict = {
+        "draft": False,
+        "prerelease": True,
+        "body": f"[`{NEW[:8]}`](https://github.com/owner/repo/commit/{NEW})",
+        "assets": [
+            {"name": name, "state": "uploaded", "size": 1}
+            for name in (
+                "release.json",
+                "SHA256SUMS",
+                f"hyphos-compliance-{VERSION}.zip",
+                f"hyphos-firmware-{VERSION}-thumbv6m-none-eabi.zip",
+                f"hyphos-cli-{VERSION}-x86_64-unknown-linux-gnu.tar.gz",
+                f"hyphos-cli-{VERSION}-x86_64-pc-windows-msvc.zip",
+                f"hyphos-{VERSION}-cp310-abi3-manylinux_2_34_x86_64.whl",
+                f"hyphos-{VERSION}-cp310-abi3-win_amd64.whl",
+            )
+        ],
+    }
+
+    def fresh(self, release: dict, tagged: str = NEW) -> bool:
+        return nightly_freshness.fresh(self.SETTINGS, VERSION, release, tagged, NEW)
+
     def test_only_a_complete_published_current_nightly_is_fresh(self):
-        action = vars(nightly_freshness)
-        release: dict = {
-            "draft": False,
-            "prerelease": True,
-            "body": f"[`{NEW[:8]}`](https://github.com/owner/repo/commit/{NEW})",
-            "assets": [
-                {"name": name, "state": "uploaded", "size": 1}
-                for name in (
-                    "release.json",
-                    "SHA256SUMS",
-                    "hyphos-0.1.5-cp310-abi3-manylinux_2_39_x86_64.whl",
-                    "hyphos-0.1.5-cp310-abi3-win_amd64.whl",
-                )
-            ],
-        }
-        self.assertTrue(action["fresh"](release, NEW, NEW))
-        self.assertFalse(action["fresh"](release, OLD, NEW))
-        for changes in ({"draft": True}, {"prerelease": False}, {"body": ""}, {"assets": release["assets"][:-1]}):
-            self.assertFalse(action["fresh"]({**release, **changes}, NEW, NEW))
+        release = self.RELEASE
+        self.assertTrue(self.fresh(release))
+        self.assertFalse(self.fresh(release, OLD))
+        for changes in ({"draft": True}, {"prerelease": False}, {"body": ""}):
+            self.assertFalse(self.fresh({**release, **changes}))
+        # Every staged download is required: indexes, compliance, firmware, each target's CLI and wheel.
+        for index in range(len(release["assets"])):
+            missing = {**release, "assets": release["assets"][:index] + release["assets"][index + 1 :]}
+            with self.subTest(missing=release["assets"][index]["name"]):
+                self.assertFalse(self.fresh(missing))
         for state, size in (("new", 1), ("uploaded", 0)):
             incomplete = copy.deepcopy(release)
             incomplete["assets"][-1].update(state=state, size=size)
-            self.assertFalse(action["fresh"](incomplete, NEW, NEW))
+            self.assertFalse(self.fresh(incomplete))
         mismatched = copy.deepcopy(release)
-        mismatched["assets"][-1]["name"] = "hyphos-0.1.4-cp310-abi3-win_amd64.whl"
-        self.assertFalse(action["fresh"](mismatched, NEW, NEW))
+        mismatched["assets"][4]["name"] = "hyphos-cli-0.1.8-x86_64-unknown-linux-gnu.tar.gz"
+        self.assertFalse(self.fresh(mismatched))
 
-    def test_missing_release_builds_and_api_errors_fail(self):
-        action = vars(nightly_freshness)
+    def main(self, release: dict | Exception | None, tagged: str = NEW) -> str:
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         output = Path(temporary.name) / "output"
-        environment = {"GITHUB_REPOSITORY": "owner/repo", "GITHUB_SHA": NEW, "GITHUB_OUTPUT": str(output)}
-        self.enterContext(patch.dict(os.environ, environment))
-        command = self.enterContext(patch.object(subprocess, "run"))
-        command.return_value = subprocess.CompletedProcess([], 1, "", "gh: Not Found (HTTP 404)")
-        action["main"]()
-        self.assertEqual(output.read_text(), "build=true\n")
-        command.assert_called_once()
-        command.return_value = subprocess.CompletedProcess([], 1, "", "gh: Forbidden (HTTP 403)")
-        with self.assertRaises(RuntimeError):
-            action["main"]()
+        self.enterContext(patch.dict(os.environ, {"GITHUB_SHA": NEW, "GITHUB_OUTPUT": str(output)}))
+        self.enterContext(patch.object(nightly_freshness.policy, "root", return_value=ROOT))
+        self.enterContext(patch.object(registry, "document", side_effect=[release]))
+        self.enterContext(patch.object(registry, "remote_tag", return_value=tagged))
+        nightly_freshness.main()
+        return output.read_text()
 
-    def test_stale_release_builds_without_querying_queued_runs(self):
-        action = vars(nightly_freshness)
-        temporary = tempfile.TemporaryDirectory()
-        self.addCleanup(temporary.cleanup)
-        output = Path(temporary.name) / "output"
-        environment = {"GITHUB_REPOSITORY": "owner/repo", "GITHUB_SHA": NEW, "GITHUB_OUTPUT": str(output)}
-        self.enterContext(patch.dict(os.environ, environment))
-        command = self.enterContext(patch.object(subprocess, "run"))
-        command.side_effect = [
-            subprocess.CompletedProcess([], 0, json.dumps({"draft": False, "prerelease": True, "body": "", "assets": []}), ""),
-            subprocess.CompletedProcess([], 0, json.dumps({"sha": OLD}), ""),
-        ]
-        action["main"]()
-        self.assertEqual(output.read_text(), "build=true\n")
-        self.assertEqual(
-            [call.args[0][-1] for call in command.call_args_list],
-            ["repos/owner/repo/releases/tags/nightly", "repos/owner/repo/commits/nightly"],
-        )
+    def test_missing_or_stale_release_builds(self):
+        self.assertEqual(self.main(None), "build=true\n")
+        self.assertEqual(self.main(self.RELEASE, OLD), "build=true\n")
+        self.assertEqual(self.main(self.RELEASE), "build=false\n")
+
+    def test_api_errors_fail(self):
+        with self.assertRaises(policy.ToolError):
+            self.main(policy.ToolError("HTTP 403"))
 
 
 class ChannelTests(unittest.TestCase):
@@ -232,7 +230,7 @@ class ProviderRetryTests(unittest.TestCase):
                 with (
                     patch.dict(os.environ, {"GH_TOKEN": "token"}, clear=True),
                     patch.object(registry.urllib.request, "build_opener", return_value=opener),
-                    patch.object(registry, "_pause", side_effect=pauses.append),
+                    patch.object(registry.time, "sleep", side_effect=pauses.append),
                 ):
                     settings = {"repository": "owner/repo"}
                     if expected is policy.ToolError:
@@ -242,6 +240,48 @@ class ProviderRetryTests(unittest.TestCase):
                         self.assertEqual(registry.request(settings, "releases/1", method), expected)
                 self.assertEqual(opener.methods, [method] * calls)
                 self.assertEqual(pauses, [registry.RETRY_PAUSE_SECONDS * 2**index for index in range(calls - 1)])
+
+
+class CratePublicationTests(unittest.TestCase):
+    PACKAGES = {"hyphos": {"version": "0.1.9", "dependencies": []}}
+    THROTTLED = "error: failed to publish\n  the remote server responded with an error (status 429 Too Many Requests): try again"
+
+    def publish(self, outcomes: list, listed: list[bool]) -> list[float]:
+        """Run One Crate's Publication Against Scripted Cargo Outcomes And Index Answers; Returns The Waits."""
+        waits: list[float] = []
+        self.enterContext(patch.object(registry.subprocess, "run", side_effect=outcomes))
+        self.enterContext(patch.object(registry, "crate_published", side_effect=listed))
+        registry._publish_crates(ROOT, self.PACKAGES, 1000, sleep=waits.append, clock=lambda: 0)
+        return waits
+
+    def test_only_the_index_establishes_publication(self):
+        failed = registry.subprocess.CompletedProcess([], 101, "", "error: crate version `0.1.9` is already uploaded")
+        self.assertEqual(self.publish([failed], [False, True]), [])
+        timed_out = registry.subprocess.TimeoutExpired("cargo", 1)
+        self.assertEqual(self.publish([timed_out], [False, True]), [])
+
+    def test_unlisted_failures_raise(self):
+        # Text claiming an existing version is no evidence; neither is a bare 429 inside a hash.
+        for stderr in ("error: crate version already exists", "error: checksum 4290aa mismatch"):
+            with self.subTest(stderr=stderr), self.assertRaises(policy.ToolError):
+                self.publish([registry.subprocess.CompletedProcess([], 101, "", stderr)], [False, False])
+        with self.assertRaisesRegex(policy.ToolError, "timed out"):
+            self.publish([registry.subprocess.TimeoutExpired("cargo", 1)], [False, False])
+
+    def test_throttling_waits_then_publishes(self):
+        for stderr in (self.THROTTLED, "error: failed to get a 200 OK response, got 429"):
+            with self.subTest(stderr=stderr):
+                throttled = registry.subprocess.CompletedProcess([], 101, "", stderr)
+                waits = self.publish([throttled, registry.subprocess.CompletedProcess([], 0, "", "")], [False, False])
+                self.assertEqual(waits, [registry.RATE_INTERVAL])
+
+    def test_budget_bounds_every_attempt(self):
+        run = self.enterContext(patch.object(registry.subprocess, "run", return_value=registry.subprocess.CompletedProcess([], 0, "", "")))
+        self.enterContext(patch.object(registry, "crate_published", return_value=False))
+        registry._publish_crates(ROOT, self.PACKAGES, 1000, sleep=lambda wait: None, clock=lambda: 400)
+        self.assertEqual(run.call_args.kwargs["timeout"], 600)
+        with self.assertRaisesRegex(policy.ToolError, "outlasted"):
+            registry._publish_crates(ROOT, self.PACKAGES, 1000, sleep=lambda wait: None, clock=lambda: 1000)
 
 
 class FakeOpener:
