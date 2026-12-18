@@ -24,15 +24,17 @@ use embassy_time::Duration;
 
 /* === Constants === */
 
-// Both windows fit a node that may transmit at once; `Radio::policy` adds the wait of one that spent its airtime.
+// These windows fit a node that may transmit at once; `Radio::policy` adds the hold of one that spent its airtime.
 pub const INTERACTIVE: Policy = Policy {
     attempts: 3,
-    response_timeout: Duration::from_millis(200),
+    first_window: Duration::from_millis(200),
+    retry_window: Duration::from_millis(200),
     retry_interval: Duration::from_millis(20),
 };
 pub const BACKGROUND: Policy = Policy {
     attempts: 1,
-    response_timeout: Duration::from_millis(120),
+    first_window: Duration::from_millis(120),
+    retry_window: Duration::from_millis(120),
     retry_interval: Duration::MIN,
 };
 
@@ -46,7 +48,11 @@ pub const BACKGROUND: Policy = Policy {
 pub struct Policy {
     pub attempts: u8,
 
-    pub response_timeout: Duration,
+    /// How long the first attempt waits for an answer.
+    pub first_window: Duration,
+
+    /// How long each later attempt waits.
+    pub retry_window: Duration,
 
     pub retry_interval: Duration,
 }
@@ -70,6 +76,6 @@ mod tests {
     #[test]
     fn background_work_retries() {
         assert_eq!(BACKGROUND.attempts, 1);
-        assert_eq!(BACKGROUND.response_timeout, Duration::from_millis(120));
+        assert_eq!(BACKGROUND.first_window, Duration::from_millis(120));
     }
 }

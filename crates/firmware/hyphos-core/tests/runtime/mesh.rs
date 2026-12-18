@@ -394,7 +394,7 @@ fn is_answer(response: &Response) -> bool {
 /* === Tests === */
 
 #[test]
-fn busy_node_answers_first_request() {
+fn busy_node_answers_every_call() {
     let _clock = clock();
     let mut leaf = BusyLeaf::new(100_001);
     let air = Air::new(move |request, arrivals| {
@@ -411,11 +411,48 @@ fn busy_node_answers_first_request() {
     drive(async {
         let workflow = async {
             Timer::after(Duration::from_millis(1_000)).await;
+            let before = air.borrow().sent.len();
             for id in 1..=DRAINING_CALLS {
-                let before = air.borrow().sent.len();
                 assert!(is_answer(&usb(&host, id, NodeId(100_001), node::Status.into()).await), "call {id}");
-                let requests = air.borrow().sent[before..].iter().filter(|(_, sent)| is_status(sent)).count();
-                assert_eq!(requests, 1, "call {id} must not repeat a request the node is still answering");
+            }
+            let requests = air.borrow().sent[before..].iter().filter(|(_, sent)| is_status(sent)).count();
+            // Only the first answer the node holds is asked for again.
+            assert!(requests <= DRAINING_CALLS as usize + 2, "{requests} requests for {DRAINING_CALLS} calls");
+        };
+        assert!(matches!(select(background, workflow).await, Either::Second(())));
+    });
+}
+
+#[test]
+fn lost_frame_retried_quickly() {
+    let _clock = clock();
+    let losing = Rc::new(Cell::new(false));
+    let lost = losing.clone();
+    let mut leaf = BusyLeaf::new(100_001);
+    let air = Air::new(move |request, arrivals| {
+        if request.destination == NodeId::BROADCAST {
+            arrivals.push_back(Arrival::packet(20, &leaf.leaf.response(request)));
+        } else if !lost.replace(false) {
+            leaf.hear(request, arrivals);
+        }
+    });
+    let (background, host) = gateway(Metered {
+        link: SimulatedLink::new(air),
+        duty: DutyCycle::new(100),
+    });
+    drive(async {
+        let workflow = async {
+            Timer::after(Duration::from_millis(1_000)).await;
+            // A node that just held its answers, then rested, is asked again as soon as one that never did.
+            for calls in [1, DRAINING_CALLS] {
+                for id in 1..=calls {
+                    assert!(is_answer(&usb(&host, id, NodeId(100_001), node::Status.into()).await), "call {id}");
+                }
+                Timer::after(Duration::from_millis(2_500)).await;
+                losing.set(true);
+                let started = Instant::now();
+                assert!(is_answer(&usb(&host, 1, NodeId(100_001), node::Status.into()).await));
+                assert!(started.elapsed() < Duration::from_millis(450), "{:?}", started.elapsed());
             }
         };
         assert!(matches!(select(background, workflow).await, Either::Second(())));

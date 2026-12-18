@@ -416,13 +416,16 @@ what the node reports. Neither gateway connection nor a cached roster
 entry guarantees a live radio exchange. `scan` reads that cached roster.
 
 For a registered node, an exhausted radio exchange returns `Unavailable`; an
-unsuccessful probe of an unknown ID returns `NotFound`. A node that has spent
-its duty cycle holds its answer until it may transmit, and hears nothing until
-then. The gateway therefore listens for 200 ms plus the longest such wait, about
-1.1 seconds in total, on each of three attempts 20 ms apart. A node that missed
-its last exchange gets 200 ms per attempt until it answers again, so one dead
-node refuses even 16 calls before the host's 20-second remote timeout; several
-nodes lost at once can exceed it. A malformed
+unsuccessful probe of an unknown ID returns `NotFound`. The gateway asks three
+times, 20 ms apart. The first attempt listens for 200 ms, so a lost frame is
+retried soon. A node that has spent its duty cycle holds its answer until it may
+transmit, and hears nothing until then, so retries listen for 200 ms plus the
+longest such hold, about 1.1 seconds in total. The first attempt does too while
+the node is holding its answers. A node that missed its last exchange gets 200 ms
+per attempt until it answers again, so one dead node refuses even 16 calls before
+the host's 20-second remote timeout; several nodes lost at once can exceed it.
+
+A malformed
 packet, or a request from another wire version, is discarded within the same
 receive window; unrelated packets do not restart its deadline. A radio driver
 failure ends that attempt, and the remaining attempts still run.

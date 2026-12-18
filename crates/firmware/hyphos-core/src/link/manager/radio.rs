@@ -276,7 +276,8 @@ impl<'a, L: Link> Radio<'a, L> {
             destination: scheduled.node,
             request_id,
         };
-        let policy = self.policy(&scheduled);
+        let started = Instant::now();
+        let policy = self.policy(&scheduled, started.as_millis());
         let response = self.exchange(route, scheduled.request.clone(), &mut cursor, policy, diagnostics).await;
         let now_ms = Instant::now().as_millis();
         let _ = self.state.core.mark_served(scheduled.node);
@@ -291,6 +292,7 @@ impl<'a, L: Link> Radio<'a, L> {
             return;
         };
         let _ = self.state.core.observe_cursor(scheduled.node, cursor.session, cursor.event, now_ms);
+        let _ = self.state.core.observe_answer_time(scheduled.node, started.elapsed() > INTERACTIVE.first_window);
         let override_response =
             observe_invocation_response(&mut self.state.core, scheduled.node, &scheduled.request, &response, now_ms, diagnostics);
         self.schedule_invocation_collection(scheduled.node, now_ms);
@@ -305,17 +307,25 @@ impl<'a, L: Link> Radio<'a, L> {
 
     /// How long to wait for an answer, and how often to ask.
     ///
-    /// A busy node spends its airtime, then holds each answer until it may transmit again, and hears nothing meanwhile:
-    /// asking again sooner only wastes airtime. A node that missed its last exchange has been quiet long enough to have
-    /// airtime again, so it gets the short window, which keeps a dead node from holding the radio. So does background
-    /// work, which goes to idle nodes.
-    fn policy(&self, scheduled: &ScheduledRequest) -> Policy {
+    /// A node that has spent its airtime holds each answer until it may transmit again, and hears nothing meanwhile, so
+    /// asking again sooner only wastes airtime. Retries therefore outlast the longest hold, and so does the first
+    /// attempt while the node is holding its answers. Otherwise a missing answer means a lost frame, and the first retry
+    /// follows soon. A node that missed its whole last exchange is probably gone: short windows keep it from occupying
+    /// the radio. Background work goes to idle nodes, which have airtime.
+    fn policy(&self, scheduled: &ScheduledRequest, now_ms: u64) -> Policy {
         if scheduled.priority >= Priority::MAINTENANCE {
             return self.state.background;
         }
         let mut policy = self.state.interactive;
-        if self.state.core.node(scheduled.node).is_some_and(|record| record.consecutive_failures == 0) {
-            policy.response_timeout += self.link.longest_answer();
+        let hold = self.link.longest_answer();
+        if let Some(record) = self.state.core.node(scheduled.node)
+            && record.consecutive_failures == 0
+        {
+            policy.retry_window += hold;
+            // Quiet for that long, a node has earned the airtime for any answer.
+            if record.answered_late && now_ms.saturating_sub(record.last_seen_ms) < hold.as_millis() {
+                policy.first_window += hold;
+            }
         }
         policy
     }
@@ -474,7 +484,7 @@ impl<'a, L: Link> Radio<'a, L> {
             if self.transmit(&packet, diagnostics).await.is_err() {
                 continue;
             }
-            let deadline = Instant::now() + policy.response_timeout;
+            let deadline = Instant::now() + if attempt == 0 { policy.first_window } else { policy.retry_window };
             loop {
                 let remaining = deadline.saturating_duration_since(Instant::now());
                 if remaining == Duration::MIN {
