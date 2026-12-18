@@ -24,7 +24,7 @@ env:
   CARGO_BUILD_JOBS: '6'
 jobs:
   tests_rust:
-    name: Library / ${{ matrix.display }} (${{ matrix.platform }})
+    name: Library (${{ matrix.platform }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 120
     env:
@@ -56,11 +56,11 @@ jobs:
     - name: Extract Output
       run: mise run ci:artifacts -- extract --archive target/ci/build-${{
         env.PROFILE }}-tests-${{ matrix.platform }}.tar.zst --profile ${{ env.PROFILE }}
-    - run: mise run test:rust:${{ matrix.layer }} --profile ${{ env.PROFILE }}
+    - run: mise run test --language rust --profile ${{ env.PROFILE }}
     - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
       if: always()
       with:
-        name: junit-rust-${{ matrix.layer }}-${{ matrix.platform }}
+        name: junit-rust-${{ matrix.platform }}
         path: target/tests/
         if-no-files-found: ignore
     - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
@@ -93,25 +93,5 @@ jobs:
         include:
         - platform: unix
           runner: ubuntu-latest
-          layer: unit
-          display: Unit
-        - platform: unix
-          runner: ubuntu-latest
-          layer: integration
-          display: Integration
-        - platform: unix
-          runner: ubuntu-latest
-          layer: acceptance
-          display: Acceptance
         - platform: windows
           runner: windows-latest
-          layer: unit
-          display: Unit
-        - platform: windows
-          runner: windows-latest
-          layer: integration
-          display: Integration
-        - platform: windows
-          runner: windows-latest
-          layer: acceptance
-          display: Acceptance

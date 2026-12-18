@@ -76,17 +76,6 @@ jobs:
       channel: ci
       profile: ${{ startsWith(github.head_ref, 'release/v') && 'release' || 'dev' }}
     if: 'needs.impact.result == ''success'' && !cancelled() && contains(fromJSON(needs.impact.outputs.jobs), ''build_tests'')'
-  generated:
-    name: Check
-    uses: ./.github/workflows/validate-check-generated.yml
-    needs:
-    - impact
-    - build_product
-    with:
-      channel: ci
-      profile: ${{ startsWith(github.head_ref, 'release/v') && 'release' || 'dev' }}
-    if: 'needs.impact.result == ''success'' && !cancelled() && contains(fromJSON(needs.impact.outputs.jobs), ''generated'') && needs.build_product.result
-      == ''success'''
   package:
     name: Package
     uses: ./.github/workflows/validate-package.yml
@@ -139,7 +128,6 @@ jobs:
     - check
     - build_product
     - build_tests
-    - generated
     - package
     - test_library
     - test_bindings

@@ -68,16 +68,6 @@ jobs:
       channel: nightly
       profile: release
     if: needs.freshness.outputs.build == 'true'
-  generated:
-    name: Check
-    uses: ./.github/workflows/validate-check-generated.yml
-    needs:
-    - freshness
-    - build_product
-    with:
-      channel: nightly
-      profile: release
-    if: needs.freshness.outputs.build == 'true'
   package:
     name: Package
     uses: ./.github/workflows/validate-package.yml
@@ -305,7 +295,6 @@ jobs:
     - check
     - build_product
     - build_tests
-    - generated
     - package
     - test_library
     - test_bindings

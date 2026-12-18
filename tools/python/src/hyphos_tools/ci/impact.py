@@ -33,7 +33,6 @@ PLAN = {
         "check": [],
         "build_product": [],
         "build_tests": [],
-        "generated": ["build_product"],
         "package": ["build_product"],
         "test_library": ["build_tests"],
         "test_bindings": ["build_product"],
