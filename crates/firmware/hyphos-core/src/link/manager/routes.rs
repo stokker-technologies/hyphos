@@ -27,7 +27,7 @@ use hyphos_protocol::{
         self as wire_node, EventId, InvocationId, InvocationSnapshot, InvocationState, LaneSet, NodeDescription, NodeId, NodeSummary,
         RequestId, SessionId,
     },
-    wire::{Event, Request},
+    wire::Request,
 };
 
 /* === Constants === */
@@ -389,10 +389,6 @@ impl<const NODES: usize, const QUEUED: usize> GatewayCore<NODES, QUEUED> {
         self.nodes.iter().flatten().count()
     }
 
-    pub fn records(&self) -> impl Iterator<Item = &NodeRecord> {
-        self.nodes.iter().flatten()
-    }
-
     #[must_use]
     pub fn contains(&self, node: NodeId) -> bool {
         self.node_index(node).is_some()
@@ -508,10 +504,6 @@ impl<const NODES: usize, const QUEUED: usize> GatewayCore<NODES, QUEUED> {
         Ok((record.session, record.acknowledged_event))
     }
 
-    pub fn observe_response(&mut self, node: NodeId, session: SessionId, event: Option<Event>, now_ms: u64) -> Result<bool, Error> {
-        self.observe_cursor(node, session, event.map_or(EventId(0), |event| event.id), now_ms)
-    }
-
     pub fn observe_cursor(&mut self, node: NodeId, session: SessionId, event: EventId, now_ms: u64) -> Result<bool, Error> {
         let interval = self.maintenance_interval_ms;
         let record = self.node_mut(node)?;
@@ -577,11 +569,6 @@ impl<const NODES: usize, const QUEUED: usize> GatewayCore<NODES, QUEUED> {
     /// Notes a host request, which holds a due discovery sweep back until the host goes quiet.
     pub const fn observe_host_request(&mut self, now_ms: u64) {
         self.discovery.host_active(now_ms);
-    }
-
-    #[must_use]
-    pub fn discovery_interval_ms(&self, now_ms: u64) -> u64 {
-        self.discovery.interval_ms(self.node_count(), now_ms)
     }
 
     pub fn defer_discovery(&mut self, now_ms: u64) {
@@ -678,7 +665,7 @@ fn maintenance_phase(node: NodeId, interval_ms: u64) -> u64 {
     u64::from(node.0).wrapping_mul(2_654_435_761).wrapping_rem(interval_ms)
 }
 
-/// The wait before the next poll of a node that has missed ailures polls in a row.
+/// The wait before the next poll of a node that has missed `failures` polls in a row.
 fn recheck_delay_ms(failures: u8, interval_ms: u64) -> u64 {
     let doublings = u32::from(failures.saturating_sub(1)).min(16);
     MAINTENANCE_RECHECK_MS.saturating_mul(1 << doublings).min(interval_ms)
@@ -917,23 +904,10 @@ mod tests {
         let node = NodeId(100_001);
         let mut coordinator = GatewayCore::<2, 2>::new(10_000);
         coordinator.register(description(node.0), 0).unwrap();
-        coordinator
-            .observe_response(
-                node,
-                SessionId(10),
-                Some(Event {
-                    id: EventId(9),
-                    payload: hyphos_protocol::wire::EventPayload::Invocation(hyphos_protocol::wire::InvocationEvent {
-                        invocation: InvocationId(1),
-                        state: hyphos_protocol::node::InvocationState::Stopped,
-                    }),
-                }),
-                5,
-            )
-            .unwrap();
+        coordinator.observe_cursor(node, SessionId(10), EventId(9), 5).unwrap();
         assert_eq!(coordinator.acknowledgement(node).unwrap().1, EventId(9));
 
-        assert!(coordinator.observe_response(node, SessionId(11), None, 10).unwrap());
+        assert!(coordinator.observe_cursor(node, SessionId(11), EventId(0), 10).unwrap());
         assert_eq!(coordinator.acknowledgement(node).unwrap(), (SessionId(11), EventId(0)));
     }
 
@@ -1108,10 +1082,13 @@ mod tests {
 
         // The settling window keeps searching so a batch powered together
         // enrolls without waiting a settled interval each.
-        assert_eq!(coordinator.discovery_interval_ms(DISCOVERY_SETTLE_WINDOW_MS - 1), DISCOVERY_SEARCH_INTERVAL_MS);
+        assert_eq!(
+            coordinator.discovery.interval_ms(coordinator.node_count(), DISCOVERY_SETTLE_WINDOW_MS - 1),
+            DISCOVERY_SEARCH_INTERVAL_MS
+        );
 
         let settled = DISCOVERY_SETTLE_WINDOW_MS;
-        assert_eq!(coordinator.discovery_interval_ms(settled), DISCOVERY_SETTLED_INTERVAL_MS);
+        assert_eq!(coordinator.discovery.interval_ms(coordinator.node_count(), settled), DISCOVERY_SETTLED_INTERVAL_MS);
         coordinator.defer_discovery(settled);
         assert!(!coordinator.due_discovery(settled + DISCOVERY_SETTLED_INTERVAL_MS - 1));
         assert!(coordinator.due_discovery(settled + DISCOVERY_SETTLED_INTERVAL_MS));
@@ -1123,15 +1100,15 @@ mod tests {
         let mut coordinator = GatewayCore::<2, 4>::new(30_000);
         coordinator.register(description(100_001), 0).unwrap();
         let settled = DISCOVERY_SETTLE_WINDOW_MS;
-        assert_eq!(coordinator.discovery_interval_ms(settled), DISCOVERY_SETTLED_INTERVAL_MS);
+        assert_eq!(coordinator.discovery.interval_ms(coordinator.node_count(), settled), DISCOVERY_SETTLED_INTERVAL_MS);
 
         coordinator.register(description(100_002), settled).unwrap();
-        assert_eq!(coordinator.discovery_interval_ms(settled), DISCOVERY_SEARCH_INTERVAL_MS);
+        assert_eq!(coordinator.discovery.interval_ms(coordinator.node_count(), settled), DISCOVERY_SEARCH_INTERVAL_MS);
 
         // A refreshed description is not a new enrollment.
         let reopened = settled + DISCOVERY_SETTLE_WINDOW_MS;
         coordinator.register(description(100_002), reopened).unwrap();
-        assert_eq!(coordinator.discovery_interval_ms(reopened), DISCOVERY_SETTLED_INTERVAL_MS);
+        assert_eq!(coordinator.discovery.interval_ms(coordinator.node_count(), reopened), DISCOVERY_SETTLED_INTERVAL_MS);
     }
 
     #[test]
@@ -1277,7 +1254,7 @@ mod tests {
         // and the discovery search window reopens for it.
         coordinator.register(description(node.0), now_ms).unwrap();
         assert!(coordinator.contains(node));
-        assert_eq!(coordinator.discovery_interval_ms(now_ms), DISCOVERY_SEARCH_INTERVAL_MS);
+        assert_eq!(coordinator.discovery.interval_ms(coordinator.node_count(), now_ms), DISCOVERY_SEARCH_INTERVAL_MS);
     }
 
     #[test]
