@@ -29,6 +29,7 @@ hyphos = { workspace = true, features = ["host"] }
 thiserror = { workspace = true }
 
 # Logging
+tracing-subscriber = { workspace = true }
 
 # Utilities
 
