@@ -7,7 +7,7 @@
  * ***
  */
 
-// The 2.4" TFT FeatherWing V2 (Adafruit 3315): its wiring and peripheral declaration, its ILI9341 panel and TSC2007
+// The 2.4" TFT FeatherWing V2 (Adafruit 3315): its peripheral declaration, its ILI9341 panel and TSC2007
 // touch driver, and on the RP2040 the pads and bus devices it runs on.
 
 /* === Modules === */
@@ -37,7 +37,6 @@ use sky_ili9341::{AsyncBuilder, AsyncDisplay, AsyncSpiInterface, ColorOrder, Ori
 
 // Local Imports
 use crate::display::{self, Controls, Layout, Metrics, Panel, Screen, Theme};
-use crate::hardware::{HardwareError, Idle, Reservation};
 use hyphos_core::peripheral::{Capabilities, Claim, Electrical, Level, Role};
 use hyphos_protocol::contract::Metadata;
 
@@ -46,17 +45,20 @@ use hyphos_protocol::contract::Metadata;
 /// Adafruit product 3315, standard jumpers.
 pub const METADATA: Metadata = Metadata::new("adafruit.tft_featherwing_v2", "2.4\" TFT FeatherWing V2");
 
+const SELECT: Role = Role::D9;
+const DATA_COMMAND: Role = Role::D10;
+
 /// TFT select (D9) and SD select (D5) stay deasserted by pull-ups; the touch IRQ (D6) is pulled up; data/command (D10)
 /// floats until the panel drives it. The TSC2007 touch controller answers on `0x48`.
 pub const CLAIMS: &[Claim] = &[
     Claim::Spi,
     Claim::Pin {
-        role: Role::D9,
+        role: SELECT,
         safe: Level::PullUp,
         needs: Capabilities::DIGITAL,
     },
     Claim::Pin {
-        role: Role::D10,
+        role: DATA_COMMAND,
         safe: Level::HighImpedance,
         needs: Capabilities::DIGITAL,
     },
@@ -70,7 +72,7 @@ pub const CLAIMS: &[Claim] = &[
         safe: Level::PullUp,
         needs: Capabilities::DIGITAL,
     },
-    Claim::I2c { address: 0x48 },
+    Claim::I2c { address: TOUCH_ADDRESS },
 ];
 
 pub const ELECTRICAL: Electrical = Electrical::LOGIC_3V3.drawing(100);
@@ -105,17 +107,6 @@ const THEME: Theme<Rgb565> = Theme {
 /// The wing as a peripheral.
 pub struct TftFeatherWing;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct TftV2 {
-    pub cs: u8,
-
-    pub dc: u8,
-
-    pub touch_irq: u8,
-
-    pub sd_cs: u8,
-}
-
 /// A band of the screen drawn straight into a borrowed buffer in the panel's wire order, so it is sent as drawn and
 /// never copied. On the device the buffer is a static, kept out of the screen task's stack and future.
 pub struct Band<'a> {
@@ -143,23 +134,6 @@ struct NoReset;
 /* === Traits === */
 
 /* === Implementations === */
-
-impl TftV2 {
-    #[must_use]
-    pub const fn standard() -> Self {
-        Self { cs: 9, dc: 10, touch_irq: 6, sd_cs: 5 }
-    }
-}
-
-impl TftV2 {
-    pub(crate) fn reserve(self, reservation: &mut Reservation) -> Result<(), HardwareError> {
-        reservation.pin(self.cs, Idle::PullUp)?;
-        reservation.pin(self.dc, Idle::HighImpedance)?;
-        reservation.pin(self.touch_irq, Idle::PullUp)?;
-        reservation.pin(self.sd_cs, Idle::PullUp)?;
-        reservation.i2c_address(0x48)
-    }
-}
 
 impl<'a> Band<'a> {
     fn new(pixels: &'a mut [u8; BAND_BYTES], y: usize) -> Self {
@@ -367,7 +341,7 @@ mod rp2040 {
     use static_cell::ConstStaticCell;
 
     // Local Imports
-    use super::{BAND_BYTES, CLAIMS, ELECTRICAL, Ili9341, MAXIMUM_SPI_FREQUENCY_HZ, METADATA, TftFeatherWing, TftV2};
+    use super::{BAND_BYTES, CLAIMS, DATA_COMMAND, ELECTRICAL, Ili9341, MAXIMUM_SPI_FREQUENCY_HZ, METADATA, SELECT, TftFeatherWing};
     use crate::{
         I2cBus, SpiBus,
         bus::{HybridAsyncSpi, PolledI2cDevice, SpiDeviceWithConfig},
@@ -410,11 +384,11 @@ mod rp2040 {
     /* === Implementations === */
 
     impl TftResources {
-        pub(crate) fn new(header: &mut Header, wiring: TftV2, spi: &'static SpiBus, i2c: &'static I2cBus) -> Self {
+        pub(crate) fn new(header: &mut Header, spi: &'static SpiBus, i2c: &'static I2cBus) -> Self {
             // SD CS and touch IRQ remain permanently idled in the header owner.
             Self {
-                cs: header.take(wiring.cs),
-                dc: header.take(wiring.dc),
+                cs: header.take(SELECT),
+                dc: header.take(DATA_COMMAND),
                 i2c,
                 spi,
             }
