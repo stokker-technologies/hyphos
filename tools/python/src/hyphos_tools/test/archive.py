@@ -108,7 +108,7 @@ def binaries(directory: Path, profile: str) -> dict[str, str]:
 def require(directory: Path, profile: str) -> Path:
     path = location(directory, profile)
     if not path.is_file() or path.stat().st_size == 0:
-        raise policy.TestError(f"missing {profile} nextest archive; run the build task first")
+        raise policy.TestError(f"missing {profile} nextest archive; run `mise run build -- --artifact tests --profile {profile}` first")
     return path
 
 
@@ -119,27 +119,26 @@ def install_wheels(directory: Path, profile: str, native: str | None = None) -> 
     names = [path.name.split("-", 1)[0].replace("_", "-").lower() for path in wheels]
     if len(names) != len(set(names)):
         raise policy.TestError("ambiguous built wheels across selected native/any outputs")
-    if any(root.is_dir() for root in roots) and not wheels:
-        raise policy.TestError("missing built wheels in the selected profile/target")
-    if wheels:
-        subprocess.run(
-            [
-                "uv",
-                "pip",
-                "install",
-                "--python",
-                sys.executable,
-                "--no-deps",
-                "--reinstall",
-                *map(str, wheels),
-            ],
-            stdin=sys.stdin,
-            stdout=sys.stdout,
-            stderr=sys.stderr,
-            creationflags=spawn_flags(),
-            cwd=directory,
-            check=True,
-        )
+    if not wheels:
+        raise policy.TestError(f"missing {profile} wheels; run `mise run build -- --profile {profile}` first")
+    subprocess.run(
+        [
+            "uv",
+            "pip",
+            "install",
+            "--python",
+            sys.executable,
+            "--no-deps",
+            "--reinstall",
+            *map(str, wheels),
+        ],
+        stdin=sys.stdin,
+        stdout=sys.stdout,
+        stderr=sys.stderr,
+        creationflags=spawn_flags(),
+        cwd=directory,
+        check=True,
+    )
 
 
 def stamp(directory: Path, profile: str, files: Sequence[str]) -> None:
@@ -172,7 +171,7 @@ def fixtures(directory: Path, profile: str) -> None:
 
 def main(arguments: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Validate Existing Test Inputs")
-    parser.add_argument("--profile", choices=policy.PROFILES, default="dev")
+    parser.add_argument("--profile", choices=paths.PROFILES, default="dev")
     parser.add_argument("--install-wheels", action="store_true")
     parser.add_argument("--target")
     options = parser.parse_args(arguments)

@@ -28,8 +28,6 @@ from . import policy
 
 # === Constants === #
 
-TRACES = Path("target/traces")
-
 # === Types === #
 
 # === Classes === #
@@ -61,16 +59,6 @@ class Case:
 
 
 # === Public Functions === #
-
-
-def native_directory(root: Path, relative: Path) -> Path:
-    path = root / relative
-    if not path.resolve().is_relative_to(root.resolve()):
-        raise policy.TestError("native report directory escapes the repository")
-    if any(item.is_symlink() or item.is_junction() for item in (path, *path.parents) if item.is_relative_to(root)):
-        raise policy.TestError("native report directory must not contain links")
-    path.mkdir(parents=True, exist_ok=True)
-    return path.resolve()
 
 
 def location(directory: Path, profile: str, key: str) -> Path:

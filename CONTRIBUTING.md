@@ -15,7 +15,7 @@ lists the public entry points; selections follow `--`:
 | `mise run check -- --language rust` | Check one language, or `--language repository` for configuration only |
 | `mise run build -- --profile dev` | Build shipping binaries, wheels, and Linux firmware |
 | `mise run build -- --artifact tests` | Build the independent Rust test archive |
-| `mise run test` | Run Rust unit, integration, acceptance, and Python acceptance and integration lanes |
+| `mise run test` | Run every Rust and Python test lane over the two builds above, then name the lanes that failed |
 | `mise run test -- --language rust --layer unit` | Run one language and layer |
 | `mise run package -- --profile dev` | Assemble existing CLI, wheel, and firmware artifacts |
 
@@ -53,9 +53,8 @@ outputs; test lanes receive the matching archive and Product artifacts they requ
 independently of Tests. Linux Product also
 cross-compiles all four shipped RP2040 firmware images.
 
-Product uses Cargo's default `dev` or `release` profile, Bench uses default
-`bench`, and Tests use default unoptimized `test`
-in both graph profiles. The requested graph profile still names the artifacts
+Product uses Cargo's default `dev` or `release` profile, and Tests use
+default unoptimized `test` in both graph profiles. The requested graph profile still names the artifacts
 and reports. Workspace and package compiler-profile overrides are absent.
 
 Ordinary CI and local validation use shipping features. The optional local
