@@ -276,7 +276,7 @@ impl<'a, L: Link> Radio<'a, L> {
             destination: scheduled.node,
             request_id,
         };
-        let policy = if scheduled.priority >= Priority::MAINTENANCE { self.state.background } else { self.state.interactive };
+        let policy = self.policy(&scheduled);
         let response = self.exchange(route, scheduled.request.clone(), &mut cursor, policy, diagnostics).await;
         let now_ms = Instant::now().as_millis();
         let _ = self.state.core.mark_served(scheduled.node);
@@ -301,6 +301,23 @@ impl<'a, L: Link> Radio<'a, L> {
         if let Some(reply) = scheduled.reply {
             ports.reply(reply, override_response.unwrap_or(response)).await;
         }
+    }
+
+    /// How long to wait for an answer, and how often to ask.
+    ///
+    /// A busy node spends its airtime, then holds each answer until it may transmit again, and hears nothing meanwhile:
+    /// asking again sooner only wastes airtime. A node that missed its last exchange has been quiet long enough to have
+    /// airtime again, so it gets the short window, which keeps a dead node from holding the radio. So does background
+    /// work, which goes to idle nodes.
+    fn policy(&self, scheduled: &ScheduledRequest) -> Policy {
+        if scheduled.priority >= Priority::MAINTENANCE {
+            return self.state.background;
+        }
+        let mut policy = self.state.interactive;
+        if self.state.core.node(scheduled.node).is_some_and(|record| record.consecutive_failures == 0) {
+            policy.response_timeout += self.link.longest_answer();
+        }
+        policy
     }
 
     async fn service_discovery<R: Node + 'static>(

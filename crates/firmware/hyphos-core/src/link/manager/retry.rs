@@ -24,6 +24,7 @@ use embassy_time::Duration;
 
 /* === Constants === */
 
+// Both windows fit a node that may transmit at once; `Radio::policy` adds the wait of one that spent its airtime.
 pub const INTERACTIVE: Policy = Policy {
     attempts: 3,
     response_timeout: Duration::from_millis(200),
