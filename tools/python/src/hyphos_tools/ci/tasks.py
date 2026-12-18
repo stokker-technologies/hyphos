@@ -103,6 +103,7 @@ def main(arguments: list[str] | None = None) -> int:
         selected = plan(options.operation, options)
     except ValueError as error:
         parser.error(str(error))
+    failed = []
     for task, *task_arguments in selected:
         command = ["mise", "run", task, "--", *task_arguments]
         print(shlex.join(command), flush=True)
@@ -112,8 +113,10 @@ def main(arguments: list[str] | None = None) -> int:
             command, stdin=sys.stdin, stdout=sys.stdout, stderr=sys.stderr, check=False, creationflags=spawn_flags()
         ).returncode
         if status:
-            return status
-    return 0
+            failed.append(task)
+    if failed:
+        print(f"Failed: {', '.join(failed)}", file=sys.stderr)
+    return int(bool(failed))
 
 
 # === Private Functions === #

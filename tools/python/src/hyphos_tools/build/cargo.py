@@ -59,7 +59,7 @@ def archive(directory: Path, profile: str, extra: Sequence[str] = ()) -> Path:
     from ..test import archive as reader
     from ..test import policy
 
-    if profile not in policy.PROFILES:
+    if profile not in paths.PROFILES:
         raise policy.TestError("unknown build profile")
     path = reader.location(directory, profile)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -116,7 +116,7 @@ def focused(directory: Path, operation: str, arguments: Sequence[str]) -> int:
             profile = compiler_arguments[index + 1]
         elif argument.startswith("--profile="):
             profile = argument.partition("=")[2]
-    if profile is not None and profile not in ("dev", "release", "test", "bench"):
+    if profile is not None and profile not in ("dev", "release", "test"):
         raise ValueError("focused compilation requires a canonical Cargo profile")
     if operation == "test" and ("--release" in compiler_arguments or profile not in (None, "test")):
         raise ValueError("focused tests use Cargo's default test profile")
