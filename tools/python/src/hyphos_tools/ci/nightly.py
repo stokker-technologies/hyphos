@@ -37,7 +37,7 @@ from ..release import registry
 def report(directory: Path, results: dict) -> None:
     # Read The Published Nightly And Its Source.
     settings = policy.policy(directory, "release")
-    release = registry.document(settings, "releases/tags/nightly", channel=True)
+    release = registry.document(settings, "releases/tags/nightly")
     sha = os.environ["GITHUB_SHA"]
     identifier = os.environ["GITHUB_RUN_ID"]
     if not release or registry.remote_tag(settings, "nightly") != sha:
@@ -53,7 +53,7 @@ def report(directory: Path, results: dict) -> None:
     lines = ["", "### Suite Results", "", "| Suite | Result |", "| --- | --- |"]
     lines.extend(f"| {name.replace('_', ' ').title()} | {job['result']} |" for name, job in results.items())
     lines.extend(["", f"[Pipeline Results]({url})", ""])
-    registry.document(settings, f"releases/{release['id']}", "PATCH", {"body": body + "\n".join(lines)}, channel=True)
+    registry.document(settings, f"releases/{release['id']}", "PATCH", {"body": body + "\n".join(lines)})
 
 
 def main() -> None:

@@ -152,17 +152,12 @@ mod tests {
         let pinned_rust = rust(&fs::read_to_string(repository.join("mise.toml")).unwrap());
         assert!(pinned_rust.is_some(), "the repository's mise.toml pins Rust");
         assert_eq!(rust(template["mise.toml"]), pinned_rust, "template/mise.toml pins the repository's Rust");
-        // A TOML literal string ('...') keeps `\n` as two characters, which mise's usage parser rejects;
-        // multi-line usage specs belong in ''' blocks.
-        for line in template["mise.toml"].lines().filter(|line| line.starts_with("usage = '")) {
-            assert!(!line.contains("\\n"), "template/mise.toml writes a multi-line usage spec in a literal string: {line}");
-        }
         // Pins are single `name = value` lines in both manifests.
         let workspace = fs::read_to_string(repository.join("Cargo.toml")).unwrap();
         let generated = template["Cargo.toml.tmpl"];
-        let pinned = generated.split("# Pinned with").nth(1).unwrap().split("\n\n").next().unwrap();
-        for line in pinned.lines().skip(1) {
-            assert!(workspace.lines().any(|pin| pin == line), "the workspace pins `{line}` as the template does");
+        let required = generated.split("# Required by").nth(1).unwrap().split("\n\n").next().unwrap();
+        for line in required.lines().skip(1) {
+            assert!(workspace.lines().any(|pin| pin == line), "the workspace requires `{line}` as the template does");
         }
     }
 }

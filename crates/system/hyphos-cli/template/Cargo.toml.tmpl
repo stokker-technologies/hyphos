@@ -2,8 +2,8 @@
 #
 # `board/` and the starter nodes in `nodes/` are copies of the Hyphos Feather RP2040 RFM95 example: change them to
 # match your hardware. Each folder in `nodes/` is one node with its own RP2040 image; copy one to add a node.
-# The third-party versions below are the ones that Hyphos {{version}} builds and tests with; move them together
-# when you move Hyphos.
+# The third-party requirements below are the ones Hyphos {{version}} uses; move them together when you move Hyphos.
+# Commit the Cargo.lock that the first build writes: it keeps the exact versions.
 
 [workspace]
 resolver = "3"
@@ -18,16 +18,16 @@ license = "Apache-2.0"
 repository = "https://example.invalid/{{name}}"
 
 [workspace.dependencies]
-# Hyphos
-hyphos = { version = "{{version}}", default-features = false }
-hyphos-build = "{{version}}"
-hyphos-core = "{{version}}"
-hyphos-protocol = "{{version}}"
+# Hyphos, exactly the release that mise.toml installs the `hyphos` command from
+hyphos = { version = "={{version}}", default-features = false }
+hyphos-build = "={{version}}"
+hyphos-core = "={{version}}"
+hyphos-protocol = "={{version}}"
 
 # This workspace
 hyphos-board-feather-rp2040 = { path = "board" }
 
-# Pinned with Hyphos {{version}}
+# Required by Hyphos {{version}}
 cortex-m-rt = "0.7"
 critical-section = { version = "1.2" }
 defmt = "1.0"
