@@ -19,6 +19,7 @@
 use std::{
     collections::HashMap,
     future::pending,
+    io::ErrorKind,
     sync::{Arc, atomic::AtomicU64},
     time::Duration,
 };
@@ -219,24 +220,33 @@ async fn open_serial_stream(path: &str) -> Result<tokio_serial::SerialStream> {
     loop {
         attempts_left -= 1;
         let owned = path.to_owned();
-        let outcome = tokio::task::spawn_blocking(move || tokio_serial::new(&owned, 115_200).open_native_async())
-            .await
-            .map_err(|error| Error::Device(format!("opening USB port {path}: serial open task failed: {error}")))?;
+        let outcome = tokio::task::spawn_blocking(move || {
+            tokio_serial::new(&owned, 115_200).open_native_async().map_err(|error| (open_failure(&owned, &error), error))
+        })
+        .await
+        .map_err(|error| Error::Device(format!("opening USB port {path}: serial open task failed: {error}")))?;
         match outcome {
             Ok(stream) => return Ok(stream),
-            Err(error) if attempts_left > 0 && is_exclusive_open_race(&error) => {
+            Err((ErrorKind::NotFound, _)) => return Err(Error::DeviceNotFound),
+            // Another process, or this one's last connection, may still be releasing the port.
+            Err((ErrorKind::PermissionDenied, error)) if attempts_left > 0 => {
                 tracing::debug!(port = path, %error, attempts_left, "retrying exclusive USB open");
                 tokio::time::sleep(EXCLUSIVE_OPEN_RETRY_DELAY).await;
             }
-            Err(error) => return Err(Error::Device(format!("opening USB port {path}: {error}"))),
+            Err((_, error)) => return Err(Error::Device(format!("opening USB port {path}: {error}"))),
         }
     }
 }
 
-fn is_exclusive_open_race(error: &tokio_serial::Error) -> bool {
-    matches!(error.kind(), tokio_serial::ErrorKind::NoDevice | tokio_serial::ErrorKind::Io(std::io::ErrorKind::PermissionDenied)) || {
-        let message = error.to_string().to_ascii_lowercase();
-        message.contains("access is denied") || message.contains("permission denied")
+/// Why a port failed to open, from error kinds alone: messages follow the system's language.
+fn open_failure(path: &str, error: &tokio_serial::Error) -> ErrorKind {
+    match error.kind() {
+        tokio_serial::ErrorKind::Io(kind) => kind,
+        // Windows reports a missing port and one another process holds as the same kind, so ask the system which it is.
+        tokio_serial::ErrorKind::NoDevice if cfg!(windows) => {
+            std::fs::File::open(format!(r"\\.\{path}")).map_or_else(|error| error.kind(), |_| ErrorKind::PermissionDenied)
+        }
+        _ => ErrorKind::Other,
     }
 }
 
@@ -418,30 +428,16 @@ mod tests {
         assert_eq!(allocate_request_id(&mut wrapped, occupied), RequestId(1));
     }
 
+    #[tokio::test]
+    async fn missing_port_not_found() {
+        assert!(matches!(open_serial_stream("hyphos-missing-port").await, Err(Error::DeviceNotFound)));
+    }
+
     #[test]
-    fn exclusive_open_locale() {
-        let windows_access_denied = tokio_serial::Error::new(tokio_serial::ErrorKind::NoDevice, "Access is denied.");
-        assert!(is_exclusive_open_race(&windows_access_denied));
-
-        // A non-English Windows install renders the same `ERROR_ACCESS_DENIED`
-        // through a localized message; matching on `kind()` is what actually
-        // catches this, not the (here, Italian) text.
-        let windows_access_denied_localized = tokio_serial::Error::new(tokio_serial::ErrorKind::NoDevice, "Accesso negato.");
-        assert!(is_exclusive_open_race(&windows_access_denied_localized));
-
-        let unix_permission_denied =
-            tokio_serial::Error::new(tokio_serial::ErrorKind::Io(std::io::ErrorKind::PermissionDenied), "Permission denied (os error 13)");
-        assert!(is_exclusive_open_race(&unix_permission_denied));
-
-        // Windows folds a plain missing device into the very same `NoDevice`
-        // kind as `ERROR_ACCESS_DENIED` -- there is no locale-independent way
-        // to tell them apart, so this is retried too. The accepted price is a
-        // few hundred milliseconds before the correct error surfaces, not a
-        // hang; see `is_exclusive_open_race`'s doc comment.
-        let windows_missing = tokio_serial::Error::new(tokio_serial::ErrorKind::NoDevice, "The system cannot find the file specified.");
-        assert!(is_exclusive_open_race(&windows_missing));
-
-        let unrelated_failure = tokio_serial::Error::new(tokio_serial::ErrorKind::InvalidInput, "invalid baud rate");
-        assert!(!is_exclusive_open_race(&unrelated_failure));
+    fn open_failures_by_kind() {
+        let denied = tokio_serial::Error::new(tokio_serial::ErrorKind::Io(ErrorKind::PermissionDenied), "Permesso negato");
+        assert_eq!(open_failure("port", &denied), ErrorKind::PermissionDenied);
+        let invalid = tokio_serial::Error::new(tokio_serial::ErrorKind::InvalidInput, "permission denied");
+        assert_eq!(open_failure("port", &invalid), ErrorKind::Other);
     }
 }

@@ -110,7 +110,7 @@ def main() -> None:
     parser.add_argument("operation", choices=("pack", "extract"))
     parser.add_argument("--archive", type=Path, required=True)
     parser.add_argument("--paths")
-    parser.add_argument("--profile", choices=("dev", "release", "bench"), default="dev")
+    parser.add_argument("--profile", choices=("dev", "release"), default="dev")
     parser.add_argument("--target", choices=("native", "any"), default="native")
     options = parser.parse_args()
     if options.operation == "pack":

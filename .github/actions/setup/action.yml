@@ -30,18 +30,6 @@ inputs:
     required: false
     default: ""
 outputs:
-  bench_baselines-path:
-    description: Resolved bench_baselines path
-    value: ${{ steps.native.outputs.bench_baselines-path }}
-  bench_baselines-cache-hit:
-    description: Observed bench_baselines cache-hit
-    value: ${{ steps.bench_baselines.outputs.cache-hit }}
-  bench_baselines-cache-primary-key:
-    description: Observed bench_baselines cache-primary-key
-    value: ${{ steps.bench_baselines.outputs.cache-primary-key }}
-  bench_baselines-outcome:
-    description: Observed bench_baselines outcome
-    value: ${{ steps.bench_baselines.outcome }}
   cargo_downloads-path:
     description: Resolved cargo_downloads path
     value: ${{ steps.native.outputs.cargo_downloads-path }}
@@ -66,18 +54,6 @@ outputs:
   mise-outcome:
     description: Observed mise outcome
     value: ${{ steps.mise.outcome }}
-  pnpm-path:
-    description: Resolved pnpm path
-    value: ${{ steps.native.outputs.pnpm-path }}
-  pnpm-cache-hit:
-    description: Observed pnpm cache-hit
-    value: ${{ steps.pnpm.outputs.cache-hit }}
-  pnpm-cache-primary-key:
-    description: Observed pnpm cache-primary-key
-    value: ${{ steps.pnpm.outputs.cache-primary-key }}
-  pnpm-outcome:
-    description: Observed pnpm outcome
-    value: ${{ steps.pnpm.outcome }}
   sccache-path:
     description: Resolved sccache path
     value: ${{ steps.native.outputs.sccache-path }}
@@ -116,14 +92,6 @@ runs:
       CACHE_PLAN: ${{ inputs.caches }}
       COMPILER_CACHE_BACKEND: ${{ inputs.cache-backend }}
       COMPILER_CACHE_MODE: ${{ inputs.cache-mode }}
-  - id: bench_baselines
-    name: Cache / bench-baselines
-    if: steps.native.outputs.bench_baselines-path != ''
-    uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
-    with:
-      path: ${{ steps.native.outputs.bench_baselines-path }}
-      key: ${{ steps.native.outputs.bench_baselines-key }}
-      restore-keys: ${{ steps.native.outputs.bench_baselines-restore-keys }}
   - id: cargo_downloads
     name: Cache / Cargo
     if: steps.native.outputs.cargo_downloads-path != ''
@@ -140,14 +108,6 @@ runs:
       path: ${{ steps.native.outputs.mise-path }}
       key: ${{ steps.native.outputs.mise-key }}
       restore-keys: ${{ steps.native.outputs.mise-restore-keys }}
-  - id: pnpm
-    name: Cache / PNPM
-    if: steps.native.outputs.pnpm-path != ''
-    uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
-    with:
-      path: ${{ steps.native.outputs.pnpm-path }}
-      key: ${{ steps.native.outputs.pnpm-key }}
-      restore-keys: ${{ steps.native.outputs.pnpm-restore-keys }}
   - id: sccache
     name: Cache / Compiler
     if: steps.native.outputs.sccache-path != ''

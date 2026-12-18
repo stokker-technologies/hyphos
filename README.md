@@ -165,13 +165,13 @@ Inside an async application using the `hyphos` crate:
 use hyphos::prelude::*;
 use std::time::Duration;
 
-let devices = hyphos::discover_identifier(kinds::SIDECAR).await?;
+let devices = hyphos::discover_identifier("hyphos.sidecar").await?;
 let device = devices.first().ok_or(hyphos::Error::DeviceNotFound)?;
-let ConnectedNode::Sidecar(sidecar) = device.connect().await? else {
+let ConnectedNode::Generic(sidecar) = device.connect().await? else {
     unreachable!("discovery rechecks the node kind")
 };
 
-let invocation = sidecar.pulse_gpio(AuxGpioId(1), Duration::from_millis(250)).await?;
+let invocation = sidecar.pulse_aux_gpio(AuxGpioId(1), Duration::from_millis(250)).await?;
 let result = invocation.completed().await?;
 assert!(result.cleanup_error.is_none());
 ```
@@ -188,6 +188,7 @@ Built-in images target Feather RP2040 boards with RFM95 radios:
 | Gateway | TFT FeatherWing V2 | USB attachment and LoRa coordination |
 | Rotator | Motor FeatherWing | Two stepper axes |
 | Sidecar | OLED FeatherWing | Two independent GPIOs on D11 and D12 |
+| Blink | None | Onboard red LED; the starter node of `hyphos new` |
 
 #### Examples
 
@@ -198,8 +199,8 @@ mise run build --profile dev
 mise run package --profile dev
 ```
 
-`target/package/dev/linux-x86_64/rust/firmware/hyphos-firmware-feather-rp2040.zip` contains all
-three UF2 images, their matching ELF files in `debug/`, flashing instructions,
+`target/package/dev/linux-x86_64/rust/firmware/hyphos-firmware-feather-rp2040.zip` contains
+the UF2 images, their matching ELF files in `debug/`, flashing instructions,
 and the Apache-2.0 license.
 Individual UF2s also remain in `target/package/dev/linux-x86_64/rust/firmware/` for local use. Packaging
 consumes the existing build; it does not compile firmware again.
@@ -219,8 +220,25 @@ before updating boards across a protocol change.
 ## Quick Start
 
 Hyphos is pre-1.0. Linux and Windows have native CI coverage; Linux also
-builds the RP2040 firmware. Start from source with the pinned toolchain and
-[mise](https://mise.jdx.dev).
+builds the RP2040 firmware. Every path below needs only
+[mise](https://mise.jdx.dev), which installs the pinned tools.
+
+### Write Your Own Nodes
+
+`hyphos new` creates a firmware workspace with a blink node, a gateway, and
+the board support they use. This runs it from the latest release without a checkout:
+
+```sh
+mise x 'github:stokker-technologies/hyphos[asset_pattern=hyphos-cli-*]' -- hyphos new my-firmware
+cd my-firmware
+mise trust && mise install
+mise run test
+mise run build
+```
+
+The generated README continues with flashing a board and calling the node.
+
+### Work From Source
 
 Linux Rust packaging needs `pkg-config` and the libudev development headers.
 On Debian or Ubuntu, install them with
@@ -269,11 +287,11 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for setup, validation, and pull requests.
 Hyphos is developed by [Stokker Technologies](https://github.com/stokker-technologies).
 
 Hyphos is in active development before 1.0. Pin the revision you use and
-expect API changes before 1.0. The wire protocol is version **23** and requires
-an exact match between host software and every participating board.
+expect API changes before 1.0. The wire protocol requires
+an exact version match between host software and every participating board.
 
 Native Linux and Windows CI validates host behavior and wheel imports. Linux
-cross-compiles all three firmware images. These checks do not establish
+cross-compiles every firmware image. These checks do not establish
 physical RF or electrical behavior, and macOS is not certified by CI.
 
 Stable releases provide [CLI and firmware downloads](https://github.com/stokker-technologies/hyphos/releases),
