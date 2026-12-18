@@ -155,11 +155,15 @@ impl<L: Link> Transceiver<L> {
         self.link.send_timing()
     }
 
+    /// Receives the next envelope. Only the responder answers rejections, so here one costs its own packet, not the
+    /// rest of the window.
     pub async fn receive_timeout(&mut self, duration: Duration) -> Result<Envelope, Error> {
-        match self.receive_frame_timeout(duration).await? {
-            Frame::Envelope(envelope) => Ok(envelope),
-            // Only The Responder Answers Rejections; Every Other Listener Treats Them As A Bad Packet.
-            Frame::Rejected { .. } => Err(Error::Packet),
+        let deadline = Instant::now() + duration;
+        loop {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if let Frame::Envelope(envelope) = self.receive_frame_timeout(remaining).await? {
+                return Ok(envelope);
+            }
         }
     }
 

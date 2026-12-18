@@ -18,11 +18,10 @@
 // Standard Library Imports
 
 // Third Party Imports
-use clap::Args as ClapArgs;
 
 // Local Imports
-use crate::{error::Result, node_action};
-use hyphos::NodeHandle;
+use crate::{boot::Target, error::Result, node_action};
+use hyphos::GatewayNode;
 
 /* === Constants === */
 
@@ -32,9 +31,6 @@ use hyphos::NodeHandle;
 
 /* === Structs === */
 
-#[derive(Debug, ClapArgs)]
-pub(crate) struct Args {}
-
 /* === Enums === */
 
 /* === Traits === */
@@ -43,9 +39,11 @@ pub(crate) struct Args {}
 
 /* === Public Functions === */
 
-pub(crate) async fn run(node: &NodeHandle, _args: Args) -> Result<()> {
-    let gateway = hyphos::GatewayNode::from_handle(node.clone()).await?;
-    let nodes = gateway.scan().await?;
+pub(crate) async fn run(target: &Target) -> Result<()> {
+    if target.addresses_remote() {
+        return Err(hyphos::Error::InvalidArgument("nodes lists the attached gateway's nodes; --node is not supported").into());
+    }
+    let nodes = GatewayNode::connect(target.selector()).await?.scan().await?;
     if nodes.is_empty() {
         println!("no reachable nodes");
         return Ok(());

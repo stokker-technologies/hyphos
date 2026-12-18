@@ -32,7 +32,7 @@ from hyphos_tools.release import compliance, layout
 
 # === Constants === #
 
-SETTINGS = {"product": "hyphos", "provider": "github", "repository": "stokker-technologies/hyphos"}
+SETTINGS = {"product": "hyphos", "repository": "stokker-technologies/hyphos"}
 
 # === Types === #
 
