@@ -160,7 +160,7 @@ async fn stalled_write_expires() {
 
     let (host, mut device) = tokio::io::duplex(1);
     let (reader, writer) = tokio::io::split(host);
-    let connection = testing::Connection::spawn(reader, writer);
+    let connection = testing::Connection::spawn(testing::FrameReader::new(reader), writer);
     let call = {
         let connection = connection.clone();
         tokio::spawn(async move { connection.call(NODE, Duration::from_secs(2), node::Identify).await })
