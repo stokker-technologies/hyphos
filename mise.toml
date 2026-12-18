@@ -16,7 +16,6 @@ lockfile = true
 [tools]
 # Languages and Runtimes
 go = "1.27.3"
-node = "26.11.1"
 python = "3.15.0"
 rust = { version = "1.99.0", components = "clippy,rustfmt,llvm-tools", profile = "minimal", targets = "thumbv6m-none-eabi" }
 

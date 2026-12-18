@@ -63,13 +63,6 @@ impl Target {
         })
     }
 
-    pub(crate) async fn connect_gateway(&self) -> Result<NodeHandle> {
-        Ok(match self.node {
-            Some(id) => GatewayNode::connect(self.selector()).await?.remote(id),
-            None => GatewayNode::connect(self.selector()).await?.node().clone(),
-        })
-    }
-
     pub(crate) fn selector(&self) -> DeviceSelector {
         if let Some(port) = &self.port {
             DeviceSelector::Port(port.clone())
