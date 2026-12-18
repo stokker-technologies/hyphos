@@ -829,7 +829,9 @@ and the runtime do not depend on a particular radio or flash part:
   on routing with a `&'static mut Routes`.
 - `node::storage::Storage` persists the configuration document with
   synchronous `load` and `store`; `FlashStorage` adapts NOR flash, keeping two
-  checksummed, generation-numbered slots in the last two sectors.
+  checksummed, generation-numbered slots in the last two sectors. A document
+  that cannot be written is dropped: the node keeps the stored one, and a call
+  still waiting for its reply fails with `Unavailable`.
   `Runtime::compose` takes any storage.
 
 ## Field Debugging

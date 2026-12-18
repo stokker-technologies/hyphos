@@ -56,15 +56,13 @@ def publish(directory: Path) -> None:
     if settings.get(TAG) is not True:
         raise policy.ToolError(f"release.{TAG} must opt in to channel publication")
 
-    github = settings["provider"] == "github"
-    sha, identifier, url = _source(github)
+    sha, identifier, url = _source()
     if not re.fullmatch(r"[0-9a-f]{40,64}", sha) or not identifier.isdecimal() or run._revision(directory) != sha:
         raise policy.ToolError(f"{TAG} checkout must match the source CI commit")
 
     source_run = f"[{identifier}]({url})"
-    endpoint = f"releases/tags/{TAG}" if github else f"releases/{TAG}"
-    previous = registry.document(settings, endpoint, channel=True)
-    previous_notes = (previous or {}).get("body" if github else "description", "")
+    previous = registry.document(settings, f"releases/tags/{TAG}")
+    previous_notes = (previous or {}).get("body", "")
 
     with policy.credential_free(settings, profile=PROFILE):
         run._refuse_overrides(directory)
@@ -75,27 +73,14 @@ def publish(directory: Path) -> None:
 
     files = layout.uploads(directory, staged=True)
     notes = json.loads((directory / run.ASSETS / run.SHARED / run.INDEX).read_text(encoding="utf-8"))["notes"]
-    if github:
-        _github(directory, settings, files, sha, identifier, notes)
-    else:
-        _gitlab(settings, files, sha, identifier, notes)
+    _github(directory, settings, files, sha, identifier, notes)
 
 
 # === Private Functions === #
 
 
-def _source(github: bool) -> tuple[str, str, str]:
-    """The Commit, Run Identifier And Run URL Of A Scheduled Or Manual Run On `dev`."""
-    if github:
-        return _github_source()
-    source = os.environ.get("PIPELINE_SOURCE") or os.environ.get("CI_PIPELINE_SOURCE")
-    eligible = source in ("schedule", "web") and os.environ.get("CI_COMMIT_BRANCH") == "dev"
-    if not eligible or os.environ.get("CI_DEFAULT_BRANCH") != "dev":
-        raise policy.ToolError("GitLab nightly publishes only scheduled or manual pipelines on default dev")
-    return os.environ["CI_COMMIT_SHA"], os.environ["CI_PIPELINE_ID"], os.environ["CI_PIPELINE_URL"]
-
-
-def _github_source() -> tuple[str, str, str]:
+def _source() -> tuple[str, str, str]:
+    """The Commit, Run Identifier And Run URL Of A Scheduled Or Dispatched Run On `dev`."""
     event = os.environ.get("GITHUB_EVENT_NAME")
     if event not in ("schedule", "workflow_dispatch") or os.environ.get("GITHUB_REF") != "refs/heads/dev":
         raise policy.ToolError("nightly publishes only scheduled or dispatched runs on dev")
@@ -111,11 +96,9 @@ def _superseded(release: dict | None, identifier: str, field: str) -> bool:
 
 
 def _notes(directory: Path, settings: dict, sha: str, source_run: str, previous: str) -> str:
-    github = settings["provider"] == "github"
-    repository = (settings.get("repository") or os.environ.get("GITHUB_REPOSITORY")) if github else settings["project_id"]
-    base = "https://github.com" if github else settings.get("api_url", "https://gitlab.com/api/v4").removesuffix("/api/v4")
-    project = f"{base}/{repository}"
-    commit = f"{project}/commit/{sha}" if github else f"{project}/-/commit/{sha}"
+    repository = settings.get("repository") or os.environ.get("GITHUB_REPOSITORY")
+    project = f"https://github.com/{repository}"
+    commit = f"{project}/commit/{sha}"
     subject = policy.execute(directory, ["git", "log", "-1", "--format=%s", sha], capture=True).strip().replace("|", "\\|")
     version = policy.policy(directory, "version")["value"]
     lines = [
@@ -150,25 +133,17 @@ def _notes(directory: Path, settings: dict, sha: str, source_run: str, previous:
             "",
         ]
     )
-    if github:
-        lines.extend(
-            [
-                "Tools through mise:",
-                "",
-                "```toml",
-                f'[tools."github:{repository}"]',
-                f'version = "{TAG}"',
-                "```",
-                "",
-            ]
-        )
-    else:
-        lines.extend(
-            [
-                f"Tools are available from the [channel downloads]({project}/-/releases/{TAG}).",
-                "",
-            ]
-        )
+    lines.extend(
+        [
+            "Tools through mise:",
+            "",
+            "```toml",
+            f'[tools."github:{repository}"]',
+            f'version = "{TAG}"',
+            "```",
+            "",
+        ]
+    )
     dependency = settings["product"] + ' = { git = "' + project + '", branch = "dev" }'
     lines.extend(["Libraries through Cargo:", "", "```toml", dependency, "```", ""])
     previous_commit = re.search(r"/commit/([0-9a-f]{40,64})\)", previous)
@@ -201,7 +176,7 @@ def _github(
     identifier: str,
     notes: str,
 ) -> None:
-    previous = registry.document(settings, f"releases/tags/{TAG}", channel=True)
+    previous = registry.document(settings, f"releases/tags/{TAG}")
     if _superseded(previous, identifier, "body"):
         print("nightly superseded by a newer published run")
         return
@@ -226,7 +201,6 @@ def _github(
             "draft": True,
             "make_latest": "false",
         },
-        channel=True,
     )
     endpoint = f"releases/{staged['id']}"
     try:
@@ -240,20 +214,19 @@ def _github(
     # Swap: Move The Tag, Release It From The Previous Channel, Then Publish The Staged Draft.
     # Updating A Ref Across Workflow Changes Needs The Workflows Permission The Job Token Cannot Hold;
     # Recreating The Tag Does Not.
-    reference = registry.document(settings, f"git/ref/tags/{TAG}", channel=True)
+    reference = registry.document(settings, f"git/ref/tags/{TAG}")
     original = (reference or {}).get("object", {}).get("sha")
     try:
         _point_tag(settings, original, sha)
         if previous:
-            registry.document(settings, f"releases/{previous['id']}", "PATCH", {"draft": True}, channel=True)
+            registry.document(settings, f"releases/{previous['id']}", "PATCH", {"draft": True})
         registry.document(
             settings,
             endpoint,
             "PATCH",
             {"tag_name": TAG, "target_commitish": sha, "draft": False},
-            channel=True,
         )
-        published = registry.document(settings, f"releases/tags/{TAG}", channel=True)
+        published = registry.document(settings, f"releases/tags/{TAG}")
         if (
             not published
             or published.get("id") != staged["id"]
@@ -271,19 +244,19 @@ def _github(
         raise policy.ToolError(IMMUTABLE)
 
     # Retire The Replaced Release And Every Draft Interrupted Runs Left Behind.
-    for release in registry.pages(settings, "releases", channel=True):
+    for release in registry.pages(settings, "releases"):
         if release.get("id") != staged["id"] and (release.get("draft") is True and release.get("name") == TITLE):
-            registry.request(settings, f"releases/{release['id']}", "DELETE", channel=True)
+            registry.request(settings, f"releases/{release['id']}", "DELETE")
 
 
 def _workflows_moved(settings: dict, sha: str) -> bool:
     """Whether Dev's Head Now Carries Different Workflow Files Than The Build Commit."""
-    head = registry.document(settings, "git/ref/heads/dev", channel=True)["object"]["sha"]
+    head = registry.document(settings, "git/ref/heads/dev")["object"]["sha"]
     return head != sha and _workflows(settings, head) != _workflows(settings, sha)
 
 
 def _workflows(settings: dict, revision: str) -> str | None:
-    entries = registry.document(settings, f"contents/.github?ref={revision}", channel=True) or []
+    entries = registry.document(settings, f"contents/.github?ref={revision}") or []
     return next((entry["sha"] for entry in entries if entry["name"] == "workflows" and entry["type"] == "dir"), None)
 
 
@@ -300,19 +273,18 @@ def _upload(directory: Path, settings: dict, endpoint: str, item: dict) -> None:
                 path.read_bytes(),
                 binary=True,
                 upload=True,
-                channel=True,
             )
             return
         except policy.ToolError:
             if attempt == registry.RETRY_ATTEMPTS:
                 raise
-            for asset in registry.pages(settings, f"{endpoint}/assets", channel=True):
+            for asset in registry.pages(settings, f"{endpoint}/assets"):
                 if asset["name"] == item["name"]:
-                    registry.request(settings, f"releases/assets/{asset['id']}", "DELETE", channel=True)
+                    registry.request(settings, f"releases/assets/{asset['id']}", "DELETE")
 
 
 def _verify_assets(settings: dict, endpoint: str, files: list[dict], failure: str) -> None:
-    assets = registry.pages(settings, f"{endpoint}/assets", channel=True)
+    assets = registry.pages(settings, f"{endpoint}/assets")
     actual = {asset["name"]: asset["size"] for asset in assets}
     expected = {item["name"]: item["size"] for item in files}
     if (
@@ -331,20 +303,20 @@ def _point_tag(settings: dict, current: str | None, sha: str) -> None:
     if current == sha:
         return
     if current is not None:
-        registry.request(settings, f"git/refs/tags/{TAG}", "DELETE", channel=True)
-    registry.document(settings, "git/refs", "POST", {"ref": f"refs/tags/{TAG}", "sha": sha}, channel=True)
+        registry.request(settings, f"git/refs/tags/{TAG}", "DELETE")
+    registry.document(settings, "git/refs", "POST", {"ref": f"refs/tags/{TAG}", "sha": sha})
 
 
 def _discard(settings: dict, release: int) -> None:
     try:
-        registry.request(settings, f"releases/{release}", "DELETE", channel=True)
+        registry.request(settings, f"releases/{release}", "DELETE")
     except policy.ToolError as error:
         print(f"nightly: the staged draft remains for the next run to retire: {error}", file=sys.stderr)
 
 
 def _restore(settings: dict, staged: int, previous: dict | None, original: str | None) -> None:
     """Return The Channel To The Previous Release After A Failed Swap; Report What Could Not Be Undone."""
-    steps = [lambda: registry.document(settings, f"releases/{staged}", "PATCH", {"draft": True}, channel=True)]
+    steps = [lambda: registry.document(settings, f"releases/{staged}", "PATCH", {"draft": True})]
     if original is not None:
         steps.append(lambda: _point_tag(settings, _tag(settings), original))
     if previous:
@@ -354,7 +326,6 @@ def _restore(settings: dict, staged: int, previous: dict | None, original: str |
                 f"releases/{previous['id']}",
                 "PATCH",
                 {"tag_name": TAG, "draft": False},
-                channel=True,
             )
         )
     steps.append(lambda: _discard(settings, staged))
@@ -366,49 +337,8 @@ def _restore(settings: dict, staged: int, previous: dict | None, original: str |
 
 
 def _tag(settings: dict) -> str | None:
-    reference = registry.document(settings, f"git/ref/tags/{TAG}", channel=True)
+    reference = registry.document(settings, f"git/ref/tags/{TAG}")
     return (reference or {}).get("object", {}).get("sha")
-
-
-def _gitlab(settings: dict, files: list[dict], sha: str, identifier: str, notes: str) -> None:
-    endpoint = f"releases/{TAG}"
-    release = registry.document(settings, endpoint, channel=True)
-    if _superseded(release, identifier, "description"):
-        return
-    if release is None:
-        registry.document(
-            settings,
-            "releases",
-            "POST",
-            {"tag_name": TAG, "ref": sha, "name": TITLE, "description": notes},
-            channel=True,
-        )
-    # Links Address This Job's Unexpiring Staged Artifacts, Never A Moving Branch.
-    links = registry.pages(settings, f"{endpoint}/assets/links", channel=True)
-    for link in links:
-        registry.document(settings, f"{endpoint}/assets/links/{link['id']}", "DELETE", channel=True)
-    for item in files:
-        path = urllib.parse.quote(item["path"], safe="/")
-        url = os.environ["CI_JOB_URL"] + "/artifacts/raw/" + path
-        registry.document(
-            settings,
-            f"{endpoint}/assets/links",
-            "POST",
-            {
-                "name": item["name"],
-                "url": url,
-                "direct_asset_path": "/" + item["name"],
-                "link_type": "package",
-            },
-            channel=True,
-        )
-    registry.document(
-        settings,
-        endpoint,
-        "PUT",
-        {"name": TITLE, "description": notes},
-        channel=True,
-    )
 
 
 # === Entry Point === #

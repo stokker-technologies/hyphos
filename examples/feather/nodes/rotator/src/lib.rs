@@ -26,10 +26,10 @@ pub use contract::{
 /* === Imports === */
 
 // Standard Library Imports
-
-// Third Party Imports
 use core::cell::Cell;
 
+// Third Party Imports
+use embassy_futures::join::join;
 use embassy_sync::{
     blocking_mutex::{Mutex as BlockingMutex, raw::NoopRawMutex},
     mutex::{Mutex, MutexGuard},
@@ -227,16 +227,12 @@ impl Rotator {
     }
 
     /// Returns every axis this invocation left moving to a stopped, known state.
+    /// Both axes stop at once, so a slow stop on one never delays the other.
     async fn cleanup_axes(&self, cx: &Context<'_, Self>) -> Result<(), Error> {
-        let mut result = Ok(());
-        for axis in &self.axes {
-            // The axis an abandoned command ran on is free: its call has been dropped, and its lane is still held.
-            let Ok(mut axis) = axis.try_lock() else { continue };
-            if axis.active == Some(cx.invocation()) {
-                result = result.and(axis.settle_after_cancel().await);
-            }
-        }
-        result
+        // The axis an abandoned command ran on is free: its call has been dropped, and its lane is still held.
+        let [first, second] = self.axes.each_ref().map(|axis| axis.try_lock().ok().filter(|axis| axis.active == Some(cx.invocation())));
+        let (first, second) = join(settle(first), settle(second)).await;
+        first.and(second)
     }
 
     /// Keeps a reached move's timing for `hyphos.rotator.timing`.
@@ -276,6 +272,14 @@ impl Node for Rotator {
 /* === Public Functions === */
 
 /* === Private Functions === */
+
+/// Stops an axis an abandoned command left moving; `None` is an axis the command never touched.
+async fn settle(axis: Option<MutexGuard<'_, NoopRawMutex, Axis>>) -> Result<(), Error> {
+    match axis {
+        Some(mut axis) => axis.settle_after_cancel().await,
+        None => Ok(()),
+    }
+}
 
 /* === Tests === */
 
@@ -416,6 +420,28 @@ mod tests {
             assert_eq!(axis.faulted, failed_stop);
             assert_eq!(axis.active, None);
         }
+    }
+
+    #[test]
+    fn cancellation_stops_both_axes_at_once() {
+        let mut bench = bench_with(true);
+        homed(&bench);
+        let moves = [move_to(LANES[0], 90_000_000), move_to(LANES[1], 180_000_000)].into_iter().collect();
+        let id = bench.harness.call::<MoveTogether>(&MoveTogether { moves }).unwrap();
+        for commands in bench.commands {
+            assert!(matches!(commands.try_receive(), Ok(motor::Command::Move(_))));
+        }
+        // Both motors are told to stop before either confirms, so one slow stop never holds up the other.
+        assert_eq!(bench.harness.cancel(id).unwrap().state, InvocationState::Active);
+        for commands in bench.commands {
+            assert!(matches!(commands.try_receive(), Ok(motor::Command::Stop { invocation: InvocationId(0) })));
+        }
+        complete(&bench, 1, InvocationId(0), motor::Outcome::Stopped { interrupted: Some(id) }, 0);
+        bench.harness.spin();
+        assert_eq!(bench.harness.status(id).state, InvocationState::Active);
+        complete(&bench, 0, InvocationId(0), motor::Outcome::Stopped { interrupted: Some(id) }, 0);
+        bench.harness.spin();
+        assert_eq!(bench.harness.status(id).state, InvocationState::Stopped);
     }
 
     #[test]

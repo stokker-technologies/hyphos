@@ -336,6 +336,48 @@ fn exchange_survives_corruption() {
 }
 
 #[test]
+fn exchange_survives_foreign_request() {
+    let _clock = clock();
+    // A request this firmware cannot serve, overheard from another wire version: the gateway reads it as a rejected
+    // frame, which must not end the exchange or the discovery window it lands in.
+    let foreign = Envelope {
+        version: PROTOCOL_VERSION.wrapping_add(1),
+        source: NodeId(200_000),
+        session: SESSION,
+        destination: NodeId(200_001),
+        request_id: RequestId(1),
+        message: Message::Request {
+            acknowledged_session: SessionId::UNKNOWN,
+            acknowledged_event: node::EventId(0),
+            request: node::Describe.into(),
+        },
+    };
+    let mut leaves = [Leaf::new(100_001), Leaf::new(100_002)];
+    let air = Rc::new(RefCell::new(Air {
+        sent: Vec::new(),
+        arrivals: VecDeque::new(),
+        script: Box::new(move |request, arrivals| {
+            arrivals.push_back(Arrival::packet(5, &foreign));
+            for (index, leaf) in leaves.iter_mut().enumerate() {
+                if request.destination == leaf.id || request.destination == NodeId::BROADCAST {
+                    arrivals.push_back(Arrival::packet(20 + u64::try_from(index).unwrap() * 25, &leaf.response(request)));
+                }
+            }
+        }),
+    }));
+    let (background, host) = gateway(SimulatedLink::new(air));
+    drive(async {
+        let workflow = async {
+            Timer::after(Duration::from_millis(660)).await;
+            for id in [NodeId(100_001), NodeId(100_002)] {
+                assert!(matches!(usb(&host, 1, id, node::Status.into()).await, Response::Node(node::Response::Status(_))));
+            }
+        };
+        assert!(matches!(select(background, workflow).await, Either::Second(())));
+    });
+}
+
+#[test]
 fn mesh_backpressure() {
     let _clock = clock();
     let mut leaves = [Leaf::new(100_001), Leaf::new(100_002), Leaf::new(100_003)];
