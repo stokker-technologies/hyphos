@@ -136,6 +136,6 @@ def test_gpio_permissions() -> None:
 
 def test_nodes_self_describing() -> None:
     # Operations are called by name from the node's own descriptor; nothing is registered on the host.
-    for method in ("descriptor", "operations", "operation", "catalog"):
+    for method in ("descriptor", "operations", "operation", "start_operation", "catalog"):
         assert callable(getattr(NodeHandle, method))
     assert not hasattr(hyphos, "register_operation")

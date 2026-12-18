@@ -296,8 +296,10 @@ returns the whole descriptor as a dict, and `await node.catalog()` lists the
 operations and events with their keys and fingerprints. `await
 node.operation("hyphos.rotator.stop", {"lane": 1})` calls any operation the
 node describes with a JSON-compatible body and returns its decoded response
-once the invocation completes; nothing is registered on the host. Missing or
-mismatched operations raise `OperationError`. `NodeInfo.identifier` is the node's dotted identifier.
+once the invocation completes; nothing is registered on the host.
+`start_operation` takes the same arguments and returns the `Invocation` as soon as
+the node admits it, so the work can be cancelled with `await invocation.cancel()`.
+Missing or mismatched operations raise `OperationError`. `NodeInfo.identifier` is the node's dotted identifier.
 
 ## Leases
 
