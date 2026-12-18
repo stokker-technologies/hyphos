@@ -16,7 +16,6 @@
 /* === Imports === */
 
 // Standard Library Imports
-use core::convert::Infallible;
 
 // Third Party Imports
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
@@ -71,22 +70,12 @@ pub struct WingRunner<I2C: 'static> {
 
 pub struct StepperPort {
     shared: &'static Shared,
-    slot: StepperSlot,
+    port: usize,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, thiserror::Error)]
 #[error("motor output is unavailable")]
 pub struct OutputUnavailable;
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq, thiserror::Error)]
-#[error("batch contains conflicting motor actions")]
-pub struct BatchConflict;
-
-#[derive(Clone, Copy)]
-pub struct Batch {
-    dc: [Option<DcDrive>; 4],
-    steppers: [Option<StepperAction>; STEPPER_PORTS],
-}
 
 struct Shared {
     commits: Commits,
@@ -109,11 +98,8 @@ struct Boundary<I2C> {
 
 struct WingState<I2C> {
     i2c: I2C,
-    pair_modes: [PairMode; 2],
-    dc: [DcDrive; 4],
     steppers: [StepperState; STEPPER_PORTS],
     outputs: [ChannelOnOffControl; 16],
-    outputs_synchronized: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -129,7 +115,7 @@ struct Run {
     length: usize,
 }
 
-struct DcPins {
+struct WindingPins {
     pwm: usize,
     positive: usize,
     negative: usize,
@@ -139,48 +125,13 @@ struct DcPins {
 
 /// A failed motor wing transaction, keeping the bus error `E`.
 #[derive(Debug, thiserror::Error)]
-pub enum WingError<E = Infallible> {
+pub enum WingError<E> {
     // The Device Error Retains E; The HAL Does Not Require core::error::Error.
     #[error("motor device transaction failed: {0:?}")]
     Device(pwm_pca9685::Error<E>),
 
     #[error("motor device transaction timed out")]
     Timeout,
-
-    #[error("motor output unavailable: {0}")]
-    Output(#[from] OutputUnavailable),
-
-    #[error("motor batch rejected: {0}")]
-    Batch(#[from] BatchConflict),
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum StepperSlot {
-    One,
-
-    Two,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum DcPort {
-    One,
-
-    Two,
-
-    Three,
-
-    Four,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum DcDrive {
-    Coast,
-
-    Forward(u8),
-
-    Reverse(u8),
-
-    Brake,
 }
 
 #[derive(Clone, Copy)]
@@ -191,92 +142,9 @@ enum StepperAction {
     Release,
 }
 
-#[derive(Clone, Copy)]
-enum PairMode {
-    Dc,
-    Stepper,
-}
-
 /* === Traits === */
 
 /* === Implementations === */
-
-impl StepperSlot {
-    const fn index(self) -> usize {
-        match self {
-            Self::One => 0,
-            Self::Two => 1,
-        }
-    }
-
-    const fn from_index(index: usize) -> Self {
-        if index == 0 { Self::One } else { Self::Two }
-    }
-}
-
-impl DcPort {
-    const fn index(self) -> usize {
-        match self {
-            Self::One => 0,
-            Self::Two => 1,
-            Self::Three => 2,
-            Self::Four => 3,
-        }
-    }
-
-    const fn pair(self) -> usize {
-        self.index() / 2
-    }
-}
-
-impl Batch {
-    #[must_use]
-    pub const fn new() -> Self {
-        Self {
-            dc: [None; 4],
-            steppers: [None; STEPPER_PORTS],
-        }
-    }
-
-    pub fn drive_dc(&mut self, port: DcPort, drive: DcDrive) -> Result<(), BatchConflict> {
-        if self.steppers[port.pair()].is_some() {
-            return Err(BatchConflict);
-        }
-        self.dc[port.index()] = Some(drive);
-        Ok(())
-    }
-
-    pub fn set_mode(&mut self, slot: StepperSlot, microsteps: Microsteps) -> Result<(), BatchConflict> {
-        self.stepper(slot, StepperAction::SetMode(microsteps))
-    }
-
-    pub fn step(&mut self, slot: StepperSlot, direction: Direction) -> Result<(), BatchConflict> {
-        self.stepper(slot, StepperAction::Step(direction))
-    }
-
-    pub fn hold(&mut self, slot: StepperSlot, duty: Duty) -> Result<(), BatchConflict> {
-        self.stepper(slot, StepperAction::Hold(duty))
-    }
-
-    pub fn release(&mut self, slot: StepperSlot) -> Result<(), BatchConflict> {
-        self.stepper(slot, StepperAction::Release)
-    }
-
-    fn stepper(&mut self, slot: StepperSlot, action: StepperAction) -> Result<(), BatchConflict> {
-        let index = slot.index();
-        if self.dc[index * 2..index * 2 + 2].iter().any(Option::is_some) {
-            return Err(BatchConflict);
-        }
-        self.steppers[index] = Some(action);
-        Ok(())
-    }
-}
-
-impl Default for Batch {
-    fn default() -> Self {
-        Self::new()
-    }
-}
 
 impl Shared {
     const fn new() -> Self {
@@ -299,7 +167,7 @@ where
     pub fn into_steppers(&'static mut self) -> (WingRunner<I2C>, [StepperPort; STEPPER_PORTS]) {
         let Self { shared, boundary } = self;
         let shared: &'static Shared = shared;
-        (WingRunner { shared, boundary }, [StepperPort { shared, slot: StepperSlot::One }, StepperPort { shared, slot: StepperSlot::Two }])
+        (WingRunner { shared, boundary }, [StepperPort { shared, port: 0 }, StepperPort { shared, port: 1 }])
     }
 }
 
@@ -324,14 +192,8 @@ where
             pending[commit.port] = Some(commit.action);
             queued_us[commit.port] = micros(dequeued.duration_since(commit.enqueued));
         }
-        let mut batch = Batch::new();
-        for (port, action) in pending.iter().enumerate() {
-            if let Some(action) = action {
-                let _ = batch.stepper(StepperSlot::from_index(port), *action);
-            }
-        }
         let transaction_started = Instant::now();
-        let result = self.boundary.commit(batch).await;
+        let result = self.boundary.commit(pending).await;
         let transaction_us = micros(Instant::now().duration_since(transaction_started));
         for (port, action) in pending.iter().enumerate() {
             if action.is_some() {
@@ -347,12 +209,12 @@ where
 
 impl StepperPort {
     async fn commit(&mut self, action: StepperAction) -> Result<StepTiming, OutputUnavailable> {
-        let ack = &self.shared.acks[self.slot.index()];
+        let ack = &self.shared.acks[self.port];
         ack.reset();
         self.shared
             .commits
             .send(Commit {
-                port: self.slot.index(),
+                port: self.port,
                 action,
                 enqueued: Instant::now(),
             })
@@ -390,13 +252,13 @@ where
         Ok(Self { i2c, state: Some(state), timeout })
     }
 
-    async fn commit(&mut self, batch: Batch) -> Result<(), OutputUnavailable> {
+    async fn commit(&mut self, actions: [Option<StepperAction>; STEPPER_PORTS]) -> Result<(), OutputUnavailable> {
         self.reconnect().await;
         let result = {
             let Some(state) = self.state.as_mut() else {
                 return Err(OutputUnavailable);
             };
-            with_timeout(self.timeout, state.commit(batch)).await
+            with_timeout(self.timeout, state.commit(actions)).await
         };
         if matches!(result, Ok(Ok(()))) {
             return Ok(());
@@ -428,77 +290,39 @@ where
         pwm.set_all_channels(&outputs).await?;
         Ok(Self {
             i2c: pwm.destroy(),
-            pair_modes: [PairMode::Stepper; 2],
-            dc: [DcDrive::Coast; 4],
             steppers: [StepperState {
                 phase: 0,
                 microsteps: Microsteps::Four,
                 duty_percent: 0,
             }; STEPPER_PORTS],
             outputs,
-            outputs_synchronized: true,
         })
     }
 
-    async fn commit(&mut self, batch: Batch) -> Result<(), Error<E>> {
-        self.apply_batch(batch);
-        let desired = self.desired_outputs();
-        if !self.outputs_synchronized {
-            return self.synchronize_outputs(desired).await;
-        }
-        if let Err(error) = self.write_changed_channels(&desired).await {
-            self.outputs_synchronized = false;
-            return Err(error);
-        }
-        self.outputs = desired;
-        Ok(())
-    }
-
-    fn apply_batch(&mut self, batch: Batch) {
-        for (index, action) in batch.steppers.into_iter().enumerate() {
-            let Some(action) = action else { continue };
-            self.pair_modes[index] = PairMode::Stepper;
-            self.dc[index * 2] = DcDrive::Coast;
-            self.dc[index * 2 + 1] = DcDrive::Coast;
-            let state = &mut self.steppers[index];
+    /// Writes what `actions` change. A failed write leaves the channels unknown, so the boundary then drops this state.
+    async fn commit(&mut self, actions: [Option<StepperAction>; STEPPER_PORTS]) -> Result<(), Error<E>> {
+        for (state, action) in self.steppers.iter_mut().zip(actions) {
             match action {
-                StepperAction::SetMode(microsteps) => select_microsteps(state, microsteps),
-                StepperAction::Step(direction) => {
+                Some(StepperAction::SetMode(microsteps)) => select_microsteps(state, microsteps),
+                Some(StepperAction::Step(direction)) => {
                     let phase_count = microstep_count(state.microsteps) * 4;
                     state.phase = match direction {
                         Direction::Positive => state.phase.wrapping_add(1) % phase_count,
                         Direction::Negative => state.phase.wrapping_add(phase_count - 1) % phase_count,
                     };
                 }
-                StepperAction::Hold(duty) => state.duty_percent = duty.as_percent(),
-                StepperAction::Release => state.duty_percent = 0,
+                Some(StepperAction::Hold(duty)) => state.duty_percent = duty.as_percent(),
+                Some(StepperAction::Release) => state.duty_percent = 0,
+                None => {}
             }
         }
-        for (index, drive) in batch.dc.into_iter().enumerate() {
-            let Some(drive) = drive else { continue };
-            let pair = index / 2;
-            if matches!(self.pair_modes[pair], PairMode::Stepper) {
-                self.dc[pair * 2] = DcDrive::Coast;
-                self.dc[pair * 2 + 1] = DcDrive::Coast;
-            }
-            self.pair_modes[pair] = PairMode::Dc;
-            self.steppers[pair].duty_percent = 0;
-            self.dc[index] = drive;
-        }
-    }
-
-    fn desired_outputs(&self) -> [ChannelOnOffControl; 16] {
         let mut desired = [ChannelOnOffControl::default(); 16];
-        for pair in 0..2 {
-            match self.pair_modes[pair] {
-                PairMode::Stepper => apply_stepper(&mut desired, pair, self.steppers[pair]),
-                PairMode::Dc => {
-                    apply_dc(&mut desired, pair * 2, self.dc[pair * 2]);
-                    apply_dc(&mut desired, pair * 2 + 1, self.dc[pair * 2 + 1]);
-                }
-            }
+        for (index, state) in self.steppers.into_iter().enumerate() {
+            apply_stepper(&mut desired, index, state);
         }
-        desired
+        self.write_changed_channels(&desired).await?;
+        self.outputs = desired;
+        Ok(())
     }
 
     async fn write_changed_channels(&mut self, desired: &[ChannelOnOffControl; 16]) -> Result<(), Error<E>> {
@@ -544,27 +368,6 @@ where
             count += 1;
         }
         count
-    }
-
-    async fn write_contiguous_channels(&mut self, start: usize, end: usize, desired: &[ChannelOnOffControl; 16]) -> Result<(), Error<E>> {
-        let mut run = Run::new();
-        run.encode(start, end, desired);
-        self.i2c.write(ADDRESS, run.bytes()).await.map_err(Error::I2C)
-    }
-
-    async fn synchronize_outputs(&mut self, desired: [ChannelOnOffControl; 16]) -> Result<(), Error<E>> {
-        self.outputs_synchronized = false;
-        let released = [ChannelOnOffControl::default(); 16];
-        self.write_contiguous_channels(0, 15, &released).await?;
-        let mut directions = desired;
-        for channel in PWM_CHANNELS {
-            directions[channel] = ChannelOnOffControl::default();
-        }
-        self.write_contiguous_channels(0, 15, &directions).await?;
-        self.write_contiguous_channels(0, 15, &desired).await?;
-        self.outputs = desired;
-        self.outputs_synchronized = true;
-        Ok(())
     }
 }
 
@@ -645,38 +448,18 @@ fn apply_stepper(outputs: &mut [ChannelOnOffControl; 16], index: usize, state: S
     apply_winding(outputs, second, b_duty, state.duty_percent, b_positive);
 }
 
-fn apply_dc(outputs: &mut [ChannelOnOffControl; 16], index: usize, drive: DcDrive) {
-    let pins = dc_pins(index);
-    match drive {
-        DcDrive::Coast => {}
-        DcDrive::Forward(duty) => {
-            set_pwm(outputs, pins.pwm, scale_duty(MAXIMUM_DUTY, duty));
-            set_high(outputs, pins.positive);
-        }
-        DcDrive::Reverse(duty) => {
-            set_pwm(outputs, pins.pwm, scale_duty(MAXIMUM_DUTY, duty));
-            set_high(outputs, pins.negative);
-        }
-        DcDrive::Brake => {
-            set_pwm(outputs, pins.pwm, MAXIMUM_DUTY);
-            set_high(outputs, pins.positive);
-            set_high(outputs, pins.negative);
-        }
-    }
-}
-
-fn apply_winding(outputs: &mut [ChannelOnOffControl; 16], dc_index: usize, duty: u16, percent: u8, positive: bool) {
-    let pins = dc_pins(dc_index);
+fn apply_winding(outputs: &mut [ChannelOnOffControl; 16], winding: usize, duty: u16, percent: u8, positive: bool) {
+    let pins = winding_pins(winding);
     set_pwm(outputs, pins.pwm, scale_duty(duty, percent));
     set_high(outputs, if positive { pins.positive } else { pins.negative });
 }
 
-const fn dc_pins(index: usize) -> DcPins {
-    match index {
-        0 => DcPins { pwm: 8, positive: 10, negative: 9 },
-        1 => DcPins { pwm: 13, positive: 11, negative: 12 },
-        2 => DcPins { pwm: 2, positive: 4, negative: 3 },
-        _ => DcPins { pwm: 7, positive: 5, negative: 6 },
+const fn winding_pins(winding: usize) -> WindingPins {
+    match winding {
+        0 => WindingPins { pwm: 8, positive: 10, negative: 9 },
+        1 => WindingPins { pwm: 13, positive: 11, negative: 12 },
+        2 => WindingPins { pwm: 2, positive: 4, negative: 3 },
+        _ => WindingPins { pwm: 7, positive: 5, negative: 6 },
     }
 }
 
@@ -741,30 +524,6 @@ mod tests {
     }
 
     #[test]
-    fn mixed_batches_ports() {
-        let mut batch = Batch::new();
-        batch.step(StepperSlot::One, Direction::Positive).unwrap();
-        assert_eq!(batch.drive_dc(DcPort::Two, DcDrive::Forward(50)), Err(BatchConflict));
-    }
-
-    #[test]
-    fn stepper_can_motors() {
-        let mut batch = Batch::new();
-        batch.step(StepperSlot::One, Direction::Positive).unwrap();
-        batch.drive_dc(DcPort::Three, DcDrive::Forward(40)).unwrap();
-        batch.drive_dc(DcPort::Four, DcDrive::Reverse(40)).unwrap();
-    }
-
-    #[test]
-    fn dc_drive_channels() {
-        let mut outputs = [ChannelOnOffControl::default(); 16];
-        apply_dc(&mut outputs, 0, DcDrive::Forward(50));
-        assert_eq!(outputs[8].off, 2047);
-        assert!(outputs[10].full_on);
-        assert!(!outputs[9].full_on);
-    }
-
-    #[test]
     fn microstep_midpoint_equally() {
         let mut outputs = [ChannelOnOffControl::default(); 16];
         apply_stepper(
@@ -798,10 +557,8 @@ mod tests {
         let expected = Rc::new(RefCell::new(Vec::new()));
         let mut boundary = block_on(Boundary::connect(RecordingI2c(expected.clone()), TRANSACTION_TIMEOUT)).unwrap();
         let expected_prefix = expected.borrow().len();
-        let mut batch = Batch::new();
-        batch.hold(StepperSlot::One, Duty::percent(100)).unwrap();
-        batch.hold(StepperSlot::Two, Duty::percent(100)).unwrap();
-        block_on(boundary.commit(batch)).unwrap();
+        let hold = Some(StepperAction::Hold(Duty::percent(100)));
+        block_on(boundary.commit([hold, hold])).unwrap();
         assert_eq!(coalesced, expected.borrow()[expected_prefix..].to_vec());
     }
 

@@ -26,7 +26,7 @@ use pyo3::prelude::*;
 
 // Local Imports
 use crate::{ClassAdder, add_class};
-use bindings::{event_name, now_us};
+use bindings::now_us;
 
 /* === Constants === */
 
@@ -53,7 +53,6 @@ pub(crate) fn journal(module: &Bound<'_, PyModule>) -> PyResult<()> {
     }
     module.add("SCHEMA_VERSION", hyphos::journal::SCHEMA_VERSION)?;
     module.add("RECORD_VERSION", hyphos::journal::RECORD_VERSION)?;
-    module.add_function(wrap_pyfunction!(event_name, module)?)?;
     module.add_function(wrap_pyfunction!(now_us, module)?)
 }
 

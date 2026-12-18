@@ -52,7 +52,7 @@ pub(crate) async fn describe(node: &NodeHandle) -> Result<()> {
     print_info(&description.info);
     println!("label={}", description.label);
 
-    println!("{}", peripheral_line(&node.peripherals().await?));
+    println!("{}", peripheral_line(&node.peripherals(&description).await?));
     Ok(())
 }
 

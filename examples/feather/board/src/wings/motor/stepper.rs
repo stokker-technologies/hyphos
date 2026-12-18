@@ -233,8 +233,6 @@ impl Power {
 }
 
 impl Duty {
-    pub const ZERO: Self = Self(0);
-
     #[must_use]
     pub const fn percent(percent: u8) -> Self {
         Self(if percent > 100 { 100 } else { percent })
@@ -294,14 +292,10 @@ impl<D: StepperDriver> Stepper<D> {
                 self.handle(command).await;
                 continue;
             };
-            if Instant::now() < deadline {
-                match select(self.commands.receive(), Timer::at(deadline)).await {
-                    Either::First(command) => {
-                        self.handle(command).await;
-                        continue;
-                    }
-                    Either::Second(()) => {}
-                }
+            // Commands are checked before every step, even an overdue one, so a stop never waits out a late move.
+            if let Either::First(command) = select(self.commands.receive(), Timer::at(deadline)).await {
+                self.handle(command).await;
+                continue;
             }
             self.service_step().await;
         }

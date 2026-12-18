@@ -24,7 +24,6 @@ from hyphos.journal import Cursor as Cursor
 from hyphos.journal import Header as Header
 from hyphos.journal import Metadata as Metadata
 from hyphos.journal import Record as Record
-from hyphos.journal import event_name as event_name
 from hyphos.journal import now_us as now_us
 from hyphos.node import AUX_GPIO_COUNT as AUX_GPIO_COUNT
 from hyphos.node import JOURNAL_PAGE_SIZE as JOURNAL_PAGE_SIZE
@@ -131,9 +130,7 @@ __all__ = [
     "UnexpectedResponseError",
     "UnsupportedError",
     "UsbDevice",
-    "_PendingProbe",
     "discover",
-    "event_name",
     "gateway",
     "journal",
     "node",
@@ -204,15 +201,6 @@ class UsbDevice:
     def port(self) -> str: ...
     def __repr__(self) -> str: ...
     def __eq__(self, other: object, /) -> bool: ...
-
-# Test-only: exercises the `awaitable()` cancellation bridge without
-# hardware. Not part of the public contract; never re-exported by `hyphos`.
-@final
-class _PendingProbe:
-    def __new__(cls) -> _PendingProbe: ...
-    async def wait(self) -> None: ...
-    @property
-    def dropped(self) -> bool: ...
 
 # === Public Functions === #
 

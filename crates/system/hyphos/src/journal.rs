@@ -108,7 +108,7 @@ impl<'entry> Record<'entry> {
         Self {
             position,
             kind: Kind::Record,
-            id: event_name(&entry.event),
+            id: entry.event.name(),
             version: RECORD_VERSION,
             metadata: Metadata {
                 node: node.0,
@@ -172,23 +172,6 @@ impl Cursor {
 /* === Public Functions === */
 
 #[must_use]
-pub const fn event_name(event: &JournalEvent) -> &'static str {
-    match event {
-        JournalEvent::EventQueued { .. } => "hnm.event.queued",
-        JournalEvent::EventReturned { .. } => "hnm.event.returned",
-        JournalEvent::RequestRetried { .. } => "hnm.request.retried",
-        JournalEvent::MeshRoundTrip { .. } => "hnm.mesh.round-trip",
-        JournalEvent::MeshRequestReceived { .. } => "hnm.mesh.request-received",
-        JournalEvent::MeshResponseSent { .. } => "hnm.mesh.response-sent",
-        JournalEvent::MeshTransmit { .. } => "hnm.mesh.transmit",
-        JournalEvent::NodeEvicted { .. } => "hnm.node.evicted",
-        JournalEvent::PeripheralState { .. } => "hnm.peripheral.state",
-        JournalEvent::InvocationCacheSaturated { .. } => "hnm.invocation-cache.saturated",
-        JournalEvent::I2cBaudApplied { .. } => "hnm.i2c.baud-applied",
-    }
-}
-
-#[must_use]
 pub fn now_us() -> i64 {
     match SystemTime::now().duration_since(UNIX_EPOCH) {
         Ok(duration) => i64::try_from(duration.as_micros()).unwrap_or(i64::MAX),
@@ -203,28 +186,8 @@ pub fn now_us() -> i64 {
 #[cfg(test)]
 mod tests {
     use hyphos_protocol::node::RequestId;
-    use hyphos_protocol::peripheral::PeripheralState;
 
     use super::*;
-
-    #[test]
-    fn event_names_names() {
-        let event = JournalEvent::RequestRetried {
-            peer: NodeId(42),
-            request_id: RequestId(9),
-            retry: 1,
-        };
-        assert_eq!(event_name(&event), "hnm.request.retried");
-        let event = JournalEvent::PeripheralState { index: 1, state: PeripheralState::Absent };
-        assert_eq!(event_name(&event), "hnm.peripheral.state");
-        let event = JournalEvent::I2cBaudApplied {
-            frequency_hz: 400_000,
-            hcnt: 126,
-            lcnt: 187,
-            spklen: 11,
-        };
-        assert_eq!(event_name(&event), "hnm.i2c.baud-applied");
-    }
 
     #[test]
     fn header_record_lines() {
@@ -244,7 +207,7 @@ mod tests {
         };
         let record = Record::new(1, NodeId(42), &entry);
         let line = serde_json::to_string(&record).unwrap();
-        assert!(line.contains("\"id\":\"hnm.request.retried\""));
+        assert!(line.contains("\"id\":\"hyphos.request.retried\""));
         assert!(line.contains("\"position\":1"));
     }
 

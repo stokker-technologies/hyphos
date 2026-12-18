@@ -17,6 +17,7 @@ import json
 import os
 import subprocess
 import tempfile
+import tomllib
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -28,7 +29,7 @@ from hyphos_tools.ci import green
 from hyphos_tools.ci import review as evidence
 from hyphos_tools import policy
 from hyphos_tools.build import paths
-from hyphos_tools.release import registry
+from hyphos_tools.release import registry, version
 from hyphos_tools.release import run as release_run
 
 # Type Checking Imports
@@ -61,6 +62,28 @@ class ReleaseGateTests(unittest.TestCase):
         self.enterContext(patch.object(paths.platform, "system", return_value="unknown"))
         with self.assertRaises(ValueError):
             release_run.native_target({"targets": targets})
+
+    def test_version_sync_pins_workspace_crates(self) -> None:
+        # The committed manifest itself must carry current exact pins.
+        version.run(ROOT, "check")
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        root = Path(temporary.name)
+        (root / "tools").mkdir()
+        (root / "tools/project.toml").write_text('[version]\nfiles = ["Cargo.toml"]\nvalue = "1.2.3"\n', encoding="utf-8")
+        manifest = root / "Cargo.toml"
+        manifest.write_text((ROOT / "Cargo.toml").read_text(encoding="utf-8"), encoding="utf-8")
+        with self.assertRaises(policy.ToolError):
+            version.run(root, "check")
+        version.run(root, "sync")
+        version.run(root, "check")
+        dependencies = tomllib.loads(manifest.read_text(encoding="utf-8"))["workspace"]["dependencies"]
+        pins = {name: item["version"] for name, item in dependencies.items() if "path" in item}
+        self.assertIn("hyphos-core", pins)
+        self.assertEqual(set(pins.values()), {"=1.2.3"})
+        manifest.write_text(manifest.read_text(encoding="utf-8").replace('"=1.2.3"', '"1.2.3"', 1), encoding="utf-8")
+        with self.assertRaises(policy.ToolError):
+            version.run(root, "check")
 
     def test_wheel_profile(self) -> None:
         temporary = tempfile.TemporaryDirectory()

@@ -23,7 +23,7 @@ use pyo3::{exceptions::PyValueError, prelude::*};
 // Local Imports
 use crate::{
     node::{PyDeviceSelector, PyNodeHandle, PyNodeId, PyNodeInfo},
-    runtime::awaitable,
+    runtime::{awaitable, coroutine},
 };
 use hyphos::{
     gateway::{NodePage, NodeSummary, NodeTarget},
@@ -159,7 +159,7 @@ impl PyGatewayNode {
             return Err(PyValueError::new_err("connect_node takes a NodeSummary or a NodeId"));
         };
         let gateway = self.inner.clone();
-        pyo3_async_runtimes::tokio::future_into_py(py, async move {
+        coroutine(py, async move {
             let node = gateway.connect_node(target).await.map_err(|error| crate::error::map_error(&error))?;
             Python::attach(|py| crate::discovery::wrap_connected(py, node))
         })
