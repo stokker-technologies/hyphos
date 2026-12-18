@@ -40,6 +40,7 @@ ROOT = Path(__file__).resolve().parents[4]
 OLD = "b" * 40
 NEW = "a" * 40
 LATER = "c" * 40
+VERSION = policy.policy(ROOT, "version")["value"]
 
 # === Types === #
 
@@ -48,7 +49,6 @@ LATER = "c" * 40
 
 class FreshnessTests(unittest.TestCase):
     SETTINGS = policy.policy(ROOT, "release")
-    VERSION = "0.1.9"
     RELEASE: dict = {
         "draft": False,
         "prerelease": True,
@@ -58,18 +58,18 @@ class FreshnessTests(unittest.TestCase):
             for name in (
                 "release.json",
                 "SHA256SUMS",
-                "hyphos-compliance-0.1.9.zip",
-                "hyphos-firmware-0.1.9-thumbv6m-none-eabi.zip",
-                "hyphos-cli-0.1.9-x86_64-unknown-linux-gnu.tar.gz",
-                "hyphos-cli-0.1.9-x86_64-pc-windows-msvc.zip",
-                "hyphos-0.1.9-cp310-abi3-manylinux_2_34_x86_64.whl",
-                "hyphos-0.1.9-cp310-abi3-win_amd64.whl",
+                f"hyphos-compliance-{VERSION}.zip",
+                f"hyphos-firmware-{VERSION}-thumbv6m-none-eabi.zip",
+                f"hyphos-cli-{VERSION}-x86_64-unknown-linux-gnu.tar.gz",
+                f"hyphos-cli-{VERSION}-x86_64-pc-windows-msvc.zip",
+                f"hyphos-{VERSION}-cp310-abi3-manylinux_2_34_x86_64.whl",
+                f"hyphos-{VERSION}-cp310-abi3-win_amd64.whl",
             )
         ],
     }
 
     def fresh(self, release: dict, tagged: str = NEW) -> bool:
-        return nightly_freshness.fresh(self.SETTINGS, self.VERSION, release, tagged, NEW)
+        return nightly_freshness.fresh(self.SETTINGS, VERSION, release, tagged, NEW)
 
     def test_only_a_complete_published_current_nightly_is_fresh(self):
         release = self.RELEASE
