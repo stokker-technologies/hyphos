@@ -62,7 +62,7 @@ pub struct Record<'entry> {
     pub payload: &'entry JournalEvent,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Clone, Copy, Debug, Serialize)]
 pub struct Metadata {
     pub node: u32,
 
@@ -73,7 +73,7 @@ pub struct Metadata {
     pub observed_at_us: i64,
 }
 
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct Cursor {
     after_sequence: u32,
     latest: u32,
