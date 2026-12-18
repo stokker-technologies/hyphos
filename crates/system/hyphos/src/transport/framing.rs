@@ -16,14 +16,7 @@
 /* === Imports === */
 
 // Standard Library Imports
-use std::{
-    collections::VecDeque,
-    io, mem,
-    sync::{
-        Arc,
-        atomic::{AtomicU64, Ordering},
-    },
-};
+use std::{collections::VecDeque, io, mem};
 
 // Third Party Imports
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
@@ -46,7 +39,6 @@ pub struct FrameReader<R> {
     pending: Vec<u8>,
     frames: VecDeque<Vec<u8>>,
     discarding: bool,
-    corrupt: Arc<AtomicU64>,
 }
 
 /* === Enums === */
@@ -56,13 +48,12 @@ pub struct FrameReader<R> {
 /* === Implementations === */
 
 impl<R: AsyncRead + Unpin> FrameReader<R> {
-    pub fn new(stream: R, corrupt: Arc<AtomicU64>) -> Self {
+    pub fn new(stream: R) -> Self {
         Self {
             stream,
             pending: Vec::with_capacity(MAX_FRAME_SIZE),
             frames: VecDeque::new(),
             discarding: false,
-            corrupt,
         }
     }
 
@@ -100,7 +91,6 @@ impl<R: AsyncRead + Unpin> FrameReader<R> {
             if self.pending.len() >= MAX_FRAME_SIZE {
                 self.pending.clear();
                 self.discarding = true;
-                self.corrupt.fetch_add(1, Ordering::Relaxed);
             }
         }
     }

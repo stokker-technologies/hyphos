@@ -1,105 +1,45 @@
 name: Setup
-description: Setup
+description: Install the Job's Tools and Prepare the Project, Restoring Its Caches
 inputs:
-  platform:
-    description: Platform
-    required: true
-    default: ""
   caches:
-    description: Caches
+    description: Restore the Mise, Cargo, UV and Compiler Caches
     required: false
-    default: "{}"
-  bootstrap:
-    description: Bootstrap
-    required: false
-    default: "[]"
-  tools:
-    description: Tools
-    required: false
-    default: ""
-  prepare-arguments:
-    description: Arguments for Project Preparation
-    required: false
-    default: ""
-  cache-backend:
-    description: Cache-backend
-    required: false
-    default: ""
-  cache-mode:
-    description: Cache-mode
-    required: false
-    default: ""
+    default: "false"
 outputs:
-  cargo_downloads-path:
-    description: Resolved cargo_downloads path
-    value: ${{ steps.native.outputs.cargo_downloads-path }}
-  cargo_downloads-cache-hit:
-    description: Observed cargo_downloads cache-hit
-    value: ${{ steps.cargo_downloads.outputs.cache-hit }}
-  cargo_downloads-cache-primary-key:
-    description: Observed cargo_downloads cache-primary-key
-    value: ${{ steps.cargo_downloads.outputs.cache-primary-key }}
-  cargo_downloads-outcome:
-    description: Observed cargo_downloads outcome
-    value: ${{ steps.cargo_downloads.outcome }}
-  mise-path:
-    description: Resolved mise path
-    value: ${{ steps.native.outputs.mise-path }}
-  mise-cache-hit:
-    description: Observed mise cache-hit
-    value: ${{ steps.mise.outputs.cache-hit }}
-  mise-cache-primary-key:
-    description: Observed mise cache-primary-key
-    value: ${{ steps.mise.outputs.cache-primary-key }}
-  mise-outcome:
-    description: Observed mise outcome
-    value: ${{ steps.mise.outcome }}
-  sccache-path:
-    description: Resolved sccache path
-    value: ${{ steps.native.outputs.sccache-path }}
-  sccache-cache-hit:
-    description: Observed sccache cache-hit
-    value: ${{ steps.sccache.outputs.cache-hit }}
-  sccache-cache-primary-key:
-    description: Observed sccache cache-primary-key
-    value: ${{ steps.sccache.outputs.cache-primary-key }}
-  sccache-outcome:
-    description: Observed sccache outcome
-    value: ${{ steps.sccache.outcome }}
-  uv-path:
-    description: Resolved uv path
-    value: ${{ steps.native.outputs.uv-path }}
-  uv-cache-hit:
-    description: Observed uv cache-hit
-    value: ${{ steps.uv.outputs.cache-hit }}
-  uv-cache-primary-key:
-    description: Observed uv cache-primary-key
-    value: ${{ steps.uv.outputs.cache-primary-key }}
-  uv-outcome:
-    description: Observed uv outcome
-    value: ${{ steps.uv.outcome }}
+  steps:
+    description: Cache Paths, Keys and Restore Results for the Save Action
+    value: ${{ toJSON(steps) }}
 runs:
   using: composite
   steps:
   - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
     with:
       python-version: '3.13'
-  - shell: python
+  - id: native
+    shell: python
     run: import runpy; runpy.run_path('tools/python/src/hyphos_tools/ci/native.py', run_name='__main__')
-    id: native
     env:
-      SETUP_PLATFORM: ${{ inputs.platform }}
-      CACHE_PLAN: ${{ inputs.caches }}
-      COMPILER_CACHE_BACKEND: ${{ inputs.cache-backend }}
-      COMPILER_CACHE_MODE: ${{ inputs.cache-mode }}
-  - id: cargo_downloads
-    name: Cache / Cargo
-    if: steps.native.outputs.cargo_downloads-path != ''
-    uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
-    with:
-      path: ${{ steps.native.outputs.cargo_downloads-path }}
-      key: ${{ steps.native.outputs.cargo_downloads-key }}
-      restore-keys: ${{ steps.native.outputs.cargo_downloads-restore-keys }}
+      RESTORE_CACHES: ${{ inputs.caches }}
+      # native.py Resolves the <NAMES>, Derives the Restore Prefixes and Drops Caches the Job's Tools Never Fill.
+      CACHE_PLAN: |
+        {
+          "mise": {
+            "key": "hyphos-v1-mise-${{ runner.os }}-${{ runner.arch }}-<RUNNER_IMAGE_ID>-<MISE_TOOLS_ID>-<MISE_ROOT_ID>-${{ hashFiles('mise.lock') }}",
+            "path": "<MISE_DATA_DIR>"
+          },
+          "cargo_downloads": {
+            "key": "hyphos-v1-cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock') }}",
+            "path": ".cache/cargo/registry/\n.cache/cargo/git/"
+          },
+          "uv": {
+            "key": "hyphos-v1-uv-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('uv.lock', 'mise.lock') }}",
+            "path": ".cache/uv/"
+          },
+          "sccache": {
+            "key": "hyphos-v1-sccache-${{ runner.os }}-${{ runner.arch }}-${{ env.PROFILE }}-${{ hashFiles('Cargo.lock', 'mise.lock') }}",
+            "path": ".cache/sccache/"
+          }
+        }
   - id: mise
     name: Cache / Mise
     if: steps.native.outputs.mise-path != ''
@@ -108,14 +48,14 @@ runs:
       path: ${{ steps.native.outputs.mise-path }}
       key: ${{ steps.native.outputs.mise-key }}
       restore-keys: ${{ steps.native.outputs.mise-restore-keys }}
-  - id: sccache
-    name: Cache / Compiler
-    if: steps.native.outputs.sccache-path != ''
+  - id: cargo_downloads
+    name: Cache / Cargo
+    if: steps.native.outputs.cargo_downloads-path != ''
     uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
     with:
-      path: ${{ steps.native.outputs.sccache-path }}
-      key: ${{ steps.native.outputs.sccache-key }}
-      restore-keys: ${{ steps.native.outputs.sccache-restore-keys }}
+      path: ${{ steps.native.outputs.cargo_downloads-path }}
+      key: ${{ steps.native.outputs.cargo_downloads-key }}
+      restore-keys: ${{ steps.native.outputs.cargo_downloads-restore-keys }}
   - id: uv
     name: Cache / UV
     if: steps.native.outputs.uv-path != ''
@@ -124,6 +64,14 @@ runs:
       path: ${{ steps.native.outputs.uv-path }}
       key: ${{ steps.native.outputs.uv-key }}
       restore-keys: ${{ steps.native.outputs.uv-restore-keys }}
+  - id: sccache
+    name: Cache / Compiler
+    if: steps.native.outputs.sccache-path != ''
+    uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+    with:
+      path: ${{ steps.native.outputs.sccache-path }}
+      key: ${{ steps.native.outputs.sccache-key }}
+      restore-keys: ${{ steps.native.outputs.sccache-restore-keys }}
   - id: install
     name: Install Tools
     continue-on-error: true
@@ -132,7 +80,6 @@ runs:
       RUSTC_WRAPPER: ""
     with:
       install: true
-      install_args: ${{ inputs.tools }}
       cache: false
       mise_dir: ${{ env.MISE_DATA_DIR }}
   # GitHub's Release CDN Intermittently Answers 618 jwt:expired, Which mise Before 2026.12.0 Saves as the Download; Wait, Then Reinstall Only the Missing Tools and Export the Environment the First Run Skipped.
@@ -148,18 +95,8 @@ runs:
       MISE_LOG_LEVEL: debug
     with:
       install: true
-      install_args: ${{ inputs.tools }}
       cache: false
       mise_dir: ${{ env.MISE_DATA_DIR }}
-  - name: Prepare Native Project Prerequisites
-    shell: bash
-    run: mise run ci:bootstrap
-    env:
-      SETUP_BOOTSTRAP: ${{ inputs.bootstrap }}
   - name: Prepare Project
     shell: bash
-    run: |
-      read -r -a prepare_arguments <<< "$PREPARE_ARGUMENTS"
-      mise run prepare -- "${prepare_arguments[@]}"
-    env:
-      PREPARE_ARGUMENTS: ${{ inputs.prepare-arguments }}
+    run: mise run prepare

@@ -47,12 +47,6 @@ pub enum Error {
     #[error(transparent)]
     Hyphos(#[from] hyphos::Error),
 
-    #[error("invalid six-digit node id: {0}")]
-    InvalidNodeId(String),
-
-    #[error("{0}")]
-    Bench(String),
-
     #[error("{0}")]
     Flash(String),
 
@@ -71,8 +65,8 @@ impl Error {
     #[must_use]
     pub fn exit_code(&self) -> u8 {
         match self {
-            Self::Environment(_) | Self::InvalidNodeId(_) | Self::Hyphos(hyphos::Error::InvalidArgument(_)) => 2,
-            Self::Io(_) | Self::Json(_) | Self::Hyphos(_) | Self::Bench(_) | Self::Flash(_) | Self::Build(_) | Self::New(_) => 3,
+            Self::Environment(_) | Self::Hyphos(hyphos::Error::InvalidArgument(_)) => 2,
+            Self::Io(_) | Self::Json(_) | Self::Hyphos(_) | Self::Flash(_) | Self::Build(_) | Self::New(_) => 3,
         }
     }
 }
@@ -89,7 +83,6 @@ mod tests {
 
     #[test]
     fn exit_codes_failure() {
-        assert_eq!(Error::InvalidNodeId("x".into()).exit_code(), 2);
         assert_eq!(Error::Hyphos(hyphos::Error::InvalidArgument("not rotational")).exit_code(), 2);
         for error in
             [hyphos::Error::NotFound, hyphos::Error::Busy, hyphos::Error::Timeout, hyphos::Error::Unavailable, hyphos::Error::Unsupported]

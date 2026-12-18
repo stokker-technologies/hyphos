@@ -208,10 +208,15 @@ pub fn node(connection: Connection, id: NodeId, via_gateway: bool) -> NodeHandle
     NodeHandle::new(connection, id, via_gateway)
 }
 
-pub async fn select_probed(
-    devices: &[crate::UsbDevice], probes: Vec<Option<(NodeHandle, Option<hyphos_protocol::node::NodeDescription>)>>,
+/// Describes `node` as discovery does, closing its connection when it does not answer.
+pub async fn probe(node: NodeHandle) -> crate::Result<(NodeHandle, hyphos_protocol::node::NodeDescription)> {
+    node.probe().await
+}
+
+pub async fn select_gateway(
+    probes: Vec<(crate::UsbDevice, crate::Result<(NodeHandle, hyphos_protocol::node::NodeDescription)>)>,
 ) -> crate::Result<NodeHandle> {
-    NodeHandle::select_probed(devices, probes).await
+    NodeHandle::select_gateway(probes).await
 }
 
 /* === Private Functions === */

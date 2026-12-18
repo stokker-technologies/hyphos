@@ -426,102 +426,56 @@ async fn settled_never_node() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn select_probed_reopening() {
-    let winner_id = NodeId(273_282);
-    let loser_id = NodeId(566_114);
-    let devices = [device(winner_id.0, "Gateway"), device(loser_id.0, "Rotator")];
+async fn sole_gateway_kept() {
+    use tokio::io::AsyncWriteExt;
 
-    let (winner_connection, winner_device) = testing::connected();
-    let (loser_connection, _loser_device) = testing::connected();
-    let responder = testing::respond(winner_device, |request| match request {
+    let (gateway, gateway_device) = testing::connected();
+    let (rotator, mut rotator_device) = testing::connected();
+    let responder = testing::respond(gateway_device, |request| match request {
         Request::Node(node::Request::Identify(_)) => node::Response::Identified.into(),
         other => panic!("unexpected request: {other:?}"),
     });
     let probes = vec![
-        Some((testing::node(winner_connection, winner_id, false), Some(description(true)))),
-        Some((testing::node(loser_connection, loser_id, false), Some(description(false)))),
+        (device(1, "Dead"), Err(Error::Timeout)),
+        (device(2, "Gateway"), Ok((testing::node(gateway, NodeId(2), false), description(true)))),
+        (device(3, "Rotator"), Ok((testing::node(rotator, NodeId(3), false), description(false)))),
     ];
-
     {
-        let resolved = testing::select_probed(&devices, probes).await.unwrap();
-        assert_eq!(resolved.id(), winner_id);
-        // `select_probed` has no way to construct a fresh `Connection`;
-        // this round trip only succeeds if the returned handle still
-        // carries the exact connection its winning probe opened.
-        resolved.identify().await.unwrap();
+        let selected = testing::select_gateway(probes).await.unwrap();
+        assert_eq!(selected.id(), NodeId(2));
+        assert!(rotator_device.write(&[0]).await.is_err(), "the other node's port stays open");
+        // Only the connection the probe opened can serve this.
+        selected.identify().await.unwrap();
     }
-    let seen = responder.await.unwrap();
-    assert_eq!(seen.len(), 1, "the reused connection serves the post-selection request directly");
+    assert_eq!(responder.await.unwrap().len(), 1);
 }
 
 #[tokio::test(start_paused = true)]
-async fn select_probed_returning() {
-    use tokio::io::AsyncWriteExt;
-
-    let winner_id = NodeId(273_282);
-    let loser_id = NodeId(566_114);
-    let devices = [device(winner_id.0, "Gateway"), device(loser_id.0, "Rotator")];
-
-    let (winner_connection, _winner_device) = testing::connected();
-    let (loser_connection, mut loser_device) = testing::connected();
-    let probes = vec![
-        Some((testing::node(winner_connection, winner_id, false), Some(description(true)))),
-        Some((testing::node(loser_connection, loser_id, false), Some(description(false)))),
-    ];
-
-    let resolved = testing::select_probed(&devices, probes).await.unwrap();
-    assert_eq!(resolved.id(), winner_id);
-
-    assert!(
-        loser_device.write(&[0]).await.is_err(),
-        "a write from the fake device's side must fail once the losing candidate's \
-         reader task has actually dropped its stream half"
-    );
+async fn missing_gateway_explained() {
+    let rotator = || (device(3, "Rotator"), Ok((testing::node(testing::connected().0, NodeId(3), false), description(false))));
+    assert!(matches!(testing::select_gateway(vec![rotator()]).await, Err(Error::DeviceNotFound)));
+    // A device that did not answer may be the gateway, so its failure is the answer.
+    let probes = vec![(device(1, "Gateway"), Err(Error::Timeout)), rotator()];
+    assert!(matches!(testing::select_gateway(probes).await, Err(Error::Timeout)));
 }
 
 #[tokio::test(start_paused = true)]
-async fn select_probed_fails() {
-    use tokio::io::AsyncWriteExt;
-
-    let first_id = NodeId(273_282);
-    let second_id = NodeId(566_114);
-    let devices = [device(first_id.0, "Rotator"), device(second_id.0, "Sidecar")];
-
-    let (first_connection, mut first_device) = testing::connected();
-    let (second_connection, mut second_device) = testing::connected();
-    let probes = vec![
-        Some((testing::node(first_connection, first_id, false), Some(description(false)))),
-        Some((testing::node(second_connection, second_id, false), Some(description(false)))),
-    ];
-
-    assert!(matches!(testing::select_probed(&devices, probes).await, Err(Error::DeviceNotFound)));
-
-    for device in [&mut first_device, &mut second_device] {
-        assert!(device.write(&[0]).await.is_err());
-    }
+async fn several_gateways_listed() {
+    let probe = |id, gateway| (device(id, "Node"), Ok((testing::node(testing::connected().0, NodeId(id), false), description(gateway))));
+    let Err(Error::AmbiguousDevices(candidates)) = testing::select_gateway(vec![probe(1, true), probe(2, false), probe(3, true)]).await
+    else {
+        panic!("expected an ambiguous-devices error");
+    };
+    assert_eq!(candidates.iter().map(|candidate| candidate.id).collect::<Vec<_>>(), [NodeId(1), NodeId(3)]);
 }
 
 #[tokio::test(start_paused = true)]
-async fn select_probed_opened() {
+async fn silent_probe_closes() {
     use tokio::io::AsyncWriteExt;
 
-    let winner_id = NodeId(273_282);
-    let unprobed_id = NodeId(566_114);
-    let devices = [device(winner_id.0, "Gateway"), device(unprobed_id.0, "Unresponsive")];
-
-    let (winner_connection, _winner_device) = testing::connected();
-    let (unprobed_connection, mut unprobed_device) = testing::connected();
-    let probes = vec![
-        Some((testing::node(winner_connection, winner_id, false), Some(description(true)))),
-        // `None` here is exactly what `NodeHandle::probe` returns for a
-        // candidate whose `describe()` failed after a successful open.
-        Some((testing::node(unprobed_connection, unprobed_id, false), None)),
-    ];
-
-    let resolved = testing::select_probed(&devices, probes).await.unwrap();
-    assert_eq!(resolved.id(), winner_id);
-
-    assert!(unprobed_device.write(&[0]).await.is_err(), "the unprobed candidate's connection was left open instead of closed");
+    let (connection, mut device) = testing::connected();
+    assert!(matches!(testing::probe(testing::node(connection, NODE, false)).await, Err(Error::Timeout)));
+    assert!(device.write(&[0]).await.is_err(), "the silent device's port stays open");
 }
 
 /* === Tests === */
@@ -580,10 +534,36 @@ async fn stale_catalog_refreshes_once() {
     });
     {
         let node = testing::node(connection, NODE, false);
+        node.catalog().await.unwrap();
         let invocation =
             node.start::<hyphos_protocol::testing::motion::Stop>(&hyphos_protocol::testing::motion::Stop { lane: CHANNEL }).await.unwrap();
         assert_eq!(invocation.id(), INVOCATION);
         assert_eq!(invocation.settled().await.unwrap().state, InvocationState::Completed);
+    }
+    let seen = responder.await.unwrap();
+    assert_eq!(seen.iter().filter(|envelope| matches!(envelope.request, Request::Node(node::Request::Catalog(_)))).count(), 2);
+}
+
+#[tokio::test(start_paused = true)]
+async fn reflashed_operation_found() {
+    use hyphos_protocol::testing::motion;
+
+    let (connection, device) = testing::connected();
+    let mut catalogs = 0;
+    let responder = testing::respond(device, move |request| match request {
+        Request::Node(node::Request::Catalog(_)) => {
+            catalogs += 1;
+            testing::catalog(if catalogs == 1 { gpio::OPERATIONS } else { motion::OPERATIONS })
+        }
+        request if testing::operation_call::<motion::Stop>(request, motion::OPERATIONS).is_some() => testing::completed(INVOCATION, &()),
+        other => panic!("unexpected request: {other:?}"),
+    });
+    {
+        let node = testing::node(connection, NODE, false);
+        // The first catalog comes straight from the node, so its missing operation is final.
+        assert!(matches!(node.call::<motion::Stop>(&motion::Stop { lane: CHANNEL }).await, Err(Error::OperationMissing { .. })));
+        // That catalog is now cached; the node was reflashed since, so the host reads it again instead of refusing.
+        node.call::<motion::Stop>(&motion::Stop { lane: CHANNEL }).await.unwrap();
     }
     let seen = responder.await.unwrap();
     assert_eq!(seen.iter().filter(|envelope| matches!(envelope.request, Request::Node(node::Request::Catalog(_)))).count(), 2);
