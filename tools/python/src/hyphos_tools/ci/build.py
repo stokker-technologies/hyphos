@@ -31,7 +31,7 @@ from . import compiler, summary
 
 # === Constants === #
 
-OUTPUTS = {"product": "Product Build", "tests": "Tests Build", "bench": "Bench Build"}
+OUTPUTS = {"product": "Product Build", "tests": "Tests Build"}
 
 # === Types === #
 
@@ -41,19 +41,16 @@ OUTPUTS = {"product": "Product Build", "tests": "Tests Build", "bench": "Bench B
 
 
 def run(task: str, output: str, profile: str) -> int:
-    if output not in OUTPUTS or profile not in ({"bench"} if output == "bench" else {"dev", "release"}):
+    if output not in OUTPUTS or profile not in {"dev", "release"}:
         raise ValueError("build: output and profile do not match")
     if not task or task.startswith("-") or any(character.isspace() for character in task):
         raise ValueError("build: require one authored mise task name")
-    command = ["mise", "run", task]
-    if profile != "bench":
-        command += ["--profile", profile]
-    return _run(command, OUTPUTS[output])
+    return _run(["mise", "run", task, "--profile", profile], OUTPUTS[output])
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Produce A Repository-Owned Build Output")
-    parser.add_argument("--profile", choices=("dev", "release", "bench"))
+    parser.add_argument("--profile", choices=("dev", "release"))
     parser.add_argument("--output", choices=OUTPUTS)
     parser.add_argument("--task")
     parser.add_argument("--internal-script", help=argparse.SUPPRESS)

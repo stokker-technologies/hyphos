@@ -302,22 +302,18 @@ def verify_temporary_exclusions(roots):
 
 
 def unix():
-    tools = os.environ.get("MISE_ENABLE_TOOLS", "rust,node").split(",")
+    tools = os.environ.get("MISE_ENABLE_TOOLS", "rust").split(",")
     compiler = "rust" in tools or any(tool.startswith("cargo:") for tool in tools)
     required = ["tar", "zstd", "unzip", "zip"] + (["cc", "c++", "make", "pkg-config"] if compiler else [])
     missing = any(shutil.which(tool) is None for tool in required)
     if compiler and shutil.which("pkg-config"):
         missing |= subprocess.run(["pkg-config", "--exists", "openssl"], check=False, creationflags=spawn_flags()).returncode != 0
-    atomic = "node" in tools or any(tool.startswith("npm:") for tool in tools)
-    if atomic:
-        missing |= not atomic_available()
     if missing:
         elevate = [] if getattr(os, "geteuid", lambda: 0)() == 0 else ["sudo", "-n"]
         if shutil.which("apt-get"):
             packages = (
                 ["tar", "zstd", "unzip", "zip"]
                 + (["build-essential", "pkg-config", "libssl-dev"] if compiler else [])
-                + (["libatomic1"] if atomic else [])
             )
             subprocess.run([*elevate, "apt-get", "update"], check=True, creationflags=spawn_flags())
             subprocess.run(
@@ -327,22 +323,12 @@ def unix():
             packages = (
                 ["tar", "zstd", "unzip", "zip"]
                 + (["build-base", "pkgconf", "openssl-dev"] if compiler else [])
-                + (["libatomic"] if atomic else [])
             )
             subprocess.run([*elevate, "apk", "add", "--no-cache", *packages], check=True, creationflags=spawn_flags())
         else:
             raise RuntimeError("provide native CI prerequisites through the declared image or bootstrap")
     if "GNU tar" not in subprocess.check_output(["tar", "--version"], text=True, creationflags=spawn_flags()):
         raise RuntimeError("GNU tar is required")
-
-
-def atomic_available():
-    if shutil.which("ldconfig"):
-        result = subprocess.run(["ldconfig", "-p"], check=False, capture_output=True, text=True, creationflags=spawn_flags())
-        if "libatomic.so.1" in result.stdout:
-            return True
-    directories = [Path(path) for path in ("/lib", "/lib64", "/usr/lib", "/usr/lib64")]
-    return any((directory / "libatomic.so.1").is_file() or any(directory.glob("*/libatomic.so.1")) for directory in directories)
 
 
 def rustup():
@@ -374,13 +360,11 @@ def cache_plan(caches, environment):
     kind = environment.get("COMPILER_CACHE_KIND", "product")
     if kind == "product" or "sccache" not in caches:
         return caches
-    if kind not in {"coverage", "tests", "bench"}:
+    if kind not in {"coverage", "tests"}:
         raise ValueError(f"unknown compiler cache kind: {kind}")
 
     product = caches["sccache"]
     prefix, toolchain, dependencies = product["key"].rsplit("-", 2)
-    if kind == "bench":
-        prefix = prefix.rsplit("-", 1)[0] + "-bench"
     prefix = f"{prefix}-{kind}-{toolchain}-"
     restore = [prefix, product["key"], *product["restore-keys"].splitlines()]
     compiler = product | {"key": prefix + dependencies, "restore-keys": "\n".join(restore)}

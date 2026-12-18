@@ -86,7 +86,7 @@ jobs:
         - work: Python
           platform: unix
           runner: ubuntu-latest
-          tools: node,python,uv
+          tools: python,uv
           command: mise run check:python
         - work: Rust
           platform: unix
