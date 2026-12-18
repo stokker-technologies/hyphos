@@ -27,7 +27,7 @@ use super::{
     PyAuxGpioId, PyAuxGpioMode, PyBootloader, PyDeviceSelector, PyInvocationId, PyInvocationSnapshot, PyJournalEntry, PyJournalPage,
     PyLeaseStatus, PyNodeDescription, PyNodeDiagnostics, PyNodeId, PyNodeStatus, PyPeripheralReport,
 };
-use crate::runtime::awaitable;
+use crate::runtime::{awaitable, coroutine};
 
 /* === Constants === */
 
@@ -357,7 +357,7 @@ fn lease_duration(seconds: Option<f64>) -> PyResult<Option<Duration>> {
 fn json_awaitable(
     py: Python<'_>, future: impl Future<Output = hyphos::Result<serde_json::Value>> + Send + 'static,
 ) -> PyResult<Bound<'_, PyAny>> {
-    pyo3_async_runtimes::tokio::future_into_py(py, async move {
+    coroutine(py, async move {
         let value = future.await.map_err(|error| crate::error::map_error(&error))?;
         Python::attach(|py| -> PyResult<Py<PyAny>> { Ok(py.import("json")?.call_method1("loads", (value.to_string(),))?.unbind()) })
     })
