@@ -16,8 +16,9 @@ mod model;
 
 /* === Re-Exports === */
 
+pub use crate::node::services::peers::Record as NearbyPage;
 pub use activity::{ActivityDirection, ActivityState, RequestActivity};
-pub use model::{LocalPage, MAX_NEARBY_DEVICES, NearbyPage, RoundTripStats, RoundTripWindow, Snapshot};
+pub use model::{LocalPage, RoundTripStats, RoundTripWindow, Snapshot};
 
 /* === Imports === */
 

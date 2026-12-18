@@ -6,24 +6,21 @@
 #
 # ***
 
-"""Prove Native Installation Roots And Scratch Isolation."""
+"""Prove Native Installation Roots, Scratch Isolation And Artifact Transport."""
 
 # === Imports === #
 
 # Standard Library Imports
-from email.message import Message
-import hashlib
-import io
 import runpy
 import tempfile
 import unittest
-import urllib.error
 from pathlib import Path
 from unittest.mock import patch
 
 # Third Party Imports
 
 # Local Imports
+from hyphos_tools.ci import artifacts
 
 # Type Checking Imports
 
@@ -32,8 +29,6 @@ from unittest.mock import patch
 # === Constants === #
 
 ROOT = Path(__file__).resolve().parents[4]
-URL = "https://example.com/archive.zip"
-PAYLOAD = b"archive"
 
 # === Types === #
 
@@ -84,68 +79,24 @@ class SetupTests(unittest.TestCase):
         }
         self.assertEqual(len(identifiers), 2)
 
-    def test_download_retries_transient_failure(self):
-        native = runpy.run_path(str(ROOT / "tools/python/src/hyphos_tools/ci/native.py"))
-        responses = [urllib.error.HTTPError(URL, 503, "unavailable", Message(), None), io.BytesIO(PAYLOAD)]
-        calls, waits = [], []
-
-        def opener(url, timeout):
-            calls.append(url)
-            response = responses.pop(0)
-            if isinstance(response, Exception):
-                raise response
-            return response
-
+    def test_artifacts_round_trip_declared_outputs_only(self):
         with tempfile.TemporaryDirectory() as temporary:
-            destination = Path(temporary) / "cache/archive.zip"
-            native["download"](URL, hashlib.sha256(PAYLOAD).hexdigest(), destination, opener=opener, sleep=waits.append)
-            self.assertEqual(destination.read_bytes(), PAYLOAD)
-            self.assertEqual(list(destination.parent.iterdir()), [destination])
-        self.assertEqual(len(calls), 2)
-        self.assertEqual(len(waits), 1)
-
-    def test_download_does_not_retry_client_error(self):
-        native = runpy.run_path(str(ROOT / "tools/python/src/hyphos_tools/ci/native.py"))
-        calls = []
-
-        def opener(url, timeout):
-            calls.append(url)
-            raise urllib.error.HTTPError(url, 404, "missing", Message(), None)
-
-        with tempfile.TemporaryDirectory() as temporary:
-            with self.assertRaises(RuntimeError):
-                native["download"](URL, "0" * 64, Path(temporary) / "archive.zip", opener=opener, sleep=self.fail)
-        self.assertEqual(len(calls), 1)
-
-    def test_download_does_not_retry_checksum_mismatch(self):
-        native = runpy.run_path(str(ROOT / "tools/python/src/hyphos_tools/ci/native.py"))
-        calls = []
-
-        def opener(url, timeout):
-            calls.append(url)
-            return io.BytesIO(PAYLOAD)
-
-        with tempfile.TemporaryDirectory() as temporary:
-            destination = Path(temporary) / "archive.zip"
+            root = Path(temporary)
+            source, destination = root / "source", root / "destination"
+            (source / "target/build/dev/any/tests").mkdir(parents=True)
+            (source / "target/build/dev/any/tests/story.bin").write_bytes(b"story")
+            (source / "target/build/dev/any/other.bin").write_bytes(b"other")
+            archive = source / "target/ci/tests.tar.zst"
             with self.assertRaises(ValueError):
-                native["download"](URL, "0" * 64, destination, opener=opener, sleep=self.fail)
-            self.assertFalse(destination.exists())
-        self.assertEqual(len(calls), 1)
-
-    def test_download_exhaustion_names_url_and_attempts(self):
-        native = runpy.run_path(str(ROOT / "tools/python/src/hyphos_tools/ci/native.py"))
-        waits = []
-
-        def opener(url, timeout):
-            raise urllib.error.HTTPError(url, 504, "timeout", Message(), None)
-
-        with tempfile.TemporaryDirectory() as temporary:
-            with self.assertRaises(RuntimeError) as raised:
-                native["download"](URL, "0" * 64, Path(temporary) / "archive.zip", opener=opener, sleep=waits.append)
-        attempts = native["DOWNLOAD_ATTEMPTS"]
-        self.assertIn(URL, str(raised.exception))
-        self.assertIn(f"after {attempts} attempts", str(raised.exception))
-        self.assertEqual(len(waits), attempts - 1)
+                artifacts.pack(source, archive, ["target/build/{profile}/{target}/missing"], "dev", "any")
+            artifacts.pack(source, archive, ["target/build/{profile}/{target}/tests"], "dev", "any")
+            moved = destination / "target/ci/tests.tar.zst"
+            moved.parent.mkdir(parents=True)
+            archive.rename(moved)
+            artifacts.extract(destination, moved)
+            self.assertEqual((destination / "target/build/dev/any/tests/story.bin").read_bytes(), b"story")
+            self.assertFalse((destination / "target/build/dev/any/other.bin").exists())
+            self.assertFalse(moved.exists())
 
 
 # === Public Functions === #

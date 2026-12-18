@@ -24,10 +24,7 @@ mod routes;
 /* === Re-Exports === */
 
 pub use radio::Routes;
-pub use routes::{
-    DISCOVERY_COLLECTION_WINDOW_MS, DiscoveryOutcome, Error as RoutingError, FailureOutcome, GatewayCore, InvocationCache,
-    MAX_MANAGED_NODES, MAX_QUEUED_REQUESTS, MAX_TRACKED_INVOCATIONS, NodeRecord, Priority, ScheduledRequest,
-};
+pub use routes::Error as RoutingError;
 
 /* === Imports === */
 
@@ -55,6 +52,9 @@ use hyphos_protocol::{
 
 /* === Constants === */
 
+/// USB requests waiting for the radio loop to queue them: as many as the host keeps in flight.
+const ROUTED_BACKLOG: usize = 16;
+
 /// USB responses held while the host is not reading; the oldest is dropped beyond this.
 const USB_BACKLOG: usize = 8;
 
@@ -72,7 +72,7 @@ pub struct LinkManager<UR, UW, L> {
     usb: Option<UsbLink<UR, UW>>,
     radio: Option<L>,
     routes: Option<&'static mut Routes>,
-    routed: Channel<CriticalSectionRawMutex, RequestEnvelope, MAX_QUEUED_REQUESTS>,
+    routed: Channel<CriticalSectionRawMutex, RequestEnvelope, ROUTED_BACKLOG>,
     responses: Channel<CriticalSectionRawMutex, ResponseEnvelope, USB_BACKLOG>,
     replies: Channel<CriticalSectionRawMutex, Outbound, 1>,
 }
@@ -82,7 +82,7 @@ struct Ports<'a, R: Node + 'static> {
     node: RuntimeHandle<R>,
 
     /// USB requests waiting for the radio; `None` on a node that routes nothing.
-    routed: Option<&'a Channel<CriticalSectionRawMutex, RequestEnvelope, MAX_QUEUED_REQUESTS>>,
+    routed: Option<&'a Channel<CriticalSectionRawMutex, RequestEnvelope, ROUTED_BACKLOG>>,
 
     /// Responses waiting for the USB host.
     usb: &'a Channel<CriticalSectionRawMutex, ResponseEnvelope, USB_BACKLOG>,

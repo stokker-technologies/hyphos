@@ -195,12 +195,9 @@ def plugin_archives(directory: Path, root: Path, bundles: list[dict]) -> list[Pa
 
 
 def download_url(settings: dict, tag: str, name: str) -> str:
-    """The Public Download Of One Release Asset Under Its Tag, From The Declared Provider."""
+    """The Public GitHub Download Of One Release Asset Under Its Tag."""
     quoted = f"{urllib.parse.quote(tag, safe='')}/{urllib.parse.quote(name, safe='')}"
-    if settings["provider"] == "github":
-        return f"https://github.com/{settings['repository']}/releases/download/{quoted}"
-    base = settings.get("api_url", "https://gitlab.com/api/v4").removesuffix("/api/v4")
-    return f"{base}/{settings['project_id']}/-/releases/{quoted.replace('/', '/downloads/', 1)}"
+    return f"https://github.com/{settings['repository']}/releases/download/{quoted}"
 
 
 def classify(settings: dict, name: str) -> dict:

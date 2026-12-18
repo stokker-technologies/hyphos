@@ -11,7 +11,6 @@ Keys, all optional:
 
     [conventions.testing]
     deadlines = { unit = 30, integration = 120, acceptance = 900, system = 900 }
-    bench_regression_percent = 20
 
     [[conventions.testing.overrides]]
     category = "acceptance"
@@ -22,17 +21,14 @@ Keys, all optional:
 
 Deadlines are the per-story maximum of a lane in seconds. An override
 replaces the deadline of the stories it selects: for Rust `select` is a nextest filterset, for
-the other languages a glob over `<file>::<story>`. Acceptance and system lanes receive the whole
+Python a glob over `<file>::<story>`. Acceptance and system lanes receive the whole
 Product and Tests builds of their profile and target, so lanes declare no inputs.
-
-The expected lanes are the `test:<language>:<category>` leaf tasks of `mise.toml`.
 """
 
 # === Imports === #
 
 # Standard Library Imports
 import fnmatch
-import math
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
@@ -49,8 +45,7 @@ from ..policy import ignored
 # === Constants === #
 
 CATEGORIES = ("unit", "integration", "acceptance", "system")
-BENCH_CATEGORIES = ("unit", "integration", "system")
-LANGUAGES = ("rust", "python", "typescript", "javascript")
+LANGUAGES = ("rust", "python")
 PROFILES = ("dev", "release")
 DEADLINES = {"unit": 30, "integration": 120, "acceptance": 900, "system": 900}
 
@@ -81,7 +76,6 @@ class Override:
 class Policy:
     deadlines: dict[str, int]
     overrides: tuple[Override, ...]
-    bench_regression_percent: float = 20
 
     def deadline(self, category: str, coverage: bool = False) -> int:
         """The lane maximum per story, multiplied for instrumented runs."""
@@ -91,7 +85,7 @@ class Policy:
         return [entry for entry in self.overrides if entry.category == category and entry.language == language]
 
     def matched(self, category: str, language: str, story: str) -> Override | None:
-        """The first glob override of a script or Python story."""
+        """The first glob override of a Python story."""
         for entry in self.selected(category, language):
             if fnmatch.fnmatchcase(story, entry.select):
                 return entry
@@ -116,7 +110,7 @@ def load(directory: Path) -> Policy:
     if not isinstance(testing, dict):
         raise TestError("[conventions.testing] must be a table")
 
-    for key in testing.keys() - {"deadlines", "bench_regression_percent", "overrides"}:
+    for key in testing.keys() - {"deadlines", "overrides"}:
         ignored(directory, f"conventions.testing.{key}")
     deadlines = _numbers(directory, testing.get("deadlines", {}), "deadlines", DEADLINES, MINIMUM_TIMEOUT)
 
@@ -131,26 +125,7 @@ def load(directory: Path) -> Policy:
         for key in entry.keys() - OVERRIDE_KEYS:
             ignored(directory, f"conventions.testing.overrides.{len(overrides)}.{key}")
         overrides.append(Override(**{key: entry[key] for key in OVERRIDE_KEYS}))
-    threshold = testing.get("bench_regression_percent", 20)
-    if isinstance(threshold, bool) or not isinstance(threshold, (int, float)) or not math.isfinite(threshold) or threshold <= 0:
-        raise TestError("bench_regression_percent must be finite and positive")
-    return Policy(
-        deadlines,
-        tuple(overrides),
-        float(threshold),
-    )
-
-
-def lanes(directory: Path) -> list[tuple[str, str]]:
-    """The expected `(category, language)` lanes: the `test:*:*` leaves in `mise.toml`."""
-    path = directory / "mise.toml"
-    tasks = _toml(path).get("tasks", {}) if path.is_file() else {}
-    expected = []
-    for name in tasks:
-        parts = name.split(":")
-        if len(parts) == 3 and parts[0] == "test" and parts[2] in CATEGORIES and parts[1] in LANGUAGES:
-            expected.append((parts[2], parts[1]))
-    return sorted(expected, key=lambda lane: (CATEGORIES.index(lane[0]), lane[1]))
+    return Policy(deadlines, tuple(overrides))
 
 
 # === Private Functions === #

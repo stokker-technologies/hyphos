@@ -27,7 +27,7 @@ use hyphos_protocol::{
         self as wire_node, EventId, InvocationId, InvocationSnapshot, InvocationState, LaneSet, NodeDescription, NodeId, NodeSummary,
         RequestId, SessionId,
     },
-    wire::{Event, Request},
+    wire::Request,
 };
 
 /* === Constants === */
@@ -79,9 +79,7 @@ pub struct ScheduledRequest {
 
     pub priority: u8,
 
-    pub ready_at_ms: u64,
-
-    pub deadline_ms: u64,
+    pub queued_at_ms: u64,
 
     pub reply: Option<RequestId>,
 
@@ -287,13 +285,12 @@ impl<const INVOCATIONS: usize> Default for InvocationCache<INVOCATIONS> {
 
 impl ScheduledRequest {
     #[must_use]
-    pub const fn new(node: NodeId, request: Request, priority: u8, ready_at_ms: u64, deadline_ms: u64) -> Self {
+    pub const fn new(node: NodeId, request: Request, priority: u8, queued_at_ms: u64) -> Self {
         Self {
             node,
             request,
             priority,
-            ready_at_ms,
-            deadline_ms,
+            queued_at_ms,
             reply: None,
             order: 0,
         }
@@ -305,11 +302,11 @@ impl ScheduledRequest {
         self
     }
 
-    /// The priority aged by the time this request has waited since it became ready; it never reaches `0`, which
+    /// The priority aged by the time this request has waited; it never reaches `0`, which
     /// stays reserved for the runtime.
     #[must_use]
     pub fn effective_priority(&self, now_ms: u64) -> u8 {
-        let steps = u8::try_from(now_ms.saturating_sub(self.ready_at_ms) / AGING_STEP_MS).unwrap_or(u8::MAX);
+        let steps = u8::try_from(now_ms.saturating_sub(self.queued_at_ms) / AGING_STEP_MS).unwrap_or(u8::MAX);
         self.priority.saturating_sub(steps).max(1)
     }
 }
@@ -387,10 +384,6 @@ impl<const NODES: usize, const QUEUED: usize> GatewayCore<NODES, QUEUED> {
     #[must_use]
     pub fn node_count(&self) -> usize {
         self.nodes.iter().flatten().count()
-    }
-
-    pub fn records(&self) -> impl Iterator<Item = &NodeRecord> {
-        self.nodes.iter().flatten()
     }
 
     #[must_use]
@@ -486,7 +479,6 @@ impl<const NODES: usize, const QUEUED: usize> GatewayCore<NODES, QUEUED> {
             Request::Node(wire_node::Request::Status(wire_node::Status)),
             Priority::MAINTENANCE,
             now_ms,
-            now_ms,
         ));
         Ok(DiscoveryOutcome::Enrolled)
     }
@@ -506,10 +498,6 @@ impl<const NODES: usize, const QUEUED: usize> GatewayCore<NODES, QUEUED> {
     pub fn acknowledgement(&self, node: NodeId) -> Result<(SessionId, EventId), Error> {
         let record = self.node(node).ok_or(Error::UnknownNode)?;
         Ok((record.session, record.acknowledged_event))
-    }
-
-    pub fn observe_response(&mut self, node: NodeId, session: SessionId, event: Option<Event>, now_ms: u64) -> Result<bool, Error> {
-        self.observe_cursor(node, session, event.map_or(EventId(0), |event| event.id), now_ms)
     }
 
     pub fn observe_cursor(&mut self, node: NodeId, session: SessionId, event: EventId, now_ms: u64) -> Result<bool, Error> {
@@ -545,16 +533,6 @@ impl<const NODES: usize, const QUEUED: usize> GatewayCore<NODES, QUEUED> {
     }
 
     #[must_use]
-    pub fn next_maintenance_deadline(&self) -> Option<u64> {
-        self.nodes.iter().flatten().map(|record| record.maintenance_due_ms).min()
-    }
-
-    #[must_use]
-    pub fn next_request_deadline(&self) -> Option<u64> {
-        self.requests.iter().flatten().map(|request| request.ready_at_ms).min()
-    }
-
-    #[must_use]
     pub fn due_maintenance(&self, now_ms: u64) -> Option<NodeId> {
         self.nodes
             .iter()
@@ -569,19 +547,9 @@ impl<const NODES: usize, const QUEUED: usize> GatewayCore<NODES, QUEUED> {
         self.discovery.is_due(now_ms)
     }
 
-    #[must_use]
-    pub const fn next_discovery_deadline(&self) -> u64 {
-        self.discovery.start_ms()
-    }
-
     /// Notes a host request, which holds a due discovery sweep back until the host goes quiet.
     pub const fn observe_host_request(&mut self, now_ms: u64) {
         self.discovery.host_active(now_ms);
-    }
-
-    #[must_use]
-    pub fn discovery_interval_ms(&self, now_ms: u64) -> u64 {
-        self.discovery.interval_ms(self.node_count(), now_ms)
     }
 
     pub fn defer_discovery(&mut self, now_ms: u64) {
@@ -618,21 +586,15 @@ impl<const NODES: usize, const QUEUED: usize> GatewayCore<NODES, QUEUED> {
         self.enqueue(request)
     }
 
+    /// Takes the request with the best aged priority; equal ones go oldest first, then to the node served longest ago.
     pub fn take_next(&mut self, now_ms: u64) -> Option<ScheduledRequest> {
-        let mut selected: Option<usize> = None;
-        for (index, request) in self.requests.iter().enumerate() {
-            let Some(request) = request.as_ref().filter(|request| request.ready_at_ms <= now_ms) else {
-                continue;
-            };
-            let better = match selected {
-                None => true,
-                Some(current) => self.precedes(request, self.requests[current].as_ref().expect("selected slot is occupied"), now_ms),
-            };
-            if better {
-                selected = Some(index);
-            }
-        }
-        self.requests[selected?].take()
+        let (selected, _) = self.requests.iter().enumerate().filter_map(|(index, request)| Some((index, request.as_ref()?))).min_by_key(
+            |(_, request)| {
+                let served = self.node(request.node).map_or(u32::MAX, |record| record.last_served_order);
+                (request.effective_priority(now_ms), request.queued_at_ms, served, request.order)
+            },
+        )?;
+        self.requests[selected].take()
     }
 
     pub fn mark_served(&mut self, node: NodeId) -> Result<(), Error> {
@@ -640,13 +602,6 @@ impl<const NODES: usize, const QUEUED: usize> GatewayCore<NODES, QUEUED> {
         self.service_order = self.service_order.wrapping_add(1).max(1);
         self.node_mut(node)?.last_served_order = order;
         Ok(())
-    }
-
-    fn precedes(&self, candidate: &ScheduledRequest, current: &ScheduledRequest, now_ms: u64) -> bool {
-        let candidate_served = self.node(candidate.node).map_or(u32::MAX, |record| record.last_served_order);
-        let current_served = self.node(current.node).map_or(u32::MAX, |record| record.last_served_order);
-        (candidate.effective_priority(now_ms), candidate.deadline_ms, candidate_served, candidate.order)
-            < (current.effective_priority(now_ms), current.deadline_ms, current_served, current.order)
     }
 
     fn node_index(&self, node: NodeId) -> Option<usize> {
@@ -678,7 +633,7 @@ fn maintenance_phase(node: NodeId, interval_ms: u64) -> u64 {
     u64::from(node.0).wrapping_mul(2_654_435_761).wrapping_rem(interval_ms)
 }
 
-/// The wait before the next poll of a node that has missed ailures polls in a row.
+/// The wait before the next poll of a node that has missed `failures` polls in a row.
 fn recheck_delay_ms(failures: u8, interval_ms: u64) -> u64 {
     let doublings = u32::from(failures.saturating_sub(1)).min(16);
     MAINTENANCE_RECHECK_MS.saturating_mul(1 << doublings).min(interval_ms)
@@ -722,8 +677,8 @@ mod tests {
         }
     }
 
-    fn poll(node: NodeId, priority: u8, deadline_ms: u64) -> ScheduledRequest {
-        ScheduledRequest::new(node, Request::Node(node::Request::Poll(node::Poll)), priority, 0, deadline_ms)
+    fn poll(node: NodeId, priority: u8) -> ScheduledRequest {
+        ScheduledRequest::new(node, Request::Node(node::Request::Poll(node::Poll)), priority, 0)
     }
 
     #[test]
@@ -810,7 +765,6 @@ mod tests {
                 }),
                 Priority::INTERACTIVE,
                 0,
-                100,
             ))
         };
         assert_eq!(move_to(&mut coordinator), Err(Error::InvocationRegistryFull));
@@ -826,14 +780,14 @@ mod tests {
         let node = NodeId(566_114);
         let mut coordinator = GatewayCore::<2, 4>::new(30_000);
         coordinator.register(description(node.0), 0).unwrap();
-        coordinator.enqueue(poll(node, Priority::DISCOVERY, 10)).unwrap();
+        coordinator.enqueue(poll(node, Priority::DISCOVERY)).unwrap();
         // A fresh interactive request outranks waiting discovery, until the discovery has aged past it.
-        let mut fresh = poll(node, Priority::INTERACTIVE, 10);
-        fresh.ready_at_ms = 25_000;
+        let mut fresh = poll(node, Priority::INTERACTIVE);
+        fresh.queued_at_ms = 25_000;
         coordinator.enqueue(fresh.clone()).unwrap();
         assert_eq!(coordinator.take_next(25_000).unwrap().priority, Priority::DISCOVERY);
-        let mut fresh_discovery = poll(node, Priority::DISCOVERY, 10);
-        fresh_discovery.ready_at_ms = 25_000;
+        let mut fresh_discovery = poll(node, Priority::DISCOVERY);
+        fresh_discovery.queued_at_ms = 25_000;
         coordinator.enqueue(fresh_discovery).unwrap();
         assert_eq!(coordinator.take_next(25_000).unwrap().priority, Priority::INTERACTIVE);
         assert_eq!(fresh.effective_priority(25_000 + 250 * 200), 1);
@@ -917,23 +871,10 @@ mod tests {
         let node = NodeId(100_001);
         let mut coordinator = GatewayCore::<2, 2>::new(10_000);
         coordinator.register(description(node.0), 0).unwrap();
-        coordinator
-            .observe_response(
-                node,
-                SessionId(10),
-                Some(Event {
-                    id: EventId(9),
-                    payload: hyphos_protocol::wire::EventPayload::Invocation(hyphos_protocol::wire::InvocationEvent {
-                        invocation: InvocationId(1),
-                        state: hyphos_protocol::node::InvocationState::Stopped,
-                    }),
-                }),
-                5,
-            )
-            .unwrap();
+        coordinator.observe_cursor(node, SessionId(10), EventId(9), 5).unwrap();
         assert_eq!(coordinator.acknowledgement(node).unwrap().1, EventId(9));
 
-        assert!(coordinator.observe_response(node, SessionId(11), None, 10).unwrap());
+        assert!(coordinator.observe_cursor(node, SessionId(11), EventId(0), 10).unwrap());
         assert_eq!(coordinator.acknowledgement(node).unwrap(), (SessionId(11), EventId(0)));
     }
 
@@ -1026,20 +967,20 @@ mod tests {
         let node = NodeId(100_001);
         let mut coordinator = GatewayCore::<1, 4>::new(10_000);
         coordinator.register(description(node.0), 0).unwrap();
-        coordinator.enqueue(poll(node, Priority::MAINTENANCE, 10)).unwrap();
-        coordinator.enqueue(poll(node, Priority::MAINTENANCE, 20)).unwrap();
-        assert_eq!(coordinator.enqueue(poll(node, Priority::MAINTENANCE, 30)), Err(Error::QueueFull));
-        coordinator.enqueue(poll(node, 16, 30)).unwrap();
-        coordinator.enqueue(poll(node, 16, 40)).unwrap();
+        coordinator.enqueue(poll(node, Priority::MAINTENANCE)).unwrap();
+        coordinator.enqueue(poll(node, Priority::MAINTENANCE)).unwrap();
+        assert_eq!(coordinator.enqueue(poll(node, Priority::MAINTENANCE)), Err(Error::QueueFull));
+        coordinator.enqueue(poll(node, 16)).unwrap();
+        coordinator.enqueue(poll(node, 16)).unwrap();
     }
 
     #[test]
-    fn priority_precedes_deadline() {
+    fn priority_precedes_order() {
         let node = NodeId(100_001);
         let mut coordinator = GatewayCore::<1, 4>::new(10_000);
         coordinator.register(description(node.0), 0).unwrap();
-        coordinator.enqueue(poll(node, Priority::MAINTENANCE, 1)).unwrap();
-        coordinator.enqueue(poll(node, Priority::INTERACTIVE, 100)).unwrap();
+        coordinator.enqueue(poll(node, Priority::MAINTENANCE)).unwrap();
+        coordinator.enqueue(poll(node, Priority::INTERACTIVE)).unwrap();
         assert_eq!(coordinator.take_next(0).unwrap().priority, Priority::INTERACTIVE);
     }
 
@@ -1048,7 +989,7 @@ mod tests {
         let node = NodeId(100_001);
         let mut core = GatewayCore::<1, 4>::new(10_000);
         core.register(description(node.0), 0).unwrap();
-        core.enqueue(poll(node, Priority::INTERACTIVE, 10).with_reply(RequestId(42))).unwrap();
+        core.enqueue(poll(node, Priority::INTERACTIVE).with_reply(RequestId(42))).unwrap();
 
         assert_eq!(core.take_next(0).unwrap().reply, Some(RequestId(42)));
     }
@@ -1061,7 +1002,7 @@ mod tests {
         coordinator.defer_discovery(0);
         assert!(!coordinator.due_discovery(DISCOVERY_SEARCH_INTERVAL_MS - 1));
         assert!(coordinator.due_discovery(DISCOVERY_SEARCH_INTERVAL_MS));
-        assert_eq!(coordinator.next_discovery_deadline(), DISCOVERY_SEARCH_INTERVAL_MS);
+        assert_eq!(coordinator.discovery.start_ms(), DISCOVERY_SEARCH_INTERVAL_MS);
     }
 
     #[test]
@@ -1073,7 +1014,7 @@ mod tests {
 
         // A host still calling holds the due sweep back until it goes quiet.
         assert!(!coordinator.due_discovery(due));
-        assert_eq!(coordinator.next_discovery_deadline(), due - 1 + DISCOVERY_HOST_QUIET_MS);
+        assert_eq!(coordinator.discovery.start_ms(), due - 1 + DISCOVERY_HOST_QUIET_MS);
         assert!(coordinator.due_discovery(due - 1 + DISCOVERY_HOST_QUIET_MS));
     }
 
@@ -1087,7 +1028,7 @@ mod tests {
         // A host that never pauses still lets the sweep run once it has waited the longest it may.
         coordinator.observe_host_request(latest - 1);
         assert!(!coordinator.due_discovery(latest - 1));
-        assert_eq!(coordinator.next_discovery_deadline(), latest);
+        assert_eq!(coordinator.discovery.start_ms(), latest);
         assert!(coordinator.due_discovery(latest));
     }
 
@@ -1108,10 +1049,13 @@ mod tests {
 
         // The settling window keeps searching so a batch powered together
         // enrolls without waiting a settled interval each.
-        assert_eq!(coordinator.discovery_interval_ms(DISCOVERY_SETTLE_WINDOW_MS - 1), DISCOVERY_SEARCH_INTERVAL_MS);
+        assert_eq!(
+            coordinator.discovery.interval_ms(coordinator.node_count(), DISCOVERY_SETTLE_WINDOW_MS - 1),
+            DISCOVERY_SEARCH_INTERVAL_MS
+        );
 
         let settled = DISCOVERY_SETTLE_WINDOW_MS;
-        assert_eq!(coordinator.discovery_interval_ms(settled), DISCOVERY_SETTLED_INTERVAL_MS);
+        assert_eq!(coordinator.discovery.interval_ms(coordinator.node_count(), settled), DISCOVERY_SETTLED_INTERVAL_MS);
         coordinator.defer_discovery(settled);
         assert!(!coordinator.due_discovery(settled + DISCOVERY_SETTLED_INTERVAL_MS - 1));
         assert!(coordinator.due_discovery(settled + DISCOVERY_SETTLED_INTERVAL_MS));
@@ -1123,15 +1067,15 @@ mod tests {
         let mut coordinator = GatewayCore::<2, 4>::new(30_000);
         coordinator.register(description(100_001), 0).unwrap();
         let settled = DISCOVERY_SETTLE_WINDOW_MS;
-        assert_eq!(coordinator.discovery_interval_ms(settled), DISCOVERY_SETTLED_INTERVAL_MS);
+        assert_eq!(coordinator.discovery.interval_ms(coordinator.node_count(), settled), DISCOVERY_SETTLED_INTERVAL_MS);
 
         coordinator.register(description(100_002), settled).unwrap();
-        assert_eq!(coordinator.discovery_interval_ms(settled), DISCOVERY_SEARCH_INTERVAL_MS);
+        assert_eq!(coordinator.discovery.interval_ms(coordinator.node_count(), settled), DISCOVERY_SEARCH_INTERVAL_MS);
 
         // A refreshed description is not a new enrollment.
         let reopened = settled + DISCOVERY_SETTLE_WINDOW_MS;
         coordinator.register(description(100_002), reopened).unwrap();
-        assert_eq!(coordinator.discovery_interval_ms(reopened), DISCOVERY_SETTLED_INTERVAL_MS);
+        assert_eq!(coordinator.discovery.interval_ms(coordinator.node_count(), reopened), DISCOVERY_SETTLED_INTERVAL_MS);
     }
 
     #[test]
@@ -1151,9 +1095,9 @@ mod tests {
         let node = NodeId(100_001);
         let mut coordinator = GatewayCore::<1, 8>::new(30_000);
         coordinator.register(description(node.0), 0).unwrap();
-        coordinator.enqueue(poll(node, Priority::DISCOVERY, 1)).unwrap();
-        coordinator.enqueue(poll(node, Priority::MAINTENANCE, 50)).unwrap();
-        coordinator.enqueue(poll(node, Priority::INTERACTIVE, 100)).unwrap();
+        coordinator.enqueue(poll(node, Priority::DISCOVERY)).unwrap();
+        coordinator.enqueue(poll(node, Priority::MAINTENANCE)).unwrap();
+        coordinator.enqueue(poll(node, Priority::INTERACTIVE)).unwrap();
 
         assert_eq!(coordinator.take_next(0).unwrap().priority, Priority::INTERACTIVE);
         assert_eq!(coordinator.take_next(0).unwrap().priority, Priority::MAINTENANCE);
@@ -1168,8 +1112,8 @@ mod tests {
         coordinator.register(description(first.0), 0).unwrap();
         coordinator.register(description(second.0), 0).unwrap();
         coordinator.mark_served(first).unwrap();
-        coordinator.enqueue(poll(first, Priority::MAINTENANCE, 10)).unwrap();
-        coordinator.enqueue(poll(second, Priority::MAINTENANCE, 10)).unwrap();
+        coordinator.enqueue(poll(first, Priority::MAINTENANCE)).unwrap();
+        coordinator.enqueue(poll(second, Priority::MAINTENANCE)).unwrap();
         assert_eq!(coordinator.take_next(0).unwrap().node, second);
     }
 
@@ -1277,7 +1221,7 @@ mod tests {
         // and the discovery search window reopens for it.
         coordinator.register(description(node.0), now_ms).unwrap();
         assert!(coordinator.contains(node));
-        assert_eq!(coordinator.discovery_interval_ms(now_ms), DISCOVERY_SEARCH_INTERVAL_MS);
+        assert_eq!(coordinator.discovery.interval_ms(coordinator.node_count(), now_ms), DISCOVERY_SEARCH_INTERVAL_MS);
     }
 
     #[test]

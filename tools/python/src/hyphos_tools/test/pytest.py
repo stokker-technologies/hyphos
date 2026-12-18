@@ -6,12 +6,11 @@
 #
 # ***
 
-"""Pytest Commands For Python Lanes, Coverage And Benchmarks.
+"""Pytest Commands For Python Lanes And Coverage.
 
-A Python project keeps its stories under `tests/<category>/` and its benchmarks under
-`benchmarks/<category>/`. Lanes run in the shared root `.venv/` without syncing it, so a
-lane never builds the project: the build step installs the wheel or the editable project
-first. Lane arguments after `--` are appended to pytest.
+A Python project keeps its stories under `tests/<category>/`. Lanes run in the shared root
+`.venv/` without syncing it, so a lane never builds the project: the build step installs the
+wheel or the editable project first. Lane arguments after `--` are appended to pytest.
 """
 
 # === Imports === #
@@ -78,22 +77,6 @@ def coverage(project: Path, cobertura: Path) -> list[str]:
     source = project / "src"
     measured = source if source.is_dir() else project
     return [f"--cov={measured}", f"--cov-report=xml:{cobertura}"]
-
-
-def bench(project: Path, category: str, output: Path, arguments: Sequence[str]) -> list[str]:
-    suite = f"benchmarks/{category}"
-    if not (project / suite).is_dir():
-        raise policy.TestError(f"missing Python benchmarks {project / suite}")
-    return [
-        sys.executable,
-        "-m",
-        "pytest",
-        *STRICT,
-        "--benchmark-only",
-        f"--benchmark-json={output}",
-        suite,
-        *arguments,
-    ]
 
 
 # === Private Functions === #
