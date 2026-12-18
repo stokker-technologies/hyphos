@@ -526,7 +526,7 @@ async fn json_operation_cancels() {
         }
         Request::Operation(_) => testing::running(INVOCATION),
         Request::Node(node::Request::CancelInvocation(cancel)) => {
-            node::Response::InvocationStatus(testing::snapshot(cancel.invocation, InvocationState::Stopped)).into()
+            node::Response::InvocationCancelled(testing::snapshot(cancel.invocation, InvocationState::Stopped)).into()
         }
         Request::Node(node::Request::ReleaseLease(_)) => node::Response::LeaseReleased.into(),
         other => panic!("unexpected request: {other:?}"),
