@@ -48,9 +48,9 @@ console behavior.
 Every GitHub CI job uses a platform-matching GitHub-hosted runner. Separate
 Product and Tests Build jobs run in parallel, with independent canonical feature
 sets. Build, test and focused tasks only compile; Clippy runs only in
-`mise run lint:rust`, which Check / Rust calls. Tests Build needs no Product
-outputs; test lanes receive the matching archive and Product artifacts they require. Package consumes Product
-independently of Tests. Linux Product also
+`mise run lint:rust`, which Check / Rust calls. Each Build job then tests what it
+built: Tests runs the Rust lanes, and Product runs the Python lanes and the stub
+check. Package consumes Product independently of Tests. Linux Product also
 cross-compiles all four shipped RP2040 firmware images.
 
 Product uses Cargo's default `dev` or `release` profile, and Tests use
@@ -108,7 +108,7 @@ installs, the `thumbv6m-none-eabi` firmware ZIP, wheels, the compliance ZIP,
 `release.json` and `SHA256SUMS`. Release verification installs the published
 CLI through mise. The CLI crate does not publish to crates.io.
 
-Use one pull request into `dev` and squash immediately when provider protections permit it. Ordinary dev pushes run the checks and the Product and Tests builds, which save the caches reviews restore; reviews also run tests and packaging. Only dev saves caches, and Check / CI / Caches keeps the newest cache of each family. Release reviews run the full release gate and rehearsal on the exact tree that is tagged. Never bypass existing protections. Nightly publication waits for build and package while suites run independently; a started publisher is never cancelled.
+Use one pull request into `dev` and squash immediately when provider protections permit it. Ordinary dev pushes run the checks and the Product and Tests builds with their tests, and save the caches reviews restore; reviews also run packaging. Only dev saves caches, and Check / CI / Caches keeps the newest cache of each family. Release reviews run the full release gate and rehearsal on the exact tree that is tagged. Never bypass existing protections. Nightly publication waits for Product, whose Python tests must pass, and for packaging, while the Rust tests and coverage run independently; a started publisher is never cancelled.
 
 ## Reporting Issues
 
