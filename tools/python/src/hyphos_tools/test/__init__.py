@@ -6,7 +6,7 @@
 #
 # ***
 
-"""Test Evidence Runner: Lanes, Archives, Reports And Benchmarks"""
+"""Test Evidence Runner: Lanes, Archives And Reports"""
 
 # === Imports === #
 
