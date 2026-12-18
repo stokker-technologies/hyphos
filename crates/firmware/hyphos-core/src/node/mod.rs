@@ -456,7 +456,6 @@ where
     async fn admit(&mut self, submission: Submission, admitted: Option<Admitted>, now_ms: u64) -> Option<Response> {
         self.inner.platform.led().communicating();
         if let Origin::Lora { peer, .. } = submission.origin {
-            self.shared.diagnostics.record(JournalEvent::MeshRequestReceived { peer, request_id: submission.request_id });
             self.inner.events.peers.observe(peer, now_ms);
         }
 
