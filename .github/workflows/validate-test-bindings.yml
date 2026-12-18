@@ -48,6 +48,7 @@ jobs:
     - name: Extract Output
       run: mise run ci:artifacts -- extract --archive target/ci/build-${{
         env.PROFILE }}-product-${{ matrix.platform }}.tar.zst --profile ${{ env.PROFILE }}
+    - run: mise run check:python:generated --profile ${{ env.PROFILE }}
     - run: mise run test:python:acceptance --profile ${{ env.PROFILE }}
     - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
       if: always()
