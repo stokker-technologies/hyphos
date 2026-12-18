@@ -35,7 +35,9 @@ PLAN = {
         "build_tests": [],
         "generated": ["build_product"],
         "package": ["build_product"],
-        "test": ["build_product", "build_tests"],
+        "test_library": ["build_tests"],
+        "test_bindings": ["build_product"],
+        "test_tooling": [],
         "rehearsal": ["package"],
     },
     # A Changed Path Matching No Rule Selects the Full Graph.

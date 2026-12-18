@@ -43,7 +43,7 @@ ROOT = Path(__file__).resolve().parents[4]
 class ImpactTests(unittest.TestCase):
     def test_dev_pushes_build_every_cache_reviews_restore(self):
         action = vars(impact)
-        selected = {"check", "build_product", "build_tests", "test", "package"}
+        selected = {"check", "build_product", "build_tests", "test_library", "test_tooling", "package"}
         self.assertEqual(action["scope"](selected, "build"), {"check", "build_product", "build_tests"})
         self.assertEqual(action["scope"](selected), selected)
 
@@ -81,7 +81,7 @@ class ImpactTests(unittest.TestCase):
             "impact": {"result": "success", "outputs": {"jobs": json.dumps(["check", "build_product"])}},
             "check": {"result": "success"},
             "build_product": {"result": "success"},
-            "test": {"result": "skipped"},
+            "test_library": {"result": "skipped"},
         }
         action["validate"](results)
         for result in ("skipped", "failure", "cancelled"):
