@@ -174,7 +174,8 @@ impl PyNodeHandle {
     fn peripherals<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         let node = self.inner.clone();
         awaitable(py, async move {
-            node.peripherals().await.map(|reports| reports.into_iter().map(|inner| PyPeripheralReport { inner }).collect::<Vec<_>>())
+            let reports = node.peripherals(&node.describe().await?).await?;
+            Ok(reports.into_iter().map(|inner| PyPeripheralReport { inner }).collect::<Vec<_>>())
         })
     }
 

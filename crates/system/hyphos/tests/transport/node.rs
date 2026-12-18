@@ -266,7 +266,7 @@ async fn peripherals_named_in_order() {
     });
     {
         let node = testing::node(connection, NODE, false);
-        assert_eq!(node.peripherals().await.unwrap(), [report(0), report(1)]);
+        assert_eq!(node.peripherals(&node.describe().await.unwrap()).await.unwrap(), [report(0), report(1)]);
     }
     assert_eq!(responder.await.unwrap().len(), 3);
 }

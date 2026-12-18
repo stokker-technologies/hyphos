@@ -547,8 +547,7 @@ impl NodeHandle {
 
     /// Every peripheral the node declared, named, in boot order: one `node.peripheral` read per entry of
     /// [`NodeDescription::peripherals`].
-    pub async fn peripherals(&self) -> Result<Vec<PeripheralReport>> {
-        let description = self.describe().await?;
+    pub async fn peripherals(&self, description: &NodeDescription) -> Result<Vec<PeripheralReport>> {
         let mut reports = Vec::with_capacity(description.peripherals.len());
         for index in 0..description.peripherals.len() {
             let index = u8::try_from(index).map_err(|_| Error::UnexpectedResponse)?;
