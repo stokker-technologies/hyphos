@@ -404,31 +404,30 @@ impl<'a, L: Link> Radio<'a, L> {
         let Some(frame) = receive(&mut self.link, slice).await else {
             return;
         };
-        let Frame::Envelope(Envelope {
-            source,
-            session,
-            destination,
-            request_id,
-            message: Message::Response { response, event },
-            ..
-        }) = frame
-        else {
-            serve(&mut self.link, ports, frame).await;
-            return;
+        let incoming = match frame {
+            Frame::Envelope(incoming) if matches!(incoming.message, Message::Response { .. }) => incoming,
+            request => return serve(&mut self.link, ports, request).await,
         };
         let now_ms = Instant::now().as_millis();
-        if destination != ports.node.node_id() || !self.state.core.collects(request_id, now_ms) {
+        if incoming.destination != ports.node.node_id()
+            || !incoming.is_supported()
+            || !self.state.core.collects(incoming.request_id, now_ms)
+        {
             return;
         }
+        let source = incoming.source;
+        let Message::Response { response, event } = incoming.message else {
+            return;
+        };
         let Some(description) = discovered_description(source, response) else {
             return;
         };
         let reply = BroadcastReply {
             source,
-            source_session: session,
+            source_session: incoming.session,
             description,
             event,
-            request_id,
+            request_id: incoming.request_id,
         };
         if absorb_broadcast_response(&mut self.state.core, reply, ports.node.diagnostics(), now_ms).is_ok() {
             self.push_nearby(ports, source).await;
@@ -538,8 +537,8 @@ impl<'a, L: Link> Radio<'a, L> {
 
 /* === Private Functions === */
 
-/// Listens for at most `slice` and answers a frame heard in it; a failing radio pauses instead of spinning. The link
-/// itself logs why it failed.
+/// The frame heard within `slice`, if any; a failing radio pauses instead of spinning. The link itself logs why it
+/// failed.
 async fn receive<L: Link>(link: &mut Transceiver<L>, slice: Duration) -> Option<Frame> {
     match link.receive_frame_timeout(slice).await {
         Ok(frame) => return Some(frame),
