@@ -28,18 +28,16 @@ concurrency:
 jobs:
   impact:
     name: Check / CI / Impact
+    # A Closed Review Starts a Run Only to Cancel Its Unfinished Validation; It Takes No Runner.
+    if: github.event.action != 'closed'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       with:
         fetch-depth: 0
-        # A Closed Review's Merge Ref Is Gone; Its Head Still Resolves.
-        ref: ${{ github.event.action == 'closed' && github.event.pull_request.head.sha || '' }}
         persist-credentials: false
     - uses: ./.github/actions/setup
-      with:
-        platform: unix
     - id: impact
       run: mise run ci:impact
       env:
@@ -122,7 +120,7 @@ jobs:
     name: Check / CI / Required
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && github.event.action != 'closed' }}
     needs:
     - impact
     - check
@@ -136,11 +134,8 @@ jobs:
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       with:
-        ref: ${{ github.event.action == 'closed' && github.event.pull_request.head.sha || '' }}
         persist-credentials: false
     - uses: ./.github/actions/setup
-      with:
-        platform: unix
     - run: mise run ci:required
       env:
         RESULTS: ${{ toJSON(needs) }}
@@ -151,8 +146,7 @@ jobs:
     name: Check / CI / Caches
     needs:
     - required
-    if: (github.event_name == 'push' && github.ref == 'refs/heads/dev' || github.event_name == 'pull_request' && github.event.action
-      == 'closed' && github.event.pull_request.head.repo.full_name == github.repository) && !cancelled()
+    if: github.event_name == 'push' && github.ref == 'refs/heads/dev' && !cancelled()
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -161,11 +155,8 @@ jobs:
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       with:
-        ref: ${{ github.event.action == 'closed' && github.event.pull_request.head.sha || '' }}
         persist-credentials: false
     - uses: ./.github/actions/setup
-      with:
-        platform: unix
     - name: Prune Superseded Caches
       continue-on-error: true
       run: mise run ci:prune-caches

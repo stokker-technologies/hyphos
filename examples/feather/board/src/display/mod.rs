@@ -181,10 +181,9 @@ struct Navigation {
     page: Page,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+/// The nearby pages by node id, after the local page.
 pub(crate) struct PageOrder {
-    nearby: [Option<u32>; MAX_NEARBY_PAGES],
-    len: usize,
+    nearby: heapless::Vec<u32, MAX_NEARBY_PAGES>,
 }
 
 /* === Enums === */
@@ -320,36 +319,29 @@ impl Navigation {
 
 impl PageOrder {
     pub(crate) fn new(snapshot: &Snapshot) -> Self {
-        let mut ordered: [Option<u32>; MAX_NEARBY_PAGES] = [None; MAX_NEARBY_PAGES];
-        let mut len = 0;
+        let mut nearby: heapless::Vec<u32, MAX_NEARBY_PAGES> = heapless::Vec::new();
         for page in &snapshot.nearby {
             let id = page.identity.id;
-            let mut insert_at = len;
-            while insert_at > 0 && ordered[insert_at - 1].is_some_and(|current| current > id) {
-                ordered[insert_at] = ordered[insert_at - 1];
-                insert_at -= 1;
-            }
-            ordered[insert_at] = Some(id);
-            len += 1;
+            let _ = nearby.insert(nearby.partition_point(|other| *other < id), id);
         }
-        Self { nearby: ordered, len }
+        Self { nearby }
     }
 
-    const fn len(&self) -> usize {
-        self.len + 1
+    fn len(&self) -> usize {
+        self.nearby.len() + 1
     }
 
     fn page(&self, index: usize) -> Option<Page> {
         if index == 0 {
             return Some(Page::Local);
         }
-        self.nearby.get(index - 1).and_then(|id| id.map(Page::Nearby))
+        self.nearby.get(index - 1).copied().map(Page::Nearby)
     }
 
     fn index(&self, page: Page) -> Option<usize> {
         match page {
             Page::Local => Some(0),
-            Page::Nearby(id) => self.nearby.iter().position(|candidate| *candidate == Some(id)).map(|index| index + 1),
+            Page::Nearby(id) => self.nearby.binary_search(&id).ok().map(|index| index + 1),
         }
     }
 }
@@ -368,10 +360,11 @@ pub async fn run<P: Panel>(mut panel: P, screen: &'static Screen) -> ! {
         let (order, rendered) = {
             let snapshot = screen.snapshot.lock().await;
             let order = PageOrder::new(&snapshot);
-            let page = navigation.page(&order);
-            (order, compose(&snapshot, &order, page, now.as_millis(), &metrics))
+            let rendered = compose(&snapshot, &order, navigation.page(&order), now.as_millis(), &metrics);
+            (order, rendered)
         };
         if now >= next_refresh && previous.as_ref() != Some(&rendered) {
+            let mut presented = true;
             for band in (0..metrics.height).step_by(metrics.band_height.max(1)) {
                 if let Some(previous) = &previous
                     && !band_dirty(&rendered, previous, band, &metrics)
@@ -381,11 +374,12 @@ pub async fn run<P: Panel>(mut panel: P, screen: &'static Screen) -> ! {
                 let target = panel.begin_band(band);
                 draw_page(target, &metrics, &rendered);
                 if panel.present_band(band).await.is_err() {
-                    defmt::error!("display band flush failed; display engine parked");
-                    core::future::pending::<()>().await;
+                    defmt::error!("display band transfer failed; redrawing the page at the next refresh");
+                    presented = false;
+                    break;
                 }
             }
-            previous = Some(rendered);
+            previous = presented.then_some(rendered);
             next_refresh = now + metrics.refresh_interval;
         }
         let controls = panel.sample().await;
@@ -631,6 +625,12 @@ mod rp2040 {
 
 #[cfg(test)]
 mod tests {
+    extern crate std;
+
+    use core::cell::RefCell;
+    use core::pin::pin;
+    use core::task::{Context, Waker};
+
     use embedded_graphics::pixelcolor::BinaryColor;
 
     use super::*;
@@ -799,6 +799,58 @@ mod tests {
         for (offset, row) in rendered.rows[1..].iter().enumerate() {
             assert_eq!(row.label.as_str(), LABELS[offset]);
         }
+    }
+
+    #[test]
+    fn failed_band_redraws_page() {
+        static SCREEN: Screen = Screen::new();
+
+        struct FlakyPanel<'a> {
+            band: embedded_graphics::mock_display::MockDisplay<BinaryColor>,
+            presented: &'a RefCell<std::vec::Vec<usize>>,
+        }
+
+        impl Panel for FlakyPanel<'_> {
+            type Color = BinaryColor;
+            type Band = embedded_graphics::mock_display::MockDisplay<BinaryColor>;
+            type Error = ();
+
+            fn metrics(&self) -> Metrics<BinaryColor> {
+                metrics(Layout::Compact, 128, 64, 32)
+            }
+
+            fn begin_band(&mut self, _y: usize) -> &mut Self::Band {
+                self.band = embedded_graphics::mock_display::MockDisplay::new();
+                self.band.set_allow_overdraw(true);
+                self.band.set_allow_out_of_bounds_drawing(true);
+                &mut self.band
+            }
+
+            fn present_band(&mut self, y: usize) -> impl Future<Output = Result<(), ()>> {
+                let mut presented = self.presented.borrow_mut();
+                presented.push(y);
+                // Only the second transfer fails.
+                core::future::ready(if presented.len() == 2 { Err(()) } else { Ok(()) })
+            }
+
+            fn sample(&mut self) -> impl Future<Output = Controls> {
+                core::future::ready(Controls::default())
+            }
+        }
+
+        let presented = RefCell::new(std::vec::Vec::new());
+        let panel = FlakyPanel {
+            band: embedded_graphics::mock_display::MockDisplay::new(),
+            presented: &presented,
+        };
+        SCREEN.published.signal(());
+        let mut running = pin!(run(panel, &SCREEN));
+        for _ in 0..40 {
+            assert!(running.as_mut().poll(&mut Context::from_waker(Waker::noop())).is_pending());
+            embassy_time::MockDriver::get().advance(INPUT_POLL);
+        }
+        // The failed pass ends at its second band; the next refresh draws every band again, then the page is settled.
+        assert_eq!(presented.borrow().as_slice(), &[0, 32, 0, 32]);
     }
 
     #[test]

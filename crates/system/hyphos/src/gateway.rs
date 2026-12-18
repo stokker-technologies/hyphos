@@ -76,7 +76,7 @@ impl GatewayNode {
     }
 
     pub async fn connect(selector: DeviceSelector) -> Result<Self> {
-        NodeHandle::connect_gateway(selector).await?.gateway().await
+        NodeHandle::connect_gateway(selector).await
     }
 
     #[must_use]

@@ -16,20 +16,14 @@
 /* === Imports === */
 
 // Standard Library Imports
-use std::{
-    collections::HashMap,
-    future::pending,
-    io::ErrorKind,
-    sync::{Arc, atomic::AtomicU64},
-    time::Duration,
-};
+use std::{collections::HashMap, future::pending, io::ErrorKind, sync::Arc, time::Duration};
 
 // Third Party Imports
 use serde::Deserialize;
 use tokio::{
     io::{AsyncRead, AsyncWrite},
     sync::{mpsc, oneshot},
-    task::JoinHandle,
+    task::JoinSet,
     time::{Instant, sleep_until, timeout_at},
 };
 use tokio_serial::SerialPortBuilderExt;
@@ -62,15 +56,8 @@ const EXCLUSIVE_OPEN_RETRY_DELAY: Duration = Duration::from_millis(100);
 #[derive(Clone)]
 pub struct Connection {
     outbound: mpsc::Sender<Outbound>,
-    // Releases the reader and driver tasks once the last `Connection` clone
-    // referencing them goes away (its `Drop` side effect); `Self::close`
-    // unwraps it directly for the deterministic alternative to that `Drop`.
-    guard: Arc<TaskGuard>,
-}
-
-struct TaskGuard {
-    reader: Option<JoinHandle<()>>,
-    driver: Option<JoinHandle<()>>,
+    // The reader and driver tasks, aborted when the last `Connection` clone drops; `Self::close` also awaits them.
+    tasks: Arc<JoinSet<()>>,
 }
 
 struct Outbound {
@@ -107,25 +94,6 @@ enum Inbound {
 
 /* === Implementations === */
 
-impl TaskGuard {
-    async fn close(&mut self) {
-        let reader = self.reader.take();
-        let driver = self.driver.take();
-        if let Some(reader) = &reader {
-            reader.abort();
-        }
-        if let Some(driver) = &driver {
-            driver.abort();
-        }
-        if let Some(reader) = reader {
-            let _ = reader.await;
-        }
-        if let Some(driver) = driver {
-            let _ = driver.await;
-        }
-    }
-}
-
 impl Connection {
     pub async fn open(path: &str) -> Result<Self> {
         let stream = open_serial_stream(path).await?;
@@ -138,26 +106,15 @@ impl Connection {
         R: AsyncRead + Unpin + Send + 'static,
         W: AsyncWrite + Unpin + Send + 'static,
     {
-        // `FrameReader`'s own resync counter (framing.rs) has independent
-        // test value proving an overlong frame is detected and discarded;
-        // nothing downstream of `Connection` reads it any longer, so it
-        // stays FrameReader-local instead of also threading through here.
-        let corrupt_frames = Arc::new(AtomicU64::new(0));
         let (outbound, requests) = mpsc::channel(QUEUE_CAPACITY);
         let (events, inbound) = mpsc::channel(QUEUE_CAPACITY);
-        let reader = tokio::spawn(run_reader(FrameReader::new(reader, corrupt_frames), events));
-        let reader_abort = reader.abort_handle();
-        let driver = tokio::spawn(async move {
+        let mut tasks = JoinSet::new();
+        let reader = tasks.spawn(run_reader(FrameReader::new(reader), events));
+        tasks.spawn(async move {
             run_driver(writer, requests, inbound).await;
-            reader_abort.abort();
+            reader.abort();
         });
-        Self {
-            outbound,
-            guard: Arc::new(TaskGuard {
-                reader: Some(reader),
-                driver: Some(driver),
-            }),
-        }
+        Self { outbound, tasks: Arc::new(tasks) }
     }
 
     pub async fn call<C: Call>(&self, destination: NodeId, timeout: Duration, call: C) -> Result<C::Output> {
@@ -179,34 +136,12 @@ impl Connection {
         timeout_at(deadline, operation).await.map_err(|_| Error::Timeout)?
     }
 
+    /// Closes the stream, returning once its port is released; needs the connection's only clone.
     pub async fn close(self) {
-        let Self { outbound, guard } = self;
-        drop(outbound);
-        debug_assert_eq!(
-            Arc::strong_count(&guard),
-            1,
-            "Connection::close expects to be the sole owner of its tasks; a live \
-             sibling clone means this connection's tasks are silently left \
-             running instead of force-closed out from under it"
-        );
-        if let Ok(mut guard) = Arc::try_unwrap(guard) {
-            guard.close().await;
-        }
-    }
-}
-
-impl Drop for TaskGuard {
-    fn drop(&mut self) {
-        // Fire-and-forget fallback for the common case: a caller simply
-        // lets its last `Connection` clone go out of scope. `Self::close`
-        // above is the deterministic path used wherever a caller must be
-        // sure the OS handle is released before proceeding, rather than
-        // whenever the runtime next polls the aborted task to completion.
-        if let Some(reader) = self.reader.take() {
-            reader.abort();
-        }
-        if let Some(driver) = self.driver.take() {
-            driver.abort();
+        let tasks = Arc::try_unwrap(self.tasks);
+        debug_assert!(tasks.is_ok(), "a live clone keeps the connection's tasks and port open");
+        if let Ok(mut tasks) = tasks {
+            tasks.shutdown().await;
         }
     }
 }
@@ -294,9 +229,8 @@ fn classify_frame(mut frame: Vec<u8>) -> Option<Inbound> {
 async fn run_driver<W: AsyncWrite + Unpin>(mut writer: W, requests: mpsc::Receiver<Outbound>, inbound: mpsc::Receiver<Inbound>) {
     drive_requests(&mut writer, requests, inbound).await;
     // Best-effort end-of-stream signal for the rare case this loop exits on
-    // its own (the outbound channel closing) rather than through
-    // `TaskGuard` aborting it; the abort path skips this and drops the
-    // writer directly.
+    // its own (the outbound channel closing) rather than through an abort,
+    // which skips this and drops the writer directly.
     let _ = tokio::io::AsyncWriteExt::shutdown(&mut writer).await;
 }
 
