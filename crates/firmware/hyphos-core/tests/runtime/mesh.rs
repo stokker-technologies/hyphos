@@ -783,6 +783,43 @@ fn discovery_survives_corruption() {
 }
 
 #[test]
+fn sweep_lets_host_through() {
+    // A sweep collects answers for 650 ms. A host call goes out as soon as its node has answered, and not before: until
+    // then the node is waiting to answer and hears nothing.
+    let _clock = clock();
+    let mut leaves = [(Leaf::new(100_001), 20), (Leaf::new(100_002), 400)];
+    let air = Air::new(move |request, arrivals| {
+        for (leaf, sweep_delay) in &mut leaves {
+            if request.destination == NodeId::BROADCAST {
+                arrivals.push_back(Arrival::packet(*sweep_delay, &leaf.response(request)));
+            } else if request.destination == leaf.id {
+                arrivals.push_back(Arrival::packet(10, &leaf.response(request)));
+            }
+        }
+    });
+    let (background, host) = gateway(SimulatedLink::new(air.clone()));
+    let sweeps = |air: &RefCell<Air>| {
+        air.borrow().sent.iter().filter(|(_, packet)| packet.destination == NodeId::BROADCAST).map(|(at, _)| *at).collect::<Vec<_>>()
+    };
+    drive(async {
+        let workflow = async {
+            for (id, answers_after) in [(NodeId(100_001), 100), (NodeId(100_002), 400)] {
+                let seen = sweeps(&air).len().max(1);
+                while sweeps(&air).len() == seen || sweeps(&air).is_empty() {
+                    Timer::after(Duration::from_millis(1)).await;
+                }
+                let sweep = *sweeps(&air).last().unwrap();
+                Timer::at(sweep + Duration::from_millis(100)).await;
+                assert!(matches!(usb(&host, 1, id, node::Status.into()).await, Response::Node(node::Response::Status(_))));
+                let answered = sweep.elapsed().as_millis();
+                assert!((answers_after..answers_after + 100).contains(&answered), "node {id:?} answered {answered} ms into the sweep");
+            }
+        };
+        assert!(matches!(select(background, workflow).await, Either::Second(())));
+    });
+}
+
+#[test]
 fn exchange_deadline_authoritative() {
     let _clock = clock();
     let mut leaf = Leaf::new(100_001);
