@@ -311,19 +311,13 @@ def unix():
     if missing:
         elevate = [] if getattr(os, "geteuid", lambda: 0)() == 0 else ["sudo", "-n"]
         if shutil.which("apt-get"):
-            packages = (
-                ["tar", "zstd", "unzip", "zip"]
-                + (["build-essential", "pkg-config", "libssl-dev"] if compiler else [])
-            )
+            packages = ["tar", "zstd", "unzip", "zip"] + (["build-essential", "pkg-config", "libssl-dev"] if compiler else [])
             subprocess.run([*elevate, "apt-get", "update"], check=True, creationflags=spawn_flags())
             subprocess.run(
                 [*elevate, "apt-get", "install", "-y", "--no-install-recommends", *packages], check=True, creationflags=spawn_flags()
             )
         elif shutil.which("apk"):
-            packages = (
-                ["tar", "zstd", "unzip", "zip"]
-                + (["build-base", "pkgconf", "openssl-dev"] if compiler else [])
-            )
+            packages = ["tar", "zstd", "unzip", "zip"] + (["build-base", "pkgconf", "openssl-dev"] if compiler else [])
             subprocess.run([*elevate, "apk", "add", "--no-cache", *packages], check=True, creationflags=spawn_flags())
         else:
             raise RuntimeError("provide native CI prerequisites through the declared image or bootstrap")
