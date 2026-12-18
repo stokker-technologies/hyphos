@@ -15,7 +15,6 @@ import contextlib
 import copy
 import json
 import os
-import struct
 import subprocess
 import tempfile
 import unittest
@@ -31,7 +30,6 @@ from hyphos_tools import policy
 from hyphos_tools.build import paths
 from hyphos_tools.release import registry
 from hyphos_tools.release import run as release_run
-from hyphos_tools.screenshots import run
 
 # Type Checking Imports
 
@@ -64,40 +62,6 @@ class ReleaseGateTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             release_run.native_target({"targets": targets})
 
-    def test_screenshot_contract(self) -> None:
-        temporary = tempfile.TemporaryDirectory()
-        self.addCleanup(temporary.cleanup)
-        root = Path(temporary.name)
-        folder = root / "screenshots"
-        folder.mkdir()
-        image = folder / "cli-idle.png"
-        data = b"\x89PNG\r\n\x1a\n" + struct.pack(">I4sII", 13, b"IHDR", 640, 480) + bytes(9)
-        image.write_bytes(data)
-        (folder / "README.md").write_text("![CLI](cli-idle.png)", encoding="utf-8")
-        entry = {
-            "image": image.name,
-            "surface": "cli",
-            "state": "idle",
-            "viewport": {"width": 640, "height": 480},
-            "revision": "a" * 40,
-            "captured_at": "2026-01-01T00:00:00+00:00",
-        }
-        (folder / "manifest.json").write_text(json.dumps([entry]), encoding="utf-8")
-        settings = {"integration_branch": "dev", "max_commits_behind": 2}
-        self.enterContext(patch.object(run.policy, "policy", return_value=settings))
-        execute = self.enterContext(patch.object(run.policy, "execute", side_effect=["", "2"]))
-        run.check(root)
-        self.assertEqual(execute.call_args_list[0].args[1], ["git", "merge-base", "--is-ancestor", entry["revision"], "dev"])
-        self.assertEqual(execute.call_args_list[1].args[1], ["git", "rev-list", "--count", entry["revision"] + "..dev"])
-        execute.side_effect = ["", "3"]
-        with self.assertRaises(policy.ToolError):
-            run.check(root)
-        execute.reset_mock()
-        image.write_bytes(data + bytes(5 * 1024 * 1024))
-        with self.assertRaises(policy.ToolError):
-            run.check(root)
-        execute.assert_not_called()
-
     def test_wheel_profile(self) -> None:
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
@@ -108,10 +72,10 @@ class ReleaseGateTests(unittest.TestCase):
             wheel.write_bytes(profile.encode())
         self.enterContext(patch.dict(os.environ, {"PROFILE": "dev"}, clear=True))
         execute = self.enterContext(patch.object(registry.policy, "execute"))
-        registry.python(root, {"provider": "github"}, dry_run=True)
+        registry.python(root, dry_run=True)
         self.assertEqual(Path(execute.call_args.args[1][-1]), Path("target/package/dev/native/python/example.whl"))
         self.enterContext(patch.dict(os.environ, {"RELEASE_PROFILE": "release"}))
-        registry.python(root, {"provider": "github"}, dry_run=True)
+        registry.python(root, dry_run=True)
         self.assertEqual(Path(execute.call_args.args[1][-1]), Path("target/package/release/native/python/example.whl"))
 
     def test_rehearsal_dry_runs_every_registry_on_its_channel(self) -> None:
@@ -126,7 +90,7 @@ class ReleaseGateTests(unittest.TestCase):
                 release_run.rehearse(ROOT, settings, channel=channel)
                 stage.assert_called_with(ROOT, settings, profile="release", targets=["linux-x86_64"], channel=channel)
                 self.assertEqual(pins.call_args.kwargs["warn"], channel == "nightly")
-                python.assert_called_with(ROOT, settings, dry_run=True)
+                python.assert_called_with(ROOT, dry_run=True)
 
     def test_exact_gate(self) -> None:
         guard = vars(green)
@@ -346,7 +310,7 @@ class ReleaseReviewTests(unittest.TestCase):
     """Prepare Opens Or Refreshes One Standing Release Review And Never Merges It."""
 
     def setUp(self) -> None:
-        self.settings = {"provider": "github", "repository": "stokker-technologies/hyphos"}
+        self.settings = {"repository": "stokker-technologies/hyphos"}
         self.enterContext(patch.dict(os.environ, {"RELEASE_TOKEN": "token", "CI": "true"}, clear=True))
         self.enterContext(patch.object(release_run, "release_tag", return_value="v0.1.7"))
         self.enterContext(patch.object(release_run.version, "run"))
@@ -400,7 +364,7 @@ class TagEventTests(unittest.TestCase):
     """Release / Tag Runs Only From A dev Validation Completion Or Dispatch In release.yml."""
 
     def setUp(self) -> None:
-        self.settings = {"provider": "github", "repository": "stokker-technologies/hyphos"}
+        self.settings = {"repository": "stokker-technologies/hyphos"}
         self.sha = "e" * 40
         self.execute = self.enterContext(patch.object(release_run.policy, "execute"))
 

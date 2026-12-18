@@ -18,13 +18,25 @@ Tools come from [mise](https://mise.jdx.dev): `mise.toml` pins the `hyphos` comm
 mise trust && mise install                             # the hyphos command and Rust, pinned to {{version}}
 mise run test                                          # board and handler tests on the host
 mise run build                                         # writes target/hyphos/{{name}}-node-blink.uf2 and the gateway's
+```
+
+A blank board has no node ID yet. Hold BOOTSEL while connecting it over USB, then copy the image and read the ID:
+
+```sh
+mise x -- hyphos flash {{name}}-node-blink             # needs exactly one board in BOOTSEL
+mise x -- hyphos status                                # prints the node's six-digit ID
+```
+
+From then on the board needs no button:
+
+```sh
 mise run flash <id>                                    # 1200-baud touch into BOOTSEL, copy, status check
-hyphos --device <id> call {{crate}}.blink.set '{"on": true}'
+mise x -- hyphos --device <id> call {{crate}}.blink.set '{"on": true}'
 ```
 
 From a Python project, add the package with `uv add hyphos` (the same `{{version}}` release) and the command
 with the same `[tools."github:stokker-technologies/hyphos"]` entry in that project's `mise.toml`. Connect with
-`NodeHandle.connect(DeviceSelector.only())`, list operations with `await node.operations()`, and call one with
+`await NodeHandle.connect(DeviceSelector.only())`, list operations with `await node.operations()`, and call one with
 `await node.operation("{{crate}}.blink.toggle", {})`.
 
 The board guide in the Hyphos repository (`examples/feather/board/README.md`) covers wiring, hardware safety,

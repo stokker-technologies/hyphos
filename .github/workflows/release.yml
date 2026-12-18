@@ -27,7 +27,9 @@ env:
 jobs:
   mode:
     name: Release / Mode
-    if: github.ref == 'refs/heads/dev'
+    # A Review's CI Run Can Only Tag When It Validated a Release Review; Every Other One Would Skip After Setup.
+    if: github.ref == 'refs/heads/dev' && (github.event_name != 'workflow_run' || github.event.workflow_run.event != 'pull_request' ||
+      startsWith(github.event.workflow_run.head_branch, 'release/v') && github.event.workflow_run.display_title == 'CI / Validation')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
