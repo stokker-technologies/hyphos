@@ -895,7 +895,10 @@ Every leaf, including enrolled leaves, replies to broadcast discovery after a
 collects for 650 ms; search sweeps are two seconds apart, settling to sixty seconds
 after the thirty-second enrollment window. A due sweep waits until the host has
 sent nothing for two seconds, at most thirty seconds, so its collection window
-does not hold up a host that is still calling. This is contention avoidance, not
+does not hold up a host that is still calling. A host call that arrives during the
+window goes out once the known nodes have answered the sweep: a node hears nothing
+before its own answer, and a second receive window could miss the others. A sweep that waited the whole thirty seconds keeps the radio to itself,
+so new nodes still enroll while a host calls without pause. This is contention avoidance, not
 allocated TDMA slots or carrier sensing. Overlapping transmissions can still lose
 replies. Only the bench can establish collision rates, near/far capture, radio
 turnaround, real dispatcher latency, and whether the reported field refusal has
