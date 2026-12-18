@@ -257,28 +257,28 @@ class CratePublicationTests(unittest.TestCase):
         return waits
 
     def test_only_the_index_establishes_publication(self):
-        failed = subprocess.CompletedProcess([], 101, "", "error: crate version `0.1.9` is already uploaded")
+        failed = registry.subprocess.CompletedProcess([], 101, "", "error: crate version `0.1.9` is already uploaded")
         self.assertEqual(self.publish([failed], [False, True]), [])
-        timed_out = subprocess.TimeoutExpired("cargo", 1)
+        timed_out = registry.subprocess.TimeoutExpired("cargo", 1)
         self.assertEqual(self.publish([timed_out], [False, True]), [])
 
     def test_unlisted_failures_raise(self):
         # Text claiming an existing version is no evidence; neither is a bare 429 inside a hash.
         for stderr in ("error: crate version already exists", "error: checksum 4290aa mismatch"):
             with self.subTest(stderr=stderr), self.assertRaises(policy.ToolError):
-                self.publish([subprocess.CompletedProcess([], 101, "", stderr)], [False, False])
+                self.publish([registry.subprocess.CompletedProcess([], 101, "", stderr)], [False, False])
         with self.assertRaisesRegex(policy.ToolError, "timed out"):
-            self.publish([subprocess.TimeoutExpired("cargo", 1)], [False, False])
+            self.publish([registry.subprocess.TimeoutExpired("cargo", 1)], [False, False])
 
     def test_throttling_waits_then_publishes(self):
         for stderr in (self.THROTTLED, "error: failed to get a 200 OK response, got 429"):
             with self.subTest(stderr=stderr):
-                throttled = subprocess.CompletedProcess([], 101, "", stderr)
-                waits = self.publish([throttled, subprocess.CompletedProcess([], 0, "", "")], [False, False])
+                throttled = registry.subprocess.CompletedProcess([], 101, "", stderr)
+                waits = self.publish([throttled, registry.subprocess.CompletedProcess([], 0, "", "")], [False, False])
                 self.assertEqual(waits, [registry.RATE_INTERVAL])
 
     def test_budget_bounds_every_attempt(self):
-        run = self.enterContext(patch.object(registry.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, "", "")))
+        run = self.enterContext(patch.object(registry.subprocess, "run", return_value=registry.subprocess.CompletedProcess([], 0, "", "")))
         self.enterContext(patch.object(registry, "crate_published", return_value=False))
         registry._publish_crates(ROOT, self.PACKAGES, 1000, sleep=lambda wait: None, clock=lambda: 400)
         self.assertEqual(run.call_args.kwargs["timeout"], 600)
