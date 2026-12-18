@@ -53,6 +53,9 @@ fn main() -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("error: {error}");
+            if matches!(error, error::Error::Hyphos(hyphos::Error::AmbiguousDevices(_))) {
+                eprintln!("hint: choose a board with --device <node id> or --port <port>");
+            }
             ExitCode::from(error.exit_code())
         }
     }
