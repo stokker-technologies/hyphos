@@ -13,16 +13,14 @@
 import argparse
 import glob
 import json
-import shutil
-import subprocess
-import sys
+import os
 import tarfile
+from compression.zstd import CompressionParameter
 from pathlib import Path, PurePosixPath
 
 # Third Party Imports
 # Local Imports
 from ..build.paths import target
-from ..process import spawn_flags
 
 # Type Checking Imports
 
@@ -61,47 +59,19 @@ def pack(directory: Path, archive: Path, patterns: list[str], profile: str, nati
     if not selected:
         raise ValueError("artifact has no required outputs")
     archive.parent.mkdir(parents=True, exist_ok=True)
-    subprocess.run(
-        [
-            _tar(),
-            "--force-local",
-            "--use-compress-program",
-            "zstd -T0",
-            "-cf",
-            str(archive),
-            "--",
-            *sorted(selected),
-        ],
-        cwd=root,
-        stdin=sys.stdin,
-        stdout=sys.stdout,
-        stderr=sys.stderr,
-        creationflags=spawn_flags(),
-        check=True,
-    )
+    # Every Core Compresses; Level Three Is The zstd Default.
+    options: dict[int, int] = {CompressionParameter.compression_level: 3, CompressionParameter.nb_workers: os.cpu_count() or 1}
+    with tarfile.open(archive, "w:zst", options=options) as output:
+        for name in sorted(selected):
+            output.add(root / name, name)
 
 
 def extract(directory: Path, archive: Path) -> None:
     root = directory.resolve()
     if not archive.resolve().is_relative_to(root / "target/ci"):
         raise ValueError("artifact archive escapes its owned transport directory")
-    with subprocess.Popen(
-        ["zstd", "-dc", str(archive)],
-        stdout=subprocess.PIPE,
-        creationflags=spawn_flags(),
-    ) as decompressor:
-        if decompressor.stdout is None:
-            raise RuntimeError("artifact decompressor has no output stream")
-        try:
-            with tarfile.open(fileobj=decompressor.stdout, mode="r|") as source:
-                source.extractall(root, filter=_member)
-            while decompressor.stdout.read(1024 * 1024):
-                pass
-        finally:
-            decompressor.stdout.close()
-        status = decompressor.wait()
-        if status:
-            raise subprocess.CalledProcessError(status, "zstd")
+    with tarfile.open(archive, "r:zst") as source:
+        source.extractall(root, filter=_member)
     archive.unlink()
 
 
@@ -127,29 +97,6 @@ def main() -> None:
 
 
 # === Private Functions === #
-
-
-def _tar() -> str:
-    found = shutil.which("tar")
-    if found is None:
-        raise RuntimeError("artifact transport requires GNU tar from the configured image")
-    version = subprocess.run(
-        [found, "--version"],
-        capture_output=True,
-        text=True,
-        creationflags=spawn_flags(),
-        check=True,
-    ).stdout
-    capabilities = subprocess.run(
-        [found, "--help"],
-        capture_output=True,
-        text=True,
-        creationflags=spawn_flags(),
-        check=True,
-    ).stdout
-    if not version.startswith("tar (GNU tar)") or not all(option in capabilities for option in ("--force-local", "--use-compress-program")):
-        raise RuntimeError("configured tar lacks required GNU archive capabilities")
-    return found
 
 
 def _member(member: tarfile.TarInfo, destination: str) -> tarfile.TarInfo:
