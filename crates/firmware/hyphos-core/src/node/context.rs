@@ -23,7 +23,11 @@ use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
 use embassy_time::Instant;
 
 // Local Imports
-use super::{definition::Node, invocations::Invocations, storage::Document};
+use super::{
+    definition::Node,
+    invocations::Invocations,
+    storage::{Document, Storage},
+};
 use crate::diagnostics::Diagnostics;
 use hyphos_protocol::node::{EventId, InvocationId, LaneSet, NodeId, RequestId, SessionId};
 
@@ -48,15 +52,16 @@ pub struct Context<'a, N: Node> {
     pub(crate) invocations: &'a Invocations,
 }
 
-/// The node's persisted configuration; a stored document is written to flash once the call that stored it yields.
+/// The node's persisted configuration. A handler stages a document, and the runtime writes it to flash once the call
+/// that staged it yields.
 pub(crate) struct ConfigCell<C> {
     slot: Mutex<CriticalSectionRawMutex, RefCell<ConfigSlot<C>>>,
 }
 
 #[derive(Clone, Copy)]
 struct ConfigSlot<C> {
-    current: Option<C>,
-    pending: Option<C>,
+    stored: Option<C>,
+    staged: Option<C>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -120,7 +125,8 @@ impl<N: Node> Context<'_, N> {
         self.config.current()
     }
 
-    /// Replaces the node's configuration.
+    /// Replaces the node's configuration. A document the runtime cannot write to flash is dropped again, so
+    /// [`Context::config`] returns what a restart would load, and a call still waiting for its reply fails.
     ///
     /// # Errors
     ///
@@ -141,31 +147,44 @@ impl<N: Node> Context<'_, N> {
 }
 
 impl<C: Document> ConfigCell<C> {
-    pub(crate) const fn new(current: Option<C>) -> Self {
+    pub(crate) const fn new(stored: Option<C>) -> Self {
         Self {
-            slot: Mutex::new(RefCell::new(ConfigSlot { current, pending: None })),
+            slot: Mutex::new(RefCell::new(ConfigSlot { stored, staged: None })),
         }
     }
 
     pub(crate) fn current(&self) -> Option<C> {
-        self.slot.lock(|slot| slot.borrow().current)
+        self.slot.lock(|slot| {
+            let slot = slot.borrow();
+            slot.staged.or(slot.stored)
+        })
     }
 
     pub(crate) fn store(&self, document: C) -> Result<(), InvalidDocument> {
         if !document.is_valid() {
             return Err(InvalidDocument);
         }
-        self.slot.lock(|slot| {
-            let mut slot = slot.borrow_mut();
-            slot.current = Some(document);
-            slot.pending = Some(document);
-        });
+        self.slot.lock(|slot| slot.borrow_mut().staged = Some(document));
         Ok(())
     }
 
-    /// The document stored since the last call, which the runtime writes to flash.
-    pub(crate) fn take_pending(&self) -> Option<C> {
-        self.slot.lock(|slot| slot.borrow_mut().pending.take())
+    /// Writes the staged document, if there is one, and returns whether the configuration now matches `storage`'s.
+    pub(crate) fn persist(&self, storage: &mut impl Storage) -> bool {
+        let Some(document) = self.slot.lock(|slot| slot.borrow().staged) else {
+            return true;
+        };
+        let written = storage.store(document).is_ok();
+        self.slot.lock(|slot| {
+            let mut slot = slot.borrow_mut();
+            slot.staged = None;
+            if written {
+                slot.stored = Some(document);
+            }
+        });
+        if !written {
+            defmt::warn!("configuration store failed");
+        }
+        written
     }
 }
 
@@ -174,3 +193,56 @@ impl<C: Document> ConfigCell<C> {
 /* === Private Functions === */
 
 /* === Tests === */
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+    struct Level(u8);
+
+    impl Document for Level {
+        const MAGIC: u32 = 0x4C45_564C;
+
+        const SCHEMA: u8 = 1;
+
+        fn is_valid(&self) -> bool {
+            self.0 > 0
+        }
+    }
+
+    /// Accepts every document, or refuses every one, as a worn flash sector does.
+    struct Flash {
+        fails: bool,
+    }
+
+    impl Storage for Flash {
+        type Error = ();
+
+        fn load<D: Document>(&mut self) -> Result<Option<D>, Self::Error> {
+            Ok(None)
+        }
+
+        fn store<D: Document>(&mut self, _document: D) -> Result<bool, Self::Error> {
+            if self.fails { Err(()) } else { Ok(true) }
+        }
+    }
+
+    #[test]
+    fn failed_write_restores_stored_config() {
+        let config = ConfigCell::new(Some(Level(1)));
+        config.store(Level(2)).unwrap();
+        assert_eq!(config.current(), Some(Level(2)));
+
+        assert!(!config.persist(&mut Flash { fails: true }));
+        assert_eq!(config.current(), Some(Level(1)));
+        // The refused document is gone, so a later tick has nothing to write.
+        assert!(config.persist(&mut Flash { fails: true }));
+
+        config.store(Level(3)).unwrap();
+        assert!(config.persist(&mut Flash { fails: false }));
+        assert_eq!(config.current(), Some(Level(3)));
+        assert_eq!(config.store(Level(0)), Err(InvalidDocument));
+        assert_eq!(config.current(), Some(Level(3)));
+    }
+}

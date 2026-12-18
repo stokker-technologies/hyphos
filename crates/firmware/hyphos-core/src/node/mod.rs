@@ -512,7 +512,7 @@ where
             (wire::Request::Operation(call), Some(index)) => {
                 let response = self.start_invocation(index, call, submission.origin, submission.request_id).await;
                 // A staged config store completes before the response is sent.
-                if self.persist_staged_config() { response } else { Error::Unavailable.into() }
+                if self.persist_config() { response } else { Error::Unavailable.into() }
             }
             (
                 wire::Request::Node(
@@ -571,9 +571,7 @@ where
                 }
             }
         }
-        if !self.persist_staged_config() {
-            defmt::warn!("configuration store failed");
-        }
+        self.persist_config();
         self.publish_ui();
     }
 
@@ -790,20 +788,15 @@ where
     fn handle_tick(&mut self) {
         let now_ms = Instant::now().as_millis();
         self.role.tick();
-        if !self.persist_staged_config() {
-            defmt::warn!("configuration store failed");
-        }
+        self.persist_config();
         let expired = self.inner.events.peers.expire(now_ms);
         if expired {
             self.publish_ui();
         }
     }
 
-    fn persist_staged_config(&mut self) -> bool {
-        let Some(document) = self.shared.config.take_pending() else {
-            return true;
-        };
-        self.inner.storage.store(document).is_ok()
+    fn persist_config(&mut self) -> bool {
+        self.shared.config.persist(&mut self.inner.storage)
     }
 
     fn publish_ui(&mut self) {
