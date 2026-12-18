@@ -16,7 +16,10 @@
 /* === Imports === */
 
 // Standard Library Imports
-use std::time::{Duration, Instant};
+use std::{
+    collections::BTreeMap,
+    time::{Duration, Instant},
+};
 
 // Third Party Imports
 use clap::Args as ClapArgs;
@@ -52,14 +55,19 @@ pub(crate) async fn run(target: &Target, args: Args) -> Result<()> {
     let duration = Duration::from_secs(args.seconds);
     let benchmark_started = Instant::now();
     let mut round_trips = Vec::new();
-    let mut failed = 0_u64;
+    let mut failures = BTreeMap::<String, u64>::new();
 
     while benchmark_started.elapsed() < duration {
         let request_started = Instant::now();
         match node.status().await {
             Ok(_) => round_trips.push(u64::try_from(request_started.elapsed().as_millis()).unwrap_or(u64::MAX)),
-            Err(_) => failed = failed.saturating_add(1),
+            Err(error) => *failures.entry(error.to_string()).or_default() += 1,
         }
+    }
+
+    let failed: u64 = failures.values().sum();
+    for (cause, count) in &failures {
+        println!("failed={count} cause={cause:?}");
     }
 
     round_trips.sort_unstable();
