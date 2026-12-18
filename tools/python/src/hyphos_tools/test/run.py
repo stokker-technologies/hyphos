@@ -78,7 +78,6 @@ def test(
             command = pytest.run(cwd, f"tests/{category}", deadline, junit, extra)
             environment = pytest.environment(directory)
 
-        environment["TEST_PROFILE"] = profile
         environment.pop("TEST_REPORT_DIR", None)
         if category == "system":
             traces = report.native_directory(directory, report.TRACES / profile / paths.target() / key)
@@ -139,7 +138,6 @@ def coverage(
             environment = pytest.environment(directory)
             environment[COVERAGE_VARIABLE] = "1"
 
-        environment["TEST_PROFILE"] = profile
         environment.pop("TEST_REPORT_DIR", None)
         passed = _lane(
             directory,
@@ -223,16 +221,10 @@ def main(arguments: Sequence[str] | None = None) -> int:
 # === Private Functions === #
 
 
-def _preflight(
-    directory: Path,
-    category: str | None,
-    language: str,
-    profile: str,
-) -> None:
+def _preflight(directory: Path, category: str | None, language: str, profile: str) -> None:
     """Refuse a stale fixture stamp before any Rust test runs."""
-    if language == "rust" and (category != "unit"):
-        output = paths.output(directory, "build", profile).relative_to(directory)
-        archive.fixtures(directory, profile, roots=[(output / part).as_posix() for part in ("tests", "fixtures")])
+    if language == "rust" and category != "unit":
+        archive.fixtures(directory, profile)
 
 
 @contextmanager
