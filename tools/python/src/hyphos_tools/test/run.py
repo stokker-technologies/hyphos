@@ -11,15 +11,10 @@
 
 # Standard Library Imports
 import argparse
-import hashlib
-import json
-import math
 import os
-import platform
 import shutil
 import subprocess
 import sys
-import time
 from collections.abc import Generator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
@@ -38,8 +33,6 @@ from . import archive, nextest, policy, pytest, report
 # === Constants === #
 
 COVERAGE_VARIABLE = "COVERAGE"
-CRITERION = report.BENCHMARKS / "criterion"
-BASELINE = "dev"
 
 # === Types === #
 
@@ -85,7 +78,6 @@ def test(
             command = pytest.run(cwd, f"tests/{category}", deadline, junit, extra)
             environment = pytest.environment(directory)
 
-        environment["TEST_PROFILE"] = profile
         environment.pop("TEST_REPORT_DIR", None)
         if category == "system":
             traces = report.native_directory(directory, report.TRACES / profile / paths.target() / key)
@@ -146,7 +138,6 @@ def coverage(
             environment = pytest.environment(directory)
             environment[COVERAGE_VARIABLE] = "1"
 
-        environment["TEST_PROFILE"] = profile
         environment.pop("TEST_REPORT_DIR", None)
         passed = _lane(
             directory,
@@ -174,57 +165,6 @@ def coverage(
         return 0 if passed else 1
 
 
-def bench(
-    directory: Path,
-    category: str,
-    language: str,
-    project: str,
-    refresh: bool,
-    extra: Sequence[str],
-    archive_arguments: Sequence[str] = (),
-) -> int:
-    """Measure one benchmark layer and compare it with the `dev` baseline."""
-    rules = policy.load(directory)
-    measure = category in ("integration", "system")
-    _preflight(directory, category, language, "bench")
-    identity = {
-        "platform": [
-            sys.platform,
-            platform.machine(),
-            platform.platform(),
-            platform.processor(),
-        ],
-        "runner": os.environ.get("RUNNER_NAME", os.environ.get("CI_RUNNER_ID", platform.node())),
-        "profile": "bench",
-        "metric": "median-nanoseconds",
-        "arguments": list(extra),
-        "cargo_arguments": list(archive_arguments),
-    }
-    if language == "rust":
-        identity["rustc"] = archive._toolchain(directory)
-        rows, status = _bench_rust(directory, category, refresh, measure, extra, archive_arguments, identity)
-    elif language == "python":
-        identity["python"] = {
-            "version": sys.version,
-            "executable": archive._digest(Path(sys.executable)),
-        }
-        rows, status = _bench_python(directory, category, project, refresh, measure, extra, identity)
-    else:
-        raise policy.TestError("benchmarks run for rust and python")
-    if not rows:
-        raise policy.TestError(f"no {category} {language} benchmark produced results")
-
-    for name, median, baseline in rows:
-        if baseline is None:
-            print(f"benchmark baseline missing: {name}")
-            continue
-        change = (median - baseline) / baseline * 100
-        if math.isfinite(change) and change > rules.bench_regression_percent:
-            print(f"benchmark regression: {name}: {change:.1f}%")
-    print(f"bench {category}-{language}: {len(rows)} native results; see {report.BENCHMARKS}")
-    return 0 if status == 0 else 1
-
-
 def main(arguments: Sequence[str] | None = None) -> int:
     values = list(sys.argv[1:] if arguments is None else arguments)
     extra: list[str] = []
@@ -238,16 +178,10 @@ def main(arguments: Sequence[str] | None = None) -> int:
     lane.add_argument("--category", choices=policy.CATEGORIES, required=True)
     lane.add_argument("--language", choices=policy.LANGUAGES, required=True)
     lane.add_argument("--coverage", action="store_true")
-    bench_lane = commands.add_parser("bench", help="run one benchmark layer")
-    bench_lane.add_argument("--category", choices=policy.BENCH_CATEGORIES, required=True)
-    bench_lane.add_argument("--language", choices=policy.LANGUAGES, required=True)
-    bench_lane.add_argument("--refresh-baseline", action="store_true")
-    bench_lane.add_argument("--archive-argument", action="append", default=[])
     measured = commands.add_parser("coverage", help="instrumented run of every layer")
     measured.add_argument("--language", choices=policy.LANGUAGES, required=True)
-    for command in (lane, bench_lane, measured):
-        command.add_argument("--project", default=".")
     for command in (lane, measured):
+        command.add_argument("--project", default=".")
         command.add_argument("--profile", choices=policy.PROFILES, default="dev")
     options = parser.parse_args(values)
 
@@ -271,26 +205,14 @@ def main(arguments: Sequence[str] | None = None) -> int:
                 options.profile,
                 extra,
             )
-        if options.command == "coverage":
-            return coverage(
-                directory,
-                options.language,
-                None,
-                options.project,
-                options.profile,
-                extra,
-            )
-        if options.command == "bench":
-            return bench(
-                directory,
-                options.category,
-                options.language,
-                options.project,
-                options.refresh_baseline,
-                extra,
-                options.archive_argument,
-            )
-        return 0
+        return coverage(
+            directory,
+            options.language,
+            None,
+            options.project,
+            options.profile,
+            extra,
+        )
     except (policy.TestError, OSError, ValueError, KeyError) as error:
         print(f"test: {error}", file=sys.stderr)
         return 1
@@ -299,25 +221,18 @@ def main(arguments: Sequence[str] | None = None) -> int:
 # === Private Functions === #
 
 
-def _preflight(
-    directory: Path,
-    category: str | None,
-    language: str,
-    profile: str,
-) -> None:
+def _preflight(directory: Path, category: str | None, language: str, profile: str) -> None:
     """Refuse a stale fixture stamp before any Rust test runs."""
-    if language == "rust" and (category != "unit" or profile == "bench"):
-        output = paths.output(directory, "build", profile).relative_to(directory)
-        archive.fixtures(directory, profile, roots=[(output / part).as_posix() for part in ("tests", "fixtures")])
+    if language == "rust" and category != "unit":
+        archive.fixtures(directory, profile)
 
 
 @contextmanager
 def _scratch(directory: Path, key: str, profile: str) -> Generator[Path]:
-    if not key.startswith("bench-"):
-        output = report.location(directory, profile, key)
-        if output.is_symlink() or not output.resolve().is_relative_to(directory.resolve()):
-            raise policy.TestError("lane output escapes the repository")
-        shutil.rmtree(output, ignore_errors=True)
+    output = report.location(directory, profile, key)
+    if output.is_symlink() or not output.resolve().is_relative_to(directory.resolve()):
+        raise policy.TestError("lane output escapes the repository")
+    shutil.rmtree(output, ignore_errors=True)
     with temporary.directory() as scratch:
         yield scratch
 
@@ -427,134 +342,6 @@ def _execute(command: Sequence[str], cwd: Path, environment: dict[str, str] | No
         return subprocess.run(list(command), cwd=cwd, env=environment, check=False, **_console()).returncode
     except OSError as error:
         raise policy.TestError(f"{command[0]} is unavailable: {error}") from error
-
-
-def _measured(command: Sequence[str], cwd: Path, environment: dict[str, str]) -> tuple[int, int | None]:
-    """Exit status and peak resident bytes of one process and the children it waited for."""
-    try:
-        process = subprocess.Popen(list(command), cwd=cwd, env=environment, **_console())
-    except OSError as error:
-        raise policy.TestError(f"{command[0]} is unavailable: {error}") from error
-    if not hasattr(os, "wait4"):
-        return process.wait(), None
-    _, status, usage = os.wait4(process.pid, 0)
-    process.returncode = os.waitstatus_to_exitcode(status)
-    scale = 1 if sys.platform == "darwin" else 1024
-    return process.returncode, usage.ru_maxrss * scale
-
-
-def _bench_rust(
-    directory: Path,
-    category: str,
-    refresh: bool,
-    measure: bool,
-    extra: Sequence[str],
-    archive_arguments: Sequence[str],
-    identity: dict,
-) -> tuple[list[tuple[str, float, float | None]], int]:
-    messages = paths.output(directory, "build", "bench") / "bench/compiler.json"
-    if not messages.is_file():
-        raise policy.TestError("missing benchmark compiler metadata; run build:rust:bench first")
-    archive.fixtures(directory, "bench", [messages.relative_to(directory).as_posix()])
-    compatibility = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
-    rows = []
-    status = 0
-    for line in messages.read_text(encoding="utf-8").splitlines():
-        message = json.loads(line) if line.startswith("{") else {}
-        target = message.get("target", {})
-        name = target.get("name", "")
-        artifact = message.get("reason") == "compiler-artifact" and "bench" in target.get("kind", []) and message.get("executable")
-        if not artifact or not (name == category or name.startswith(category + "-")):
-            continue
-        manifest = Path(message["manifest_path"])
-        owner = manifest.parent / name
-        if manifest.is_absolute() or ".." in owner.parts:
-            raise policy.TestError("benchmark owner escapes the repository")
-        home = report.native_directory(directory, CRITERION / compatibility / owner)
-        if any(path.is_symlink() or path.is_junction() for path in home.rglob("*")):
-            raise policy.TestError("native benchmark files must not be linked")
-        baselines = _criterion_baselines(home)
-        since = time.time()
-        environment = dict(os.environ, CRITERION_HOME=str(home.resolve()))
-        environment.pop("TEST_REPORT_DIR", None)
-        code, peak = _measured(
-            [str(directory / message["executable"]), "--bench", "--baseline-lenient", BASELINE, *extra],
-            directory / manifest.parent,
-            environment,
-        )
-        status = status or code
-        if any(path.is_symlink() or path.is_junction() for path in home.rglob("*")):
-            raise policy.TestError("native benchmark files must not be linked")
-        for path in sorted(home.rglob("new/estimates.json")) if home.is_dir() else []:
-            if path.stat().st_mtime < since:
-                continue
-            benchmark = json.loads(path.with_name("benchmark.json").read_text(encoding="utf-8"))
-            estimates = json.loads(path.read_text(encoding="utf-8"))
-            key = path.parent.parent
-            rows.append((benchmark.get("full_id", key.name), estimates["median"]["point_estimate"], baselines.get(key)))
-            if code == 0 and (refresh or key not in baselines):
-                shutil.copytree(path.parent, key / BASELINE, dirs_exist_ok=True)
-        if measure and peak is not None:
-            print(f"benchmark peak memory: {owner.as_posix()}: {peak} bytes")
-    return rows, status
-
-
-def _criterion_baselines(home: Path) -> dict[Path, float]:
-    medians = {}
-    for path in home.rglob(f"{BASELINE}/estimates.json") if home.is_dir() else []:
-        try:
-            median = json.loads(path.read_text(encoding="utf-8"))["median"]["point_estimate"]
-        except (OSError, ValueError, KeyError, TypeError):
-            continue
-        if not isinstance(median, bool) and isinstance(median, (int, float)) and math.isfinite(median) and median > 0:
-            medians[path.parent.parent] = median
-    return medians
-
-
-def _bench_python(
-    directory: Path,
-    category: str,
-    project: str,
-    refresh: bool,
-    measure: bool,
-    extra: Sequence[str],
-    identity: dict,
-) -> tuple[list[tuple[str, float, float | None]], int]:
-    owner = Path(project)
-    if owner.is_absolute() or ".." in owner.parts:
-        raise policy.TestError("benchmark project escapes the repository")
-    compatibility = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
-    home = report.native_directory(directory, report.BENCHMARKS / "python" / compatibility / owner / category)
-    output = home / "new.json"
-    stored = home / f"{BASELINE}.json"
-    if output.is_symlink() or stored.is_symlink():
-        raise policy.TestError("native benchmark files must not be linked")
-    try:
-        previous = json.loads(stored.read_text(encoding="utf-8")) if stored.is_file() else {}
-        baselines = {entry.get("fullname", entry["name"]): entry["stats"]["median"] * 1e9 for entry in previous.get("benchmarks", [])}
-    except (OSError, ValueError, KeyError, TypeError):
-        baselines = {}
-    baselines = {
-        name: value
-        for name, value in baselines.items()
-        if not isinstance(value, bool) and isinstance(value, (int, float)) and math.isfinite(value) and value > 0
-    }
-    output.unlink(missing_ok=True)
-    cwd = directory / project
-    environment = pytest.environment(directory)
-    environment.pop("TEST_REPORT_DIR", None)
-    status, peak = _measured(pytest.bench(cwd, category, output, extra), cwd, environment)
-    if not output.is_file():
-        raise policy.TestError("pytest-benchmark wrote no results")
-    rows = []
-    for entry in json.loads(output.read_text(encoding="utf-8"))["benchmarks"]:
-        name = entry.get("fullname", entry["name"])
-        rows.append((name, entry["stats"]["median"] * 1e9, baselines.get(name)))
-    if status == 0 and (refresh or not baselines):
-        shutil.copyfile(output, stored)
-    if measure and peak is not None:
-        print(f"benchmark peak memory: {project}/{category}: {peak} bytes")
-    return rows, status
 
 
 # === Entry Point === #

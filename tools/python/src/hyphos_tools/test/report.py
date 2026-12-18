@@ -28,7 +28,6 @@ from . import policy
 
 # === Constants === #
 
-BENCHMARKS = Path("target/benchmarks")
 TRACES = Path("target/traces")
 
 # === Types === #

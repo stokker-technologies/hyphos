@@ -12,6 +12,7 @@
 /* === Modules === */
 
 mod reconfigure;
+mod stop;
 
 /* === Re-Exports === */
 
