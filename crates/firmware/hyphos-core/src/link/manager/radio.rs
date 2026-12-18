@@ -292,7 +292,7 @@ impl<'a, L: Link> Radio<'a, L> {
             return;
         };
         let _ = self.state.core.observe_cursor(scheduled.node, cursor.session, cursor.event, now_ms);
-        let _ = self.state.core.observe_answer_time(scheduled.node, started.elapsed() > INTERACTIVE.first_window);
+        let _ = self.state.core.observe_answer(scheduled.node, started.elapsed() > INTERACTIVE.response_timeout, now_ms);
         let override_response =
             observe_invocation_response(&mut self.state.core, scheduled.node, &scheduled.request, &response, now_ms, diagnostics);
         self.schedule_invocation_collection(scheduled.node, now_ms);
@@ -308,24 +308,27 @@ impl<'a, L: Link> Radio<'a, L> {
     /// How long to wait for an answer, and how often to ask.
     ///
     /// A node that has spent its airtime holds each answer until it may transmit again, and hears nothing meanwhile, so
-    /// asking again sooner only wastes airtime. Retries therefore outlast the longest hold, and so does the first
-    /// attempt while the node is holding its answers. Otherwise a missing answer means a lost frame, and the first retry
-    /// follows soon. A node that missed its whole last exchange is probably gone: short windows keep it from occupying
+    /// asking again sooner only wastes airtime; a lost frame is best asked for again soon. The last answer tells which to
+    /// expect. A node that missed its whole last exchange is probably gone: short windows alone keep it from occupying
     /// the radio. Background work goes to idle nodes, which have airtime.
     fn policy(&self, scheduled: &ScheduledRequest, now_ms: u64) -> Policy {
         if scheduled.priority >= Priority::MAINTENANCE {
             return self.state.background;
         }
         let mut policy = self.state.interactive;
-        let hold = self.link.longest_answer();
         if let Some(record) = self.state.core.node(scheduled.node)
             && record.consecutive_failures == 0
         {
-            policy.retry_window += hold;
+            policy.hold = self.link.longest_answer();
             // Quiet for that long, a node has earned the airtime for any answer.
-            if record.answered_late && now_ms.saturating_sub(record.last_seen_ms) < hold.as_millis() {
-                policy.first_window += hold;
-            }
+            let quiet = now_ms.saturating_sub(record.answered_ms) >= policy.hold.as_millis();
+            policy.short_attempts = if quiet {
+                2
+            } else if record.answered_late {
+                0
+            } else {
+                1
+            };
         }
         policy
     }
@@ -484,7 +487,7 @@ impl<'a, L: Link> Radio<'a, L> {
             if self.transmit(&packet, diagnostics).await.is_err() {
                 continue;
             }
-            let deadline = Instant::now() + if attempt == 0 { policy.first_window } else { policy.retry_window };
+            let deadline = Instant::now() + policy.window(attempt);
             loop {
                 let remaining = deadline.saturating_duration_since(Instant::now());
                 if remaining == Duration::MIN {

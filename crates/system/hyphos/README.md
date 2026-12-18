@@ -417,13 +417,15 @@ entry guarantees a live radio exchange. `scan` reads that cached roster.
 
 For a registered node, an exhausted radio exchange returns `Unavailable`; an
 unsuccessful probe of an unknown ID returns `NotFound`. The gateway asks three
-times, 20 ms apart. The first attempt listens for 200 ms, so a lost frame is
-retried soon. A node that has spent its duty cycle holds its answer until it may
-transmit, and hears nothing until then, so retries listen for 200 ms plus the
-longest such hold, about 1.1 seconds in total. The first attempt does too while
-the node is holding its answers. A node that missed its last exchange gets 200 ms
-per attempt until it answers again, so one dead node refuses even 16 calls before
-the host's 20-second remote timeout; several nodes lost at once can exceed it.
+times, 20 ms apart, and listens for 200 ms each time, so a lost frame is retried
+soon. A node that has spent its duty cycle holds its answer until it may
+transmit, and hears nothing until then. So some attempts also wait out the
+longest such hold, about 1.1 seconds in total: the third for a node that was
+quiet for that long, every retry for one that was not, and all three while the
+node is holding its answers. A node that missed its last exchange gets 200 ms
+per attempt until it answers again, so one dead node refuses even 16 calls
+before the host's 20-second remote timeout; several nodes lost at once can
+exceed it.
 
 A malformed packet, or a request from another wire version, is discarded within
 the same receive window; unrelated packets do not restart its deadline. A radio

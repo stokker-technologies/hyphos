@@ -24,17 +24,18 @@ use embassy_time::Duration;
 
 /* === Constants === */
 
-// These windows fit a node that may transmit at once; `Radio::policy` adds the hold of one that spent its airtime.
 pub const INTERACTIVE: Policy = Policy {
     attempts: 3,
-    first_window: Duration::from_millis(200),
-    retry_window: Duration::from_millis(200),
+    response_timeout: Duration::from_millis(200),
+    short_attempts: 3,
+    hold: Duration::MIN,
     retry_interval: Duration::from_millis(20),
 };
 pub const BACKGROUND: Policy = Policy {
     attempts: 1,
-    first_window: Duration::from_millis(120),
-    retry_window: Duration::from_millis(120),
+    response_timeout: Duration::from_millis(120),
+    short_attempts: 1,
+    hold: Duration::MIN,
     retry_interval: Duration::MIN,
 };
 
@@ -48,11 +49,14 @@ pub const BACKGROUND: Policy = Policy {
 pub struct Policy {
     pub attempts: u8,
 
-    /// How long the first attempt waits for an answer.
-    pub first_window: Duration,
+    /// How long an attempt waits for a node that may transmit at once.
+    pub response_timeout: Duration,
 
-    /// How long each later attempt waits.
-    pub retry_window: Duration,
+    /// How many attempts wait only that long; the rest also wait out `hold`.
+    pub short_attempts: u8,
+
+    /// How long the node may hold its answer for airtime.
+    pub hold: Duration,
 
     pub retry_interval: Duration,
 }
@@ -62,6 +66,14 @@ pub struct Policy {
 /* === Traits === */
 
 /* === Implementations === */
+
+impl Policy {
+    /// How long attempt number `attempt`, from zero, waits for an answer.
+    #[must_use]
+    pub fn window(&self, attempt: u8) -> Duration {
+        if attempt < self.short_attempts { self.response_timeout } else { self.response_timeout + self.hold }
+    }
+}
 
 /* === Public Functions === */
 
@@ -76,6 +88,6 @@ mod tests {
     #[test]
     fn background_work_retries() {
         assert_eq!(BACKGROUND.attempts, 1);
-        assert_eq!(BACKGROUND.first_window, Duration::from_millis(120));
+        assert_eq!(BACKGROUND.window(0), Duration::from_millis(120));
     }
 }

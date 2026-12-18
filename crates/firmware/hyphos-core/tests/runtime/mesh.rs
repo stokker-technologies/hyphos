@@ -426,13 +426,15 @@ fn busy_node_answers_every_call() {
 #[test]
 fn lost_frame_retried_quickly() {
     let _clock = clock();
-    let losing = Rc::new(Cell::new(false));
+    let losing = Rc::new(Cell::new(0_u32));
     let lost = losing.clone();
     let mut leaf = BusyLeaf::new(100_001);
     let air = Air::new(move |request, arrivals| {
         if request.destination == NodeId::BROADCAST {
             arrivals.push_back(Arrival::packet(20, &leaf.leaf.response(request)));
-        } else if !lost.replace(false) {
+        } else if lost.get() > 0 {
+            lost.set(lost.get() - 1);
+        } else {
             leaf.hear(request, arrivals);
         }
     });
@@ -449,10 +451,13 @@ fn lost_frame_retried_quickly() {
                     assert!(is_answer(&usb(&host, id, NodeId(100_001), node::Status.into()).await), "call {id}");
                 }
                 Timer::after(Duration::from_millis(2_500)).await;
-                losing.set(true);
-                let started = Instant::now();
-                assert!(is_answer(&usb(&host, 1, NodeId(100_001), node::Status.into()).await));
-                assert!(started.elapsed() < Duration::from_millis(450), "{:?}", started.elapsed());
+                for lost in [1, 2] {
+                    losing.set(lost);
+                    let started = Instant::now();
+                    assert!(is_answer(&usb(&host, 1, NodeId(100_001), node::Status.into()).await));
+                    assert!(started.elapsed() < Duration::from_millis(200 + 250 * u64::from(lost)), "{:?}", started.elapsed());
+                    Timer::after(Duration::from_millis(2_500)).await;
+                }
             }
         };
         assert!(matches!(select(background, workflow).await, Either::Second(())));
