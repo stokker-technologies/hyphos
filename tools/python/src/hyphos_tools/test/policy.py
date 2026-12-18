@@ -23,8 +23,6 @@ Deadlines are the per-story maximum of a lane in seconds. An override
 replaces the deadline of the stories it selects: for Rust `select` is a nextest filterset, for
 Python a glob over `<file>::<story>`. Acceptance and system lanes receive the whole
 Product and Tests builds of their profile and target, so lanes declare no inputs.
-
-The expected lanes are the `test:<language>:<category>` leaf tasks of `mise.toml`.
 """
 
 # === Imports === #
@@ -128,18 +126,6 @@ def load(directory: Path) -> Policy:
             ignored(directory, f"conventions.testing.overrides.{len(overrides)}.{key}")
         overrides.append(Override(**{key: entry[key] for key in OVERRIDE_KEYS}))
     return Policy(deadlines, tuple(overrides))
-
-
-def lanes(directory: Path) -> list[tuple[str, str]]:
-    """The expected `(category, language)` lanes: the `test:*:*` leaves in `mise.toml`."""
-    path = directory / "mise.toml"
-    tasks = _toml(path).get("tasks", {}) if path.is_file() else {}
-    expected = []
-    for name in tasks:
-        parts = name.split(":")
-        if len(parts) == 3 and parts[0] == "test" and parts[2] in CATEGORIES and parts[1] in LANGUAGES:
-            expected.append((parts[2], parts[1]))
-    return sorted(expected, key=lambda lane: (CATEGORIES.index(lane[0]), lane[1]))
 
 
 # === Private Functions === #
