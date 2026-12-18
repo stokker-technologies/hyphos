@@ -265,11 +265,6 @@ hide = true
 description = "Pack or Extract Declared CI Artifacts"
 run = "{{vars.tools}} hyphos_tools.ci.artifacts"
 
-[tasks."ci:bootstrap"]
-hide = true
-description = "Run Declared Native Prerequisite Commands Before Preparation"
-run = "python tools/python/src/hyphos_tools/ci/bootstrap.py --commands"
-
 [tasks."ci:build"]
 hide = true
 description = "Produce a Build Output Through the Compiler Cache"

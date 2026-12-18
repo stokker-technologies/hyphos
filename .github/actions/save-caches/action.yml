@@ -1,0 +1,37 @@
+name: Save Caches
+description: Save Each Cache Setup Restored Without an Exact Match, on dev Only
+inputs:
+  setup:
+    description: The Setup Action's Steps Output
+    required: true
+runs:
+  using: composite
+  steps:
+  - name: Cache / Mise
+    if: github.ref == 'refs/heads/dev' && github.event_name != 'pull_request' && fromJSON(inputs.setup).native.outputs.mise-path && fromJSON(inputs.setup).mise.outputs.cache-hit
+      != 'true'
+    uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+    with:
+      path: ${{ fromJSON(inputs.setup).native.outputs.mise-path }}
+      key: ${{ fromJSON(inputs.setup).native.outputs.mise-key }}
+  - name: Cache / Cargo
+    if: github.ref == 'refs/heads/dev' && github.event_name != 'pull_request' && fromJSON(inputs.setup).native.outputs.cargo_downloads-path && fromJSON(inputs.setup).cargo_downloads.outputs.cache-hit
+      != 'true'
+    uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+    with:
+      path: ${{ fromJSON(inputs.setup).native.outputs.cargo_downloads-path }}
+      key: ${{ fromJSON(inputs.setup).native.outputs.cargo_downloads-key }}
+  - name: Cache / UV
+    if: github.ref == 'refs/heads/dev' && github.event_name != 'pull_request' && fromJSON(inputs.setup).native.outputs.uv-path && fromJSON(inputs.setup).uv.outputs.cache-hit
+      != 'true'
+    uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+    with:
+      path: ${{ fromJSON(inputs.setup).native.outputs.uv-path }}
+      key: ${{ fromJSON(inputs.setup).native.outputs.uv-key }}
+  - name: Cache / Compiler
+    if: github.ref == 'refs/heads/dev' && github.event_name != 'pull_request' && fromJSON(inputs.setup).native.outputs.sccache-path && fromJSON(inputs.setup).sccache.outputs.cache-hit
+      != 'true'
+    uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+    with:
+      path: ${{ fromJSON(inputs.setup).native.outputs.sccache-path }}
+      key: ${{ fromJSON(inputs.setup).native.outputs.sccache-key }}

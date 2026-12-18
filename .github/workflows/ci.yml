@@ -38,8 +38,6 @@ jobs:
         ref: ${{ github.event.action == 'closed' && github.event.pull_request.head.sha || '' }}
         persist-credentials: false
     - uses: ./.github/actions/setup
-      with:
-        platform: unix
     - id: impact
       run: mise run ci:impact
       env:
@@ -151,8 +149,6 @@ jobs:
         ref: ${{ github.event.action == 'closed' && github.event.pull_request.head.sha || '' }}
         persist-credentials: false
     - uses: ./.github/actions/setup
-      with:
-        platform: unix
     - run: mise run ci:required
       env:
         RESULTS: ${{ toJSON(needs) }}
@@ -176,8 +172,6 @@ jobs:
         ref: ${{ github.event.action == 'closed' && github.event.pull_request.head.sha || '' }}
         persist-credentials: false
     - uses: ./.github/actions/setup
-      with:
-        platform: unix
     - name: Prune Superseded Caches
       continue-on-error: true
       run: mise run ci:prune-caches
