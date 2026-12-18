@@ -22,13 +22,15 @@ doctest = false
 
 [dependencies]
 # Local
-hyphos = { workspace = true, features = ["host"] }
+hyphos = { workspace = true, features = ["log"] }
 
 # Git
 
 # Error Handling
 
 # Logging
+log = { workspace = true }
+pyo3-log = { workspace = true }
 
 # Utilities
 pyo3 = { workspace = true }
