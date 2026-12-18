@@ -24,7 +24,6 @@ mod routes;
 /* === Re-Exports === */
 
 pub use radio::Routes;
-pub use routes::Error as RoutingError;
 
 /* === Imports === */
 
