@@ -61,6 +61,14 @@ jobs:
     - uses: ./.github/actions/save-caches
       with:
         setup: ${{ steps.setup.outputs.steps }}
+    - run: mise run check:python:generated --profile ${{ env.PROFILE }}
+    - run: mise run test --language python --profile ${{ env.PROFILE }}
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      if: always()
+      with:
+        name: junit-python-${{ matrix.platform }}
+        path: target/tests/
+        if-no-files-found: ignore
     strategy:
       fail-fast: false
       matrix:
