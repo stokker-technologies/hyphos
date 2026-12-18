@@ -1,0 +1,90 @@
+name: Validation / Test / Tooling
+'on':
+  workflow_call:
+    inputs:
+      channel:
+        description: ci, stable or nightly
+        type: string
+        required: true
+      profile:
+        description: Build Profile
+        type: string
+        default: dev
+permissions:
+  contents: read
+env:
+  GIT_CONFIG_COUNT: '1'
+  GIT_CONFIG_KEY_0: core.longpaths
+  GIT_CONFIG_VALUE_0: 'true'
+  PROFILE: ${{ inputs.profile }}
+  MISE_LOCKED: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_HOME: ${{ github.workspace }}/.cache/cargo
+  UV_CACHE_DIR: ${{ github.workspace }}/.cache/uv
+  CARGO_BUILD_JOBS: '6'
+jobs:
+  tests_tooling:
+    name: Tooling / Python (${{ matrix.platform }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    env:
+      MISE_ENABLE_TOOLS: python,uv
+      COMPILER_CACHE_BACKEND: disk
+      COMPILER_CACHE_MODE: READ_WRITE
+      SCCACHE_DIR: ${{ github.workspace }}/.cache/sccache
+      SCCACHE_CACHE_SIZE: 8G
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        fetch-depth: 0
+    - id: setup
+      uses: ./.github/actions/setup
+      with:
+        platform: ${{ runner.os == 'Windows' && 'windows' || 'unix' }}
+        caches: '{"mise": {"key": "hyphos-v1-mise-${{ runner.os }}-${{ runner.arch }}-<RUNNER_IMAGE_ID>-<MISE_TOOLS_ID>-<MISE_ROOT_ID>-${{ hashFiles(''mise.lock'') }}",
+          "path": "<MISE_DATA_DIR>"}, "cargo_downloads": {"key": "hyphos-v1-cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(''Cargo.lock'')
+          }}", "path": ".cache/cargo/registry/\n.cache/cargo/git/"}, "uv": {"key": "hyphos-v1-uv-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(''uv.lock'',
+          ''mise.lock'') }}", "path": ".cache/uv/"}, "sccache": {"key": "hyphos-v1-sccache-${{ runner.os }}-${{ runner.arch }}-${{ env.PROFILE
+          }}-${{ hashFiles(''Cargo.lock'', ''mise.lock'') }}", "path": ".cache/sccache/"}}'
+        cache-backend: disk
+        cache-mode: READ_WRITE
+        bootstrap: '[]'
+    - run: mise run test:python:integration --profile ${{ env.PROFILE }}
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      if: always()
+      with:
+        name: junit-python-integration-${{ matrix.platform }}
+        path: target/tests/
+        if-no-files-found: ignore
+    - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      if: success() && github.ref == 'refs/heads/dev' && github.event_name != 'pull_request' && steps.setup.outputs.mise-cache-hit
+        != 'true' && steps.setup.outputs.mise-path != ''
+      with:
+        path: ${{ steps.setup.outputs.mise-path }}
+        key: ${{ steps.setup.outputs.mise-cache-primary-key }}
+    - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      if: success() && github.ref == 'refs/heads/dev' && github.event_name != 'pull_request' && steps.setup.outputs.cargo_downloads-cache-hit
+        != 'true' && steps.setup.outputs.cargo_downloads-path != ''
+      with:
+        path: ${{ steps.setup.outputs.cargo_downloads-path }}
+        key: ${{ steps.setup.outputs.cargo_downloads-cache-primary-key }}
+    - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      if: success() && github.ref == 'refs/heads/dev' && github.event_name != 'pull_request' && steps.setup.outputs.uv-cache-hit
+        != 'true' && steps.setup.outputs.uv-path != ''
+      with:
+        path: ${{ steps.setup.outputs.uv-path }}
+        key: ${{ steps.setup.outputs.uv-cache-primary-key }}
+    - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      if: success() && github.ref == 'refs/heads/dev' && github.event_name != 'pull_request' && steps.setup.outputs.sccache-cache-hit
+        != 'true' && steps.setup.outputs.sccache-path != ''
+      with:
+        path: ${{ steps.setup.outputs.sccache-path }}
+        key: ${{ steps.setup.outputs.sccache-cache-primary-key }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+        - platform: unix
+          runner: ubuntu-latest
+        - platform: windows
+          runner: windows-latest
