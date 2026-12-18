@@ -14,19 +14,6 @@
 # Standard Library Imports
 # Third Party Imports
 # Local Imports
-# ***
-
-#
-
-# Hyphos
-
-#
-
-# SPDX-License-Identifier: Apache-2.0
-
-#
-
-# ***
 from hyphos._native import NODE_PAGE_SIZE as NODE_PAGE_SIZE
 from hyphos._native import GatewayNode as GatewayNode
 from hyphos._native import NodePage as NodePage

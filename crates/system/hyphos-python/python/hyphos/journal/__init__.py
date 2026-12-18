@@ -14,19 +14,6 @@
 # Standard Library Imports
 # Third Party Imports
 # Local Imports
-# ***
-
-#
-
-# Hyphos
-
-#
-
-# SPDX-License-Identifier: Apache-2.0
-
-#
-
-# ***
 from hyphos._native import RECORD_VERSION as RECORD_VERSION
 from hyphos._native import SCHEMA_VERSION as SCHEMA_VERSION
 from hyphos._native import Cursor as Cursor
