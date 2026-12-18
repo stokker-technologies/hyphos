@@ -25,12 +25,9 @@ use embassy_time::{Duration, Instant, Timer};
 
 // Local Imports
 use super::{
-    Ports,
+    Ports, ROUTED_BACKLOG,
     retry::{BACKGROUND, INTERACTIVE, Policy},
-    routes::{
-        self, DISCOVERY_COLLECTION_WINDOW_MS, DiscoveryOutcome, FailureOutcome, GatewayCore, MAX_QUEUED_REQUESTS, Priority,
-        ScheduledRequest,
-    },
+    routes::{self, DISCOVERY_COLLECTION_WINDOW_MS, DiscoveryOutcome, FailureOutcome, GatewayCore, Priority, ScheduledRequest},
 };
 use crate::{
     diagnostics::Diagnostics,
@@ -163,7 +160,7 @@ impl<'a, L: Link> Radio<'a, L> {
     }
 
     pub(super) async fn run<R: Node + 'static>(
-        mut self, ports: Ports<'_, R>, routed: &Channel<CriticalSectionRawMutex, RequestEnvelope, MAX_QUEUED_REQUESTS>,
+        mut self, ports: Ports<'_, R>, routed: &Channel<CriticalSectionRawMutex, RequestEnvelope, ROUTED_BACKLOG>,
     ) -> ! {
         let node = ports.node;
         let gateway = node_info::<R>(node.node_id());
