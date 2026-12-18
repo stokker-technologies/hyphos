@@ -26,7 +26,7 @@ use lora_phy::{
 };
 
 // Local Imports
-use super::{HALF_DUPLEX_TURNAROUND, Link, LinkCapabilities, LinkError, SendTiming, airtime::DutyCycle, elapsed_ms, turnaround};
+use super::{HALF_DUPLEX_TURNAROUND, Link, LinkError, SendTiming, airtime::DutyCycle, elapsed_ms, turnaround};
 use hyphos_protocol::mesh::MAX_PACKET_SIZE;
 
 /* === Constants === */
@@ -158,13 +158,8 @@ where
     RK: RadioKind,
     DLY: DelayNs,
 {
-    // One SX127x packet at most; half duplex; its band's duty cycle bounds its airtime.
-    const CAPABILITIES: LinkCapabilities = LinkCapabilities {
-        mtu: 255,
-        full_duplex: false,
-        broadcast: true,
-        reliable: false,
-    };
+    // One SX127x packet at most.
+    const MTU: usize = 255;
 
     async fn send(&mut self, frame: &[u8]) -> Result<(), LinkError> {
         let airtime = time_on_air(frame.len());

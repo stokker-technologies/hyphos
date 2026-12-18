@@ -797,8 +797,8 @@ starts.
 The runtime reaches hardware through two adapter traits, so the link manager
 and the runtime do not depend on a particular radio or flash part:
 
-- `link::Link` carries radio frames. It declares `CAPABILITIES` (MTU, duplex,
-  broadcast, reliability) and implements `send`, `receive(buffer, timeout)`,
+- `link::Link` carries radio frames. It declares `MTU`, the largest frame it
+  carries, and implements `send`, `receive(buffer, timeout)`,
   `ready_in(length)`, and `longest_send(length)`. The adapter owns its medium's
   rules: airtime and duty-cycle accounting, half-duplex turnaround, and any
   listen-before-talk or backoff. `ready_in` tells the link manager how long

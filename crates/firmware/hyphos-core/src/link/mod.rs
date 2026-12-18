@@ -9,9 +9,9 @@
 
 // Links: the adapters a node talks through, and the manager that owns them.
 //
-// A link adapter owns its medium. It knows what the medium can do (`LinkCapabilities`), and it enforces the medium's
-// rules itself: a half-duplex radio pauses before every transmission so its peer is listening again, and a radio in a
-// regulated band spends airtime against its duty cycle. The `LinkManager` asks a link when it may next send
+// A link adapter owns its medium. It declares the largest frame the medium carries (`Link::MTU`), and it enforces the
+// medium's rules itself: a half-duplex radio pauses before every transmission so its peer is listening again, and a
+// radio in a regulated band spends airtime against its duty cycle. The `LinkManager` asks a link when it may next send
 // (`Link::ready_in`) before it schedules a transmission, and the link holds a transmission back until then anyway.
 
 /* === Modules === */
@@ -49,22 +49,6 @@ pub const HALF_DUPLEX_TURNAROUND: Duration = Duration::from_millis(2);
 /* === Type Aliases === */
 
 /* === Structs === */
-
-/// What a link can do; the mesh shapes its exchanges to fit.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct LinkCapabilities {
-    /// The largest frame the link carries; at least the protocol's packet size.
-    pub mtu: usize,
-
-    /// Whether the link sends and receives at once; a half-duplex link pauses before every transmission.
-    pub full_duplex: bool,
-
-    /// Whether one frame reaches every peer, which discovery relies on.
-    pub broadcast: bool,
-
-    /// Whether the link itself guarantees delivery; replay protection stays either way.
-    pub reliable: bool,
-}
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct SendTiming {
@@ -108,7 +92,8 @@ pub enum Error {
 
 /// A packet link: `LoRa` today, simulated in tests, `WiFi` or `BLE` later. USB is the host link beside it.
 pub trait Link {
-    const CAPABILITIES: LinkCapabilities;
+    /// The largest frame the link carries, in bytes; at least the protocol's packet size.
+    const MTU: usize;
 
     /// Transmits one frame to every peer in range, first waiting out the medium's rules: the half-duplex turnaround
     /// and any duty-cycle wait.
@@ -139,7 +124,7 @@ pub trait Link {
 
 impl<L: Link> Transceiver<L> {
     pub const fn new(link: L) -> Self {
-        const { assert!(L::CAPABILITIES.mtu >= MAX_PACKET_SIZE, "a link carries at least one protocol packet") };
+        const { assert!(L::MTU >= MAX_PACKET_SIZE, "a link carries at least one protocol packet") };
         Self { link }
     }
 

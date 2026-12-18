@@ -39,7 +39,7 @@ use hyphos_core::{
     firmware::Firmware,
     identity::Identity,
     link::{
-        Link, LinkCapabilities, LinkError, LinkManager,
+        Link, LinkError, LinkManager,
         airtime::DutyCycle,
         manager::{Routes, retry::INTERACTIVE},
         simulated::{Air, Arrival, SimulatedLink},
@@ -118,7 +118,7 @@ struct BusyLeaf {
 /* === Implementations === */
 
 impl Link for Metered {
-    const CAPABILITIES: LinkCapabilities = SimulatedLink::CAPABILITIES;
+    const MTU: usize = SimulatedLink::MTU;
 
     async fn send(&mut self, frame: &[u8]) -> Result<(), LinkError> {
         Timer::after(self.duty.ready_in(Instant::now(), REQUEST_AIRTIME) + REQUEST_AIRTIME).await;

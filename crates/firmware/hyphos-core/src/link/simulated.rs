@@ -22,7 +22,7 @@ use std::{boxed::Box, cell::RefCell, collections::VecDeque, rc::Rc, vec, vec::Ve
 use embassy_time::{Duration, Instant, Timer};
 
 // Local Imports
-use super::{Link, LinkCapabilities, LinkError, turnaround};
+use super::{Link, LinkError, turnaround};
 use hyphos_protocol::mesh::{self, Envelope, MAX_PACKET_SIZE};
 
 /* === Constants === */
@@ -106,12 +106,7 @@ impl SimulatedLink {
 }
 
 impl Link for SimulatedLink {
-    const CAPABILITIES: LinkCapabilities = LinkCapabilities {
-        mtu: MAX_PACKET_SIZE,
-        full_duplex: false,
-        broadcast: true,
-        reliable: false,
-    };
+    const MTU: usize = MAX_PACKET_SIZE;
 
     async fn send(&mut self, frame: &[u8]) -> Result<(), LinkError> {
         // Half duplex, like the radio it stands in for.
