@@ -518,6 +518,29 @@ async fn json_operation_reads_descriptor() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn json_operation_cancels() {
+    let (connection, device) = testing::connected();
+    let responder = testing::respond(device, |request| match request {
+        Request::Node(node::Request::ReadDescriptor(read)) => {
+            testing::descriptor("test.cancelled_rotator", hyphos_protocol::testing::motion::OPERATIONS, *read)
+        }
+        Request::Operation(_) => testing::running(INVOCATION),
+        Request::Node(node::Request::CancelInvocation(cancel)) => {
+            node::Response::InvocationStatus(testing::snapshot(cancel.invocation, InvocationState::Stopped)).into()
+        }
+        Request::Node(node::Request::ReleaseLease(_)) => node::Response::LeaseReleased.into(),
+        other => panic!("unexpected request: {other:?}"),
+    });
+    {
+        let node = testing::node(connection, NODE, false);
+        let invocation = node.start_operation("fixture.motion.stop", &serde_json::json!({ "lane": 1 })).await.unwrap();
+        assert_eq!(invocation.id(), INVOCATION);
+        assert_eq!(invocation.cancel().await.unwrap().state, InvocationState::Stopped);
+    }
+    responder.await.unwrap();
+}
+
+#[tokio::test(start_paused = true)]
 async fn stale_catalog_refreshes_once() {
     let (connection, device) = testing::connected();
     let mut stops = 0;

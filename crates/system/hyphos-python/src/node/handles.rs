@@ -264,15 +264,18 @@ impl PyNodeHandle {
     /// Calls an operation by identifier, such as `hyphos.gpio.pulse`, with a JSON-compatible body.
     #[pyo3(signature = (operation, body = None))]
     fn operation<'py>(&self, py: Python<'py>, operation: String, body: Option<&Bound<'py, PyAny>>) -> PyResult<Bound<'py, PyAny>> {
-        let body = match body {
-            Some(body) => {
-                let text: String = py.import("json")?.call_method1("dumps", (body,))?.extract()?;
-                serde_json::from_str(&text).map_err(|error| PyValueError::new_err(error.to_string()))?
-            }
-            None => serde_json::Value::Null,
-        };
+        let body = json_body(body)?;
         let node = self.inner.clone();
         json_awaitable(py, async move { node.operation(&operation, &body).await })
+    }
+
+    /// Starts an operation by identifier, as `operation` does, and returns its invocation, which can be cancelled, once
+    /// the node admits it.
+    #[pyo3(signature = (operation, body = None))]
+    fn start_operation<'py>(&self, py: Python<'py>, operation: String, body: Option<&Bound<'py, PyAny>>) -> PyResult<Bound<'py, PyAny>> {
+        let body = json_body(body)?;
+        let node = self.inner.clone();
+        awaitable(py, async move { node.start_operation(&operation, &body).await.map(PyInvocation::wrap) })
     }
 
     fn invocation(&self, id: &PyInvocationId) -> PyInvocation {
@@ -353,6 +356,14 @@ fn lease_duration(seconds: Option<f64>) -> PyResult<Option<Duration>> {
             Duration::try_from_secs_f64(seconds).map_err(|_| PyValueError::new_err("a lease duration is a positive number of seconds"))
         })
         .transpose()
+}
+
+fn json_body(body: Option<&Bound<'_, PyAny>>) -> PyResult<serde_json::Value> {
+    let Some(body) = body else {
+        return Ok(serde_json::Value::Null);
+    };
+    let text: String = body.py().import("json")?.call_method1("dumps", (body,))?.extract()?;
+    serde_json::from_str(&text).map_err(|error| PyValueError::new_err(error.to_string()))
 }
 
 fn json_awaitable(
