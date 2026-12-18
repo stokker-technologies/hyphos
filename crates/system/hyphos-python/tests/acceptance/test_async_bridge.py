@@ -29,12 +29,14 @@ the same way; see the final report for this as a flagged follow-up.
 # Standard Library Imports
 from asyncio import CancelledError, ensure_future, get_running_loop, run, sleep, wait_for
 from asyncio import TimeoutError as AsyncTimeoutError
+from inspect import iscoroutine
 
 # Third Party Imports
 import pytest
 
 # Local Imports
-from hyphos import DeviceNotFoundError, NodeHandle
+import hyphos
+from hyphos import DeviceNotFoundError, GatewayNode, NodeHandle
 from hyphos._native import _PendingProbe
 
 # pyright: ignore[reportPrivateUsage]
@@ -74,6 +76,18 @@ def test_loop_keeps_flight() -> None:
 
     ticks = run(scenario())
     assert ticks > 0, "the loop never ran a scheduled callback while the binding call was pending"
+
+
+def test_entry_points_coroutines() -> None:
+    """Every `async def` in the stubs is a real coroutine: callable before a loop runs and accepted by `asyncio.run`."""
+    # Closed unstarted: running it would open every attached board.
+    discovery = hyphos.discover()
+    assert iscoroutine(discovery)
+    discovery.close()
+    missing = DeviceSelector.id(NodeId(998877))
+    for connect in (NodeHandle.connect, GatewayNode.connect):
+        with pytest.raises(DeviceNotFoundError):
+            _ = run(connect(missing))
 
 
 def test_scheduled_callback_flight() -> None:

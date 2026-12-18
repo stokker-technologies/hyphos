@@ -280,6 +280,8 @@ async def main():
 asyncio.run(main())
 ```
 
+Every asynchronous call is a coroutine: it starts when awaited, so
+`asyncio.run(hyphos.discover())` and `asyncio.create_task(node.status())` work.
 `discover(identifier=None)` filters attached nodes by their metadata
 identifier. Use `await hyphos.discover(hyphos.NodeKind.GATEWAY)` to find gateways. For mesh
 selection, `await gateway.scan_one("hyphos.rotator")` followed by
