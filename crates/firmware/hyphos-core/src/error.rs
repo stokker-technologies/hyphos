@@ -45,9 +45,6 @@ pub enum Error<E: Debug + 'static = Infallible> {
 
     #[error("mesh link failed: {0}")]
     Mesh(#[from] link::Error),
-
-    #[error("mesh routing failed: {0}")]
-    Routing(#[from] link::manager::RoutingError),
 }
 
 /* === Traits === */
