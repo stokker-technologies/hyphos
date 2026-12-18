@@ -24,6 +24,8 @@ host = [
   "dep:tokio-serial",
   "dep:tracing",
 ]
+# Hands host events to the `log` crate when no `tracing` subscriber is set.
+log = ["host", "tracing/log"]
 testing = ["host"]
 firmware = ["dep:hyphos-core"]
 

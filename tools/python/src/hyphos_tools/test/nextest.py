@@ -9,7 +9,7 @@
 """Generated Nextest Profile, Layer Filtersets And Commands For Rust Lanes.
 
 Layers are selected by binary: unit is every library, binary and proc-macro target; acceptance
-and system are the integration-test binaries named after the layer (`tests/acceptance/main.rs`
+is the integration-test binaries named after the layer (`tests/acceptance/main.rs`
 autodiscovers as `acceptance`; a `[[test]]` named `acceptance-<suite>` also counts); every other
 integration-test binary is the integration layer. The repository `.config/nextest.toml` is never
 read: the runner writes the one profile it needs and passes it with `--config-file`.
@@ -49,9 +49,8 @@ def layer(category: str, binaries: Sequence[str]) -> str:
     """The filterset of one test layer; nextest rejects matchers that name no binary, so only names that exist appear."""
     if category == "unit":
         return UNIT
-    if category in ("acceptance", "system"):
-        return f"kind(test) & ({_named(category, binaries)})"
-    return f"kind(test) & !({_named('acceptance', binaries)}) & !({_named('system', binaries)})"
+    acceptance = _named("acceptance", binaries)
+    return f"kind(test) & ({acceptance})" if category == "acceptance" else f"kind(test) & !({acceptance})"
 
 
 def selection(category: str | None, arguments: Sequence[str], binaries: Sequence[str]) -> tuple[str | None, list[str]]:

@@ -420,21 +420,14 @@ mod rp2040 {
 
             let mut radio_config = SpiConfig::default();
             radio_config.frequency = RFM_SPI_FREQUENCY_HZ;
-            let radio_pins = hardware.buses_enabled().then(|| {
-                (
-                    Output::new(peripherals.PIN_16, Level::High),
-                    Output::new(peripherals.PIN_17, Level::High),
-                    Input::new(peripherals.PIN_21, Pull::None),
-                    Input::new(peripherals.PIN_22, Pull::None),
-                )
-            });
-            let spi =
-                spi_pads.map(|pads| start_spi(peripherals.SPI1, pads, peripherals.DMA_CH1, peripherals.DMA_CH2, radio_config.clone()));
-            let radio = spi.zip(radio_pins).map(|(spi, (cs, reset, dio0, dio1))| radio::build(spi, radio_config, cs, reset, dio0, dio1));
+            let cs = Output::new(peripherals.PIN_16, Level::High);
+            let reset = Output::new(peripherals.PIN_17, Level::High);
+            let dio0 = Input::new(peripherals.PIN_21, Pull::None);
+            let dio1 = Input::new(peripherals.PIN_22, Pull::None);
+            let spi = start_spi(peripherals.SPI1, spi_pads, peripherals.DMA_CH1, peripherals.DMA_CH2, radio_config.clone());
+            let radio = Some(radio::build(spi, radio_config, cs, reset, dio0, dio1));
             let i2c = i2c_pads.map(|pads| start_i2c(peripherals.I2C1, pads));
-            let tft = hardware
-                .tft()
-                .map(|wiring| TftResources::new(&mut header, wiring, spi.expect("validated SPI"), i2c.expect("validated I2C")));
+            let tft = hardware.tft().map(|wiring| TftResources::new(&mut header, wiring, spi, i2c.expect("validated I2C")));
             let oled = hardware.oled().map(|wiring| OledResources::new(&mut header, wiring, i2c.expect("validated I2C")));
             let motor = hardware.motor().then(|| MotorResources::new(i2c.expect("declared motor I2C")));
             let red_led = hardware.red_led().then(|| RedLed::new(header.take(super::RED_LED)));
@@ -523,7 +516,7 @@ mod rp2040 {
             p13: Peri<'static, PIN_13>, p14: Peri<'static, PIN_14>, p15: Peri<'static, PIN_15>, p24: Peri<'static, PIN_24>,
             p25: Peri<'static, PIN_25>, p26: Peri<'static, PIN_26>, p27: Peri<'static, PIN_27>, p28: Peri<'static, PIN_28>,
             p29: Peri<'static, PIN_29>,
-        ) -> (Option<SpiPads>, Option<I2cPads>, Header) {
+        ) -> (SpiPads, Option<I2cPads>, Header) {
             let mut header = Header { pins: core::array::from_fn(|_| None) };
             header.pins[0] = Some(idle(p0, 0, plan));
             header.pins[1] = Some(idle(p1, 1, plan));
@@ -541,15 +534,6 @@ mod rp2040 {
             header.pins[28] = Some(idle(p28, 28, plan));
             header.pins[29] = Some(idle(p29, 29, plan));
 
-            if !plan.buses_enabled() {
-                header.pins[2] = Some(idle(p2, 2, plan));
-                header.pins[3] = Some(idle(p3, 3, plan));
-                header.pins[8] = Some(idle(p8, 8, plan));
-                header.pins[14] = Some(idle(p14, 14, plan));
-                header.pins[15] = Some(idle(p15, 15, plan));
-
-                return (None, None, header);
-            }
             // All header pads, not only chip selects, are parked before bus tokens
             // leave this owner. The typed tokens remain owned while PAC sets idle.
             for pin in [2, 3, 8, 14, 15] {
@@ -562,7 +546,7 @@ mod rp2040 {
                 header.pins[3] = Some(idle(p3, 3, plan));
                 None
             };
-            (Some(SpiPads { sck: p14, mosi: p15, miso: p8 }), i2c, header)
+            (SpiPads { sck: p14, mosi: p15, miso: p8 }, i2c, header)
         }
     }
 

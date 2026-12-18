@@ -28,7 +28,7 @@ from pathlib import Path
 # === Constants === #
 
 STAGES = ("build", "package", "tests")
-PROFILES = ("dev", "release", "bench")
+PROFILES = ("dev", "release")
 
 # === Types === #
 
@@ -47,7 +47,7 @@ def target() -> str:
 
 
 def output(directory: Path, stage: str, profile: str, native: str | None = None) -> Path:
-    if stage not in STAGES or profile not in PROFILES or profile == "bench" and stage != "build":
+    if stage not in STAGES or profile not in PROFILES:
         raise ValueError("unknown task stage or profile")
     native = target() if native is None else native
     if re.fullmatch(r"(?:linux|windows|macos)-[a-z0-9_]+|any", native) is None:

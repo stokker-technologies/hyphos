@@ -60,7 +60,7 @@ def plan(operation: str, options: argparse.Namespace) -> list[list[str]]:
             return [["build:rust:compatibility"]]
         if options.artifact == "tests":
             return [["build:rust:tests", *profile]]
-        return [["build:product", *profile, *(["--hardware-unknown"] if options.hardware_unknown else [])]]
+        return [["build:product", *profile]]
     if operation == "test":
         if options.extended:
             return [["test:rust:extended", *profile]]
@@ -92,7 +92,6 @@ def main(arguments: list[str] | None = None) -> int:
     parser.add_argument("--coverage", action="store_true", help="Measure Coverage Over Instrumented Lanes")
     parser.add_argument("--extended", action="store_true", help="Build and Test Instrumented Rust Transport")
     parser.add_argument("--compatibility", action="store_true", help="Check Noncanonical Rust Feature Combinations")
-    parser.add_argument("--hardware-unknown", action="store_true", help="Build Firmware Without Declared Hardware")
     parser.add_argument("--plan", action="store_true", help="Print the Selected Tasks Without Running Them")
     options = parser.parse_args(arguments)
     if options.language and options.language not in LANGUAGES.get(options.operation, ("rust",)):
@@ -103,6 +102,7 @@ def main(arguments: list[str] | None = None) -> int:
         selected = plan(options.operation, options)
     except ValueError as error:
         parser.error(str(error))
+    failed = []
     for task, *task_arguments in selected:
         command = ["mise", "run", task, "--", *task_arguments]
         print(shlex.join(command), flush=True)
@@ -112,8 +112,10 @@ def main(arguments: list[str] | None = None) -> int:
             command, stdin=sys.stdin, stdout=sys.stdout, stderr=sys.stderr, check=False, creationflags=spawn_flags()
         ).returncode
         if status:
-            return status
-    return 0
+            failed.append(task)
+    if failed:
+        print(f"Failed: {', '.join(failed)}", file=sys.stderr)
+    return int(bool(failed))
 
 
 # === Private Functions === #

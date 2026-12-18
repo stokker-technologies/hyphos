@@ -280,6 +280,8 @@ async def main():
 asyncio.run(main())
 ```
 
+Every asynchronous call is a coroutine: it starts when awaited, so
+`asyncio.run(hyphos.discover())` and `asyncio.create_task(node.status())` work.
 `discover(identifier=None)` filters attached nodes by their metadata
 identifier. Use `await hyphos.discover(hyphos.NodeKind.GATEWAY)` to find gateways. For mesh
 selection, `await gateway.scan_one("hyphos.rotator")` followed by
@@ -294,8 +296,16 @@ returns the whole descriptor as a dict, and `await node.catalog()` lists the
 operations and events with their keys and fingerprints. `await
 node.operation("hyphos.rotator.stop", {"lane": 1})` calls any operation the
 node describes with a JSON-compatible body and returns its decoded response
-once the invocation completes; nothing is registered on the host. Missing or
-mismatched operations raise `OperationError`. `NodeInfo.identifier` is the node's dotted identifier.
+once the invocation completes; nothing is registered on the host.
+`start_operation` takes the same arguments and returns the `Invocation` as soon as
+the node admits it, so the work can be cancelled with `await invocation.cancel()`.
+Missing or mismatched operations raise `OperationError`. `NodeInfo.identifier` is the node's dotted identifier.
+
+Host warnings, such as an attached board that `discover()` leaves out because it
+did not answer, reach Python's `logging` under the `hyphos` logger. Python prints
+them on standard error unless the application configures logging;
+`logging.getLogger("hyphos").setLevel(logging.DEBUG)` adds failed requests. A
+thread of their own delivers them, so a slow handler never stalls a connection.
 
 ## Leases
 
@@ -322,8 +332,8 @@ the lease, best effort, when its last clone drops; expiry is the guarantee if
 that release never arrives. In Python, `async with node.lease():` holds the
 lease for a block, with `acquire_lease`, `release_lease`, and `lease_status`
 alongside; a refused write raises `LeasedError`.
-`NodeHandle::peripherals()` (Python `await node.peripherals()`) names every
-declared peripheral with its state. The CLI waits for each command's
+`NodeHandle::peripherals(&description)` (Python `await node.peripherals()`)
+names every peripheral the description declares, with its state. The CLI waits for each command's
 work to finish before it exits and releases.
 
 ## Device Selection
@@ -482,10 +492,11 @@ an attached board that does not answer, on standard error.
 `diagnostics` projects the selected node's live request counters; `events` reads
 its bounded in-memory journal. `record journal.jsonl` follows events into the
 versioned `hyphos::journal` record schema until Ctrl-C, which stops it at once
-even while it is catching up. Recording does not await or fill the behavioral
-mailbox. Journal sequence numbers and boot-relative timestamps
-are local to each node; compare intervals and ordering rather than absolute
-timestamps between boards. Capture evidence before rebooting.
+even while it is catching up. A record's `id` is its event's name, such as
+`hyphos.mesh.transmit`; files recorded by 0.1.9 and earlier say `hnm.` instead of
+`hyphos.`. Recording does not await or fill the behavioral mailbox. Journal sequence
+numbers and boot-relative timestamps are local to each node; compare intervals and
+ordering rather than absolute timestamps between boards. Capture evidence before rebooting.
 
 `restart` reboots the selected attached node; `--node <id> restart` forwards
 the request and needs the node's lease like any write; the lease ends,

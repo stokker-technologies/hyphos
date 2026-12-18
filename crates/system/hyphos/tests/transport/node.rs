@@ -266,7 +266,7 @@ async fn peripherals_named_in_order() {
     });
     {
         let node = testing::node(connection, NODE, false);
-        assert_eq!(node.peripherals().await.unwrap(), [report(0), report(1)]);
+        assert_eq!(node.peripherals(&node.describe().await.unwrap()).await.unwrap(), [report(0), report(1)]);
     }
     assert_eq!(responder.await.unwrap().len(), 3);
 }
@@ -515,6 +515,29 @@ async fn json_operation_reads_descriptor() {
     // One full read, then a single first-window read that the fingerprint cache answers for the unknown operation.
     assert!(reads.len() > 2, "the descriptor spans several windows: {reads:?}");
     assert_eq!(reads.iter().filter(|offset| **offset == 0).count(), 2, "{reads:?}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn json_operation_cancels() {
+    let (connection, device) = testing::connected();
+    let responder = testing::respond(device, |request| match request {
+        Request::Node(node::Request::ReadDescriptor(read)) => {
+            testing::descriptor("test.cancelled_rotator", hyphos_protocol::testing::motion::OPERATIONS, *read)
+        }
+        Request::Operation(_) => testing::running(INVOCATION),
+        Request::Node(node::Request::CancelInvocation(cancel)) => {
+            node::Response::InvocationCancelled(testing::snapshot(cancel.invocation, InvocationState::Stopped)).into()
+        }
+        Request::Node(node::Request::ReleaseLease(_)) => node::Response::LeaseReleased.into(),
+        other => panic!("unexpected request: {other:?}"),
+    });
+    {
+        let node = testing::node(connection, NODE, false);
+        let invocation = node.start_operation("fixture.motion.stop", &serde_json::json!({ "lane": 1 })).await.unwrap();
+        assert_eq!(invocation.id(), INVOCATION);
+        assert_eq!(invocation.cancel().await.unwrap().state, InvocationState::Stopped);
+    }
+    responder.await.unwrap();
 }
 
 #[tokio::test(start_paused = true)]

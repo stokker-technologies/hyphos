@@ -166,8 +166,8 @@ run = [{ task = "format:rust --check" }, "cargo-machete --skip-target-dir"]
 [tasks."build:product"]
 hide = true
 description = "Build Native Products, Wheels and Linux Firmware"
-usage = 'flag "--profile <profile>" default="dev"; flag "--hardware-unknown"'
-run = "{{vars.tools}} hyphos_tools.build --profile {{usage.profile}} {% if usage.hardware_unknown %}--hardware-unknown{% endif %}"
+usage = 'flag "--profile <profile>" default="dev"'
+run = "{{vars.tools}} hyphos_tools.build --profile {{usage.profile}}"
 
 [tasks."build:rust:compatibility"]
 hide = true
@@ -267,7 +267,7 @@ run = "{{vars.tools}} hyphos_tools.ci.artifacts"
 
 [tasks."ci:build"]
 hide = true
-description = "Produce a Build Output Through the Compiler Cache"
+description = "Run a Command with the Compiler Cache"
 run = "{{vars.tools}} hyphos_tools.ci.build"
 
 [tasks."ci:green"]
@@ -322,7 +322,7 @@ run = "{{vars.tools}} hyphos_tools.release.nightly"
 
 [tasks."release:publish:assets"]
 hide = true
-description = "Draft the Release with Its Signed Assets"
+description = "Draft the Release with Its Assets"
 run = "{{vars.tools}} hyphos_tools.release.run publish"
 
 [tasks."release:publish:finalize"]
