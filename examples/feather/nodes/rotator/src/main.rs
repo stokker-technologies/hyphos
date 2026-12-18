@@ -92,7 +92,7 @@ type Peripherals = (Optional<LoraRadio>, Required<MotorFeatherWing>);
 // poll of the serving task.
 #[embassy_executor::main]
 async fn main(spawner: Spawner) {
-    let mut board = board::Board::start(spawner, Rotator::METADATA.identifier, HARDWARE).await;
+    let mut board = board::Board::start(spawner, Rotator::METADATA.identifier, &HARDWARE).await;
     let node_id = board.identity.node;
     let mut boot = Boot::new();
     let radio = defmt::unwrap!(boot.initialize::<Optional<LoraRadio>>(board.radio.take()).await);

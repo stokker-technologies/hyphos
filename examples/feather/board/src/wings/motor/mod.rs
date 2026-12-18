@@ -7,8 +7,8 @@
  * ***
  */
 
-// The DC Motor + Stepper FeatherWing (Adafruit 2927): its peripheral declaration, the PCA9685 driver for its
-// stepper and DC ports, the portable stepper engine that runs on them, and on the RP2040 its bus device.
+// The DC Motor + Stepper FeatherWing (Adafruit 2927): its peripheral declaration, the PCA9685 driver for its stepper
+// and DC ports, the portable stepper engine that runs on them, and on the RP2040 its bus device.
 
 /* === Modules === */
 

@@ -40,7 +40,7 @@ pub const AUXILIARY_PINS: [Role; 4] = [Role::D11, Role::D12, Role::D24, Role::D2
 
 /// What an image attaches to the board: its peripherals, the red LED and its auxiliary GPIOs. Declare it as a constant,
 /// so that a conflict fails the build.
-#[derive(Clone, Copy, Debug)]
+#[derive(Debug)]
 #[cfg_attr(not(any(target_arch = "arm", test)), allow(dead_code))]
 pub struct Hardware {
     declarations: &'static [Declaration],

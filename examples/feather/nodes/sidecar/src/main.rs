@@ -89,7 +89,7 @@ async fn main(spawner: Spawner) {
 #[embassy_executor::task]
 async fn sidecar() {
     let spawner = board::priority::current_spawner().await;
-    let mut board = board::Board::start(spawner, Sidecar::METADATA.identifier, HARDWARE).await;
+    let mut board = board::Board::start(spawner, Sidecar::METADATA.identifier, &HARDWARE).await;
     let node_id = board.identity.node;
     let mut boot = Boot::new();
     let radio = defmt::unwrap!(boot.initialize::<Optional<LoraRadio>>(board.radio.take()).await);

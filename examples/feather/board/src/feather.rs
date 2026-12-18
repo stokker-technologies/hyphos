@@ -367,7 +367,7 @@ mod rp2040 {
             clippy::unused_async_trait_impl,
             reason = "Keep hardware initialization lazy within the asynchronous board boot sequence."
         )]
-        pub async fn start(spawner: Spawner, product: &'static str, hardware: Hardware) -> Self {
+        pub async fn start(spawner: Spawner, product: &'static str, hardware: &'static Hardware) -> Self {
             usb::check_double_reset();
             // The stack grows down towards the statics. The guard turns an overflow into a fault at its edge instead
             // of silent corruption of whatever static lies below, which shows up later as an unrelated crash.
@@ -377,7 +377,7 @@ mod rp2040 {
             let peripherals = embassy_rp::init(embassy_rp::config::Config::default());
 
             let (spi_pads, i2c_pads, mut header) = PadPlan::quiesce(
-                &hardware,
+                hardware,
                 peripherals.PIN_0,
                 peripherals.PIN_1,
                 peripherals.PIN_2,
@@ -434,7 +434,7 @@ mod rp2040 {
             let oled = hardware.declares(oled::METADATA.identifier).then(|| OledResources::new(&mut header, i2c.expect("claimed I2C")));
             let motor = hardware.declares(motor::METADATA.identifier).then(|| MotorResources::new(i2c.expect("claimed I2C")));
             let red_led = hardware.has_red_led().then(|| RedLed::new(header.take(super::RED_LED)));
-            let auxiliary = AUXILIARY.init(AuxiliaryState::new(AuxiliaryGpio::new(&hardware, |pin| header.take(pin))));
+            let auxiliary = AUXILIARY.init(AuxiliaryState::new(AuxiliaryGpio::new(hardware, |pin| header.take(pin))));
 
             let platform = Platform::new(auxiliary, &RESTART_REQUESTS, led);
 
@@ -614,11 +614,11 @@ mod rp2040 {
     }
 
     #[embassy_executor::task]
-    pub(crate) async fn restart(watchdog: Peri<'static, WATCHDOG>, requests: &'static Requests, plan: Hardware) -> ! {
+    pub(crate) async fn restart(watchdog: Peri<'static, WATCHDOG>, requests: &'static Requests, plan: &'static Hardware) -> ! {
         let bootloader = requests.requested.wait().await;
         Timer::after_millis(RESPONSE_GRACE_MS).await;
         // The node's lease already finalized; every pad now returns to its declared safe level before the reset.
-        park(&plan);
+        park(plan);
 
         match bootloader {
             Some(Bootloader::Usb) => embassy_rp::rom_data::reset_to_usb_boot(0, 0),

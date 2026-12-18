@@ -118,12 +118,13 @@ claims D9 (TFT select), D10 (data/command), D6 (touch IRQ) and D5 (SD select),
 and shares SPI and I2C. A TFT and an OLED both claim D9, so an image that lists
 both does not build.
 
-Only the declared TFT, OLED and motor bundles and the red LED can be taken from the board. They
-expose presence checks and panel construction without exposing mutable raw
-GPIO handles. A failed presence check never tries a different display driver
-and never frees pins for auxiliary use. Dropping an unused bundle retains its
-idle configuration. Peripheral residents are still explicitly spawned by the
-image's `main`; `board::Display::spawn` starts a screen wing's pages.
+Only the declared TFT, OLED and motor bundles and the red LED can be taken
+from the board. They expose presence checks and panel construction without
+exposing mutable raw GPIO handles. A failed presence check never tries a
+different display driver and never frees pins for auxiliary use. Dropping an
+unused bundle retains its idle configuration. Peripheral residents are still
+explicitly spawned by the image's `main`; `board::Display::spawn` starts a
+screen wing's pages.
 
 ### Status Screens
 

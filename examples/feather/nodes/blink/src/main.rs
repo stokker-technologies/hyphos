@@ -71,7 +71,7 @@ type Peripherals = (Optional<LoraRadio>,);
 // poll of the serving task.
 #[embassy_executor::main]
 async fn main(spawner: Spawner) {
-    let mut board = board::Board::start(spawner, Blink::<RedLed>::METADATA.identifier, HARDWARE).await;
+    let mut board = board::Board::start(spawner, Blink::<RedLed>::METADATA.identifier, &HARDWARE).await;
     let mut boot = Boot::new();
     let radio = defmt::unwrap!(boot.initialize::<Optional<LoraRadio>>(board.radio.take()).await);
     let boot = boot.seal();
