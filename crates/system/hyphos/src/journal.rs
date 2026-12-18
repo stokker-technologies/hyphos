@@ -100,10 +100,6 @@ impl Header {
             captured_at_us: now_us(),
         }
     }
-
-    pub fn to_json(&self) -> serde_json::Result<String> {
-        serde_json::to_string(self)
-    }
 }
 
 impl<'entry> Record<'entry> {
@@ -122,10 +118,6 @@ impl<'entry> Record<'entry> {
             },
             payload: &entry.event,
         }
-    }
-
-    pub fn to_json(&self) -> serde_json::Result<String> {
-        serde_json::to_string(self)
     }
 }
 
@@ -237,7 +229,7 @@ mod tests {
     #[test]
     fn header_record_lines() {
         let header = Header::new(NodeId(42));
-        let line = header.to_json().unwrap();
+        let line = serde_json::to_string(&header).unwrap();
         assert!(line.contains("\"schema\":1"));
         assert!(line.contains("\"node\":42"));
 
@@ -251,7 +243,7 @@ mod tests {
             },
         };
         let record = Record::new(1, NodeId(42), &entry);
-        let line = record.to_json().unwrap();
+        let line = serde_json::to_string(&record).unwrap();
         assert!(line.contains("\"id\":\"hnm.request.retried\""));
         assert!(line.contains("\"position\":1"));
     }

@@ -401,8 +401,9 @@ For a registered node, an exhausted radio exchange returns `Unavailable`; an
 unsuccessful probe of an unknown ID returns `NotFound`. Three 200 ms receive
 windows with 20 ms between attempts can therefore refuse a remote conversion
 within roughly a second, before the host's 20-second remote timeout. A malformed
-packet is discarded within the same receive window; unrelated packets do not
-restart its deadline. Radio driver failures can also abort an exchange.
+packet, or a request from another wire version, is discarded within the same
+receive window; unrelated packets do not restart its deadline. A radio driver
+failure ends that attempt, and the remaining attempts still run.
 
 Retrying a read such as `Describe` is safe, within the caller's existing overall
 deadline. A new mutation call uses a new request ID: do not blindly retry an
@@ -465,8 +466,9 @@ cryptographically authenticated principal.
 
 `diagnostics` projects the selected node's live request counters; `events` reads
 its bounded in-memory journal. `record journal.jsonl` follows events into the
-versioned `hyphos::journal` record schema. Recording does not await or fill
-the behavioral mailbox. Journal sequence numbers and boot-relative timestamps
+versioned `hyphos::journal` record schema until Ctrl-C, which stops it at once
+even while it is catching up. Recording does not await or fill the behavioral
+mailbox. Journal sequence numbers and boot-relative timestamps
 are local to each node; compare intervals and ordering rather than absolute
 timestamps between boards. Capture evidence before rebooting.
 
