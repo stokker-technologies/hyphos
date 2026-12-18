@@ -19,7 +19,6 @@ mod gateway;
 mod journal;
 mod node;
 mod runtime;
-mod testing;
 mod usb;
 
 /* === Re-Exports === */
@@ -88,7 +87,7 @@ fn _native(py: Python<'_>, module: &Bound<'_, PyModule>) -> PyResult<()> {
         module.add_submodule(child)?;
         export_aliases(child, module)?;
     }
-    testing::register(py, module)
+    Ok(())
 }
 
 /* === Tests === */
