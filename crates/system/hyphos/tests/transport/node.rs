@@ -580,10 +580,36 @@ async fn stale_catalog_refreshes_once() {
     });
     {
         let node = testing::node(connection, NODE, false);
+        node.catalog().await.unwrap();
         let invocation =
             node.start::<hyphos_protocol::testing::motion::Stop>(&hyphos_protocol::testing::motion::Stop { lane: CHANNEL }).await.unwrap();
         assert_eq!(invocation.id(), INVOCATION);
         assert_eq!(invocation.settled().await.unwrap().state, InvocationState::Completed);
+    }
+    let seen = responder.await.unwrap();
+    assert_eq!(seen.iter().filter(|envelope| matches!(envelope.request, Request::Node(node::Request::Catalog(_)))).count(), 2);
+}
+
+#[tokio::test(start_paused = true)]
+async fn reflashed_operation_found() {
+    use hyphos_protocol::testing::motion;
+
+    let (connection, device) = testing::connected();
+    let mut catalogs = 0;
+    let responder = testing::respond(device, move |request| match request {
+        Request::Node(node::Request::Catalog(_)) => {
+            catalogs += 1;
+            testing::catalog(if catalogs == 1 { gpio::OPERATIONS } else { motion::OPERATIONS })
+        }
+        request if testing::operation_call::<motion::Stop>(request, motion::OPERATIONS).is_some() => testing::completed(INVOCATION, &()),
+        other => panic!("unexpected request: {other:?}"),
+    });
+    {
+        let node = testing::node(connection, NODE, false);
+        // The first catalog comes straight from the node, so its missing operation is final.
+        assert!(matches!(node.call::<motion::Stop>(&motion::Stop { lane: CHANNEL }).await, Err(Error::OperationMissing { .. })));
+        // That catalog is now cached; the node was reflashed since, so the host reads it again instead of refusing.
+        node.call::<motion::Stop>(&motion::Stop { lane: CHANNEL }).await.unwrap();
     }
     let seen = responder.await.unwrap();
     assert_eq!(seen.iter().filter(|envelope| matches!(envelope.request, Request::Node(node::Request::Catalog(_)))).count(), 2);
