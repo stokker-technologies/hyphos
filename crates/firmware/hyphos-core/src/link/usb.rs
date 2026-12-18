@@ -22,7 +22,6 @@ use core::future::Future;
 use embassy_time::{Duration, with_timeout};
 
 // Local Imports
-use super::LinkCapabilities;
 use hyphos_protocol::{
     codec::{MAX_FRAME_SIZE, RequestFrame, decode_request_frame, encode_response},
     wire::ResponseEnvelope,
@@ -98,14 +97,6 @@ pub trait FrameWrite {
 /* === Implementations === */
 
 impl<R: FrameRead, W: FrameWrite> UsbLink<R, W> {
-    /// USB delivers whole frames reliably, in both directions at once, to one host.
-    pub const CAPABILITIES: LinkCapabilities = LinkCapabilities {
-        mtu: MAX_FRAME_SIZE,
-        full_duplex: true,
-        broadcast: false,
-        reliable: true,
-    };
-
     pub const fn new(reader: R, writer: W) -> Self {
         Self { reader, writer }
     }
