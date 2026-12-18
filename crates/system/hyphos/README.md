@@ -472,6 +472,9 @@ Ordinary node reads remain open over radio; writes need the node's
 [lease](#leases). A radio source ID is a transport identity, not a
 cryptographically authenticated principal.
 
+The command prints results on standard output, and errors and host warnings, such as
+an attached board that does not answer, on standard error.
+
 `diagnostics` projects the selected node's live request counters; `events` reads
 its bounded in-memory journal. `record journal.jsonl` follows events into the
 versioned `hyphos::journal` record schema until Ctrl-C, which stops it at once
