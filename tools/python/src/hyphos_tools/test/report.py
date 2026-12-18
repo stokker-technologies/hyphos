@@ -32,7 +32,6 @@ from . import policy
 # === Constants === #
 
 TESTS = Path("target/tests")
-BENCHMARKS = Path("target/benchmarks")
 TRACES = Path("target/traces")
 LOCK = TESTS / ".lock"
 

@@ -220,15 +220,6 @@ def _digest(path: Path) -> str:
         return hashlib.file_digest(source, "sha256").hexdigest()
 
 
-def _toolchain(directory: Path) -> str:
-    return subprocess.check_output(
-        ["rustc", "-Vv"],
-        creationflags=spawn_flags(),
-        cwd=directory,
-        text=True,
-    ).strip()
-
-
 # === Entry Point === #
 
 if __name__ == "__main__":

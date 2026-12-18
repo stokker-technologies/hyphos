@@ -11,7 +11,6 @@ Keys, all optional:
 
     [conventions.testing]
     deadlines = { unit = 30, integration = 120, acceptance = 900, system = 900 }
-    bench_regression_percent = 20
 
     [[conventions.testing.overrides]]
     category = "acceptance"
@@ -32,7 +31,6 @@ The expected lanes are the `test:<language>:<category>` leaf tasks of `mise.toml
 
 # Standard Library Imports
 import fnmatch
-import math
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
@@ -49,7 +47,6 @@ from ..policy import ignored
 # === Constants === #
 
 CATEGORIES = ("unit", "integration", "acceptance", "system")
-BENCH_CATEGORIES = ("unit", "integration", "system")
 LANGUAGES = ("rust", "python", "typescript", "javascript")
 PROFILES = ("dev", "release")
 DEADLINES = {"unit": 30, "integration": 120, "acceptance": 900, "system": 900}
@@ -81,7 +78,6 @@ class Override:
 class Policy:
     deadlines: dict[str, int]
     overrides: tuple[Override, ...]
-    bench_regression_percent: float = 20
 
     def deadline(self, category: str, coverage: bool = False) -> int:
         """The lane maximum per story, multiplied for instrumented runs."""
@@ -116,7 +112,7 @@ def load(directory: Path) -> Policy:
     if not isinstance(testing, dict):
         raise TestError("[conventions.testing] must be a table")
 
-    for key in testing.keys() - {"deadlines", "bench_regression_percent", "overrides"}:
+    for key in testing.keys() - {"deadlines", "overrides"}:
         ignored(directory, f"conventions.testing.{key}")
     deadlines = _numbers(directory, testing.get("deadlines", {}), "deadlines", DEADLINES, MINIMUM_TIMEOUT)
 
@@ -131,14 +127,7 @@ def load(directory: Path) -> Policy:
         for key in entry.keys() - OVERRIDE_KEYS:
             ignored(directory, f"conventions.testing.overrides.{len(overrides)}.{key}")
         overrides.append(Override(**{key: entry[key] for key in OVERRIDE_KEYS}))
-    threshold = testing.get("bench_regression_percent", 20)
-    if isinstance(threshold, bool) or not isinstance(threshold, (int, float)) or not math.isfinite(threshold) or threshold <= 0:
-        raise TestError("bench_regression_percent must be finite and positive")
-    return Policy(
-        deadlines,
-        tuple(overrides),
-        float(threshold),
-    )
+    return Policy(deadlines, tuple(overrides))
 
 
 def lanes(directory: Path) -> list[tuple[str, str]]:
