@@ -211,7 +211,9 @@ impl Invocations {
                 priority: call.priority,
             };
             state.records.push(record).unwrap_or_else(|_| unreachable!("a record slot was freed"));
-            state.queue.push(queued).unwrap_or_else(|_| unreachable!("queue capacity checked"));
+            // The queue stays in admission order within each priority, most important first.
+            let position = state.queue.iter().position(|other| other.priority > queued.priority).unwrap_or(state.queue.len());
+            state.queue.insert(position, queued).unwrap_or_else(|_| unreachable!("queue capacity checked"));
             id
         };
         self.schedule();
@@ -256,30 +258,22 @@ impl Invocations {
         self.status(id).ok_or(Error::NotFound)
     }
 
-    /// Cancels every active invocation other than `except` that holds or waits for one of `lanes`.
-    pub(crate) fn cancel_lanes(&self, lanes: LaneSet, except: InvocationId) {
-        let targets: heapless::Vec<InvocationId, MAX_RECORDS> = self
-            .state
-            .borrow()
-            .records
-            .iter()
-            .filter(|record| record.snapshot.id != except && !record.snapshot.is_settled() && record.snapshot.lanes.intersects(lanes))
-            .map(|record| record.snapshot.id)
-            .collect();
+    /// Cancels every active invocation other than `except` that holds or waits for one of `lanes`; every active
+    /// invocation when `lanes` is `None`.
+    pub(crate) fn cancel_matching(&self, lanes: Option<LaneSet>, except: Option<InvocationId>) {
+        let targets: heapless::Vec<InvocationId, MAX_RECORDS> =
+            self.state.borrow().records.iter().filter(|record| record.blocks(lanes, except)).map(|record| record.snapshot.id).collect();
         for id in targets {
             let _ = self.cancel(id);
         }
     }
 
-    /// Waits until no active invocation other than `except` holds or waits for one of `lanes`.
-    pub(crate) fn idle(&self, lanes: LaneSet, except: InvocationId) -> impl Future<Output = ()> + '_ {
+    /// Waits until no active invocation other than `except` holds or waits for one of `lanes`; until none is
+    /// active at all when `lanes` is `None`.
+    pub(crate) fn idle(&self, lanes: Option<LaneSet>, except: Option<InvocationId>) -> impl Future<Output = ()> + '_ {
         poll_fn(move |cx| {
             let mut state = self.state.borrow_mut();
-            let busy = state
-                .records
-                .iter()
-                .any(|record| record.snapshot.id != except && !record.snapshot.is_settled() && record.snapshot.lanes.intersects(lanes));
-            if busy {
+            if state.records.iter().any(|record| record.blocks(lanes, except)) {
                 state.waiters.register(cx.waker());
                 Poll::Pending
             } else {
@@ -290,29 +284,7 @@ impl Invocations {
 
     /// Whether any invocation is queued or running.
     pub(crate) fn busy(&self) -> bool {
-        self.state.borrow().records.iter().any(|record| !record.snapshot.is_settled())
-    }
-
-    /// Cancels every active invocation, whatever lanes it holds.
-    pub(crate) fn cancel_all(&self) {
-        let targets: heapless::Vec<InvocationId, MAX_RECORDS> =
-            self.state.borrow().records.iter().filter(|record| !record.snapshot.is_settled()).map(|record| record.snapshot.id).collect();
-        for id in targets {
-            let _ = self.cancel(id);
-        }
-    }
-
-    /// Waits until no invocation is queued or running.
-    pub(crate) fn settled(&self) -> impl Future<Output = ()> + '_ {
-        poll_fn(move |cx| {
-            let mut state = self.state.borrow_mut();
-            if state.records.iter().any(|record| !record.snapshot.is_settled()) {
-                state.waiters.register(cx.waker());
-                Poll::Pending
-            } else {
-                Poll::Ready(())
-            }
-        })
+        self.state.borrow().records.iter().any(|record| record.blocks(None, None))
     }
 
     /// Waits until an invocation settles.
@@ -335,12 +307,10 @@ impl Invocations {
                 .iter()
                 .filter(|record| record.worker.is_some())
                 .fold(LaneSet::EMPTY, |lanes, record| lanes.union(record.snapshot.lanes));
-            let mut order: heapless::Vec<usize, MAX_QUEUED> = (0..state.queue.len()).collect();
-            order.sort_unstable_by_key(|&index| (state.queue[index].priority, index));
             // A call waiting for a lane reserves it against less important calls behind it.
             let mut chosen = None;
-            for index in order {
-                let lanes = state.queue[index].start.lanes;
+            for (index, queued) in state.queue.iter().enumerate() {
+                let lanes = queued.start.lanes;
                 if !lanes.intersects(blocked) {
                     chosen = Some(index);
                     break;
@@ -414,6 +384,13 @@ impl Invocations {
         inner.waiters.wake();
         drop(inner);
         self.changed.signal(());
+    }
+}
+
+impl Record {
+    /// Whether this invocation is active, is not `except`, and holds or waits for one of `lanes` (any lane when `None`).
+    fn blocks(&self, lanes: Option<LaneSet>, except: Option<InvocationId>) -> bool {
+        !self.snapshot.is_settled() && Some(self.snapshot.id) != except && lanes.is_none_or(|lanes| self.snapshot.lanes.intersects(lanes))
     }
 }
 

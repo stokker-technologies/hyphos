@@ -25,12 +25,9 @@ use embassy_time::{Duration, Instant, Timer};
 
 // Local Imports
 use super::{
-    Ports,
+    Ports, ROUTED_BACKLOG,
     retry::{BACKGROUND, INTERACTIVE, Policy},
-    routes::{
-        self, DISCOVERY_COLLECTION_WINDOW_MS, DiscoveryOutcome, FailureOutcome, GatewayCore, MAX_QUEUED_REQUESTS, Priority,
-        ScheduledRequest,
-    },
+    routes::{self, DISCOVERY_COLLECTION_WINDOW_MS, DiscoveryOutcome, FailureOutcome, GatewayCore, Priority, ScheduledRequest},
 };
 use crate::{
     diagnostics::Diagnostics,
@@ -163,7 +160,7 @@ impl<'a, L: Link> Radio<'a, L> {
     }
 
     pub(super) async fn run<R: Node + 'static>(
-        mut self, ports: Ports<'_, R>, routed: &Channel<CriticalSectionRawMutex, RequestEnvelope, MAX_QUEUED_REQUESTS>,
+        mut self, ports: Ports<'_, R>, routed: &Channel<CriticalSectionRawMutex, RequestEnvelope, ROUTED_BACKLOG>,
     ) -> ! {
         let node = ports.node;
         let gateway = node_info::<R>(node.node_id());
@@ -175,19 +172,11 @@ impl<'a, L: Link> Radio<'a, L> {
             // The link says when it may next send; until then this node only listens.
             let ready_in = self.link.ready_in();
             let now_ms = Instant::now().as_millis();
-            if ready_in == Duration::from_ticks(0) && self.schedule(&gateway, gateway_session, ports, now_ms).await {
+            if ready_in == Duration::MIN && self.schedule(&gateway, gateway_session, ports, now_ms).await {
                 continue;
             }
-            let mut wake_ms = self.state.core.next_discovery_deadline();
-            if let Some(deadline) = self.state.core.next_maintenance_deadline() {
-                wake_ms = wake_ms.min(deadline);
-            }
-            if let Some(deadline) = self.state.core.next_request_deadline() {
-                wake_ms = wake_ms.min(deadline);
-            }
-            let until_wake = Instant::from_millis(wake_ms).saturating_duration_since(Instant::now());
-            // Short slices keep routed requests from waiting long for the radio.
-            let slice = ROUTING_RECEIVE_SLICE.min(until_wake.max(ready_in)).max(Duration::from_millis(1));
+            // Short slices keep routed requests from waiting long for the radio; a closing duty-cycle wait shortens one.
+            let slice = if ready_in == Duration::MIN { ROUTING_RECEIVE_SLICE } else { ROUTING_RECEIVE_SLICE.min(ready_in) };
             match self.link.receive_frame_timeout(slice).await {
                 Ok(frame) => serve(&mut self.link, ports, frame).await,
                 Err(LinkError::Timeout) => {}
@@ -209,13 +198,8 @@ impl<'a, L: Link> Radio<'a, L> {
         }
         if let Some(due) = self.state.core.due_maintenance(now_ms) {
             let priority = if self.state.core.invocations().has_active(due) { Priority::INVOCATION } else { Priority::MAINTENANCE };
-            let _ = self.state.core.enqueue(ScheduledRequest::new(
-                due,
-                maintenance_request(&self.state.core, due, now_ms),
-                priority,
-                now_ms,
-                now_ms,
-            ));
+            let _ =
+                self.state.core.enqueue(ScheduledRequest::new(due, maintenance_request(&self.state.core, due, now_ms), priority, now_ms));
             return true;
         }
         // Reached only with an empty ready queue and no maintenance due, so a broadcast sweep never displaces host or
@@ -225,7 +209,6 @@ impl<'a, L: Link> Radio<'a, L> {
                 NodeId::BROADCAST,
                 Request::Node(wire_node::Request::Describe(wire_node::Describe)),
                 Priority::DISCOVERY,
-                now_ms,
                 now_ms,
             ));
             self.state.core.defer_discovery(now_ms);
@@ -273,8 +256,7 @@ impl<'a, L: Link> Radio<'a, L> {
             return;
         };
         let now_ms = Instant::now().as_millis();
-        let scheduled =
-            ScheduledRequest::new(destination, envelope.request, priority, now_ms, now_ms.saturating_add(100)).with_reply(reply);
+        let scheduled = ScheduledRequest::new(destination, envelope.request, priority, now_ms).with_reply(reply);
         // `enqueue_checked` also refuses a motion admission the invocation
         // cache could not retain in its worst case, *before* the node ever
         // sees the request: forwarding it regardless and only catching a

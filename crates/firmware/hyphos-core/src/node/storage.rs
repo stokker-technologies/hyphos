@@ -45,10 +45,6 @@ pub struct FlashStorage<F> {
     flash: F,
 }
 
-pub struct Configuration<'a, F> {
-    flash: &'a mut F,
-}
-
 #[derive(Clone, Copy)]
 struct Record<D> {
     generation: u32,
@@ -126,13 +122,19 @@ where
         Self { flash }
     }
 
-    #[must_use]
-    pub fn capacity(&self) -> usize {
-        self.flash.capacity()
+    fn read<D>(&mut self, slot: usize) -> Result<Option<Record<D>>, Error<F::Error>>
+    where
+        D: Document,
+    {
+        let mut bytes = [0; DOCUMENT_BUFFER_SIZE];
+        let offset = slot_offset(slot)?;
+        let start = self.start()?.checked_add(offset).ok_or(Error::OutOfBounds)?;
+        self.flash.read(start, &mut bytes).map_err(Error::Device)?;
+        Ok(decode(&bytes))
     }
 
-    pub const fn configuration(&mut self) -> Configuration<'_, F> {
-        Configuration { flash: &mut self.flash }
+    fn start(&self) -> Result<u32, Error<F::Error>> {
+        u32::try_from(self.flash.capacity()).map_err(|_| Error::OutOfBounds)?.checked_sub(CONFIGURATION_SIZE).ok_or(Error::OutOfBounds)
     }
 }
 
@@ -143,22 +145,6 @@ where
     type Error = Error<F::Error>;
 
     fn load<D: Document>(&mut self) -> Result<Option<D>, Self::Error> {
-        self.configuration().load()
-    }
-
-    fn store<D: Document>(&mut self, document: D) -> Result<bool, Self::Error> {
-        self.configuration().store(document)
-    }
-}
-
-impl<F> Configuration<'_, F>
-where
-    F: NorFlash,
-{
-    pub fn load<D>(&mut self) -> Result<Option<D>, Error<F::Error>>
-    where
-        D: Document,
-    {
         if const { size_of::<D>() == 0 } {
             return Ok(None);
         }
@@ -166,10 +152,7 @@ where
         Ok(select(records).0.map(|record| record.document))
     }
 
-    pub fn store<D>(&mut self, document: D) -> Result<bool, Error<F::Error>>
-    where
-        D: Document,
-    {
+    fn store<D: Document>(&mut self, document: D) -> Result<bool, Self::Error> {
         if const { size_of::<D>() == 0 } {
             return Ok(false);
         }
@@ -202,21 +185,6 @@ where
             return Err(Error::Verification);
         }
         Ok(true)
-    }
-
-    fn read<D>(&mut self, slot: usize) -> Result<Option<Record<D>>, Error<F::Error>>
-    where
-        D: Document,
-    {
-        let mut bytes = [0; DOCUMENT_BUFFER_SIZE];
-        let offset = slot_offset(slot)?;
-        let start = self.start()?.checked_add(offset).ok_or(Error::OutOfBounds)?;
-        self.flash.read(start, &mut bytes).map_err(Error::Device)?;
-        Ok(decode(&bytes))
-    }
-
-    fn start(&self) -> Result<u32, Error<F::Error>> {
-        u32::try_from(self.flash.capacity()).map_err(|_| Error::OutOfBounds)?.checked_sub(CONFIGURATION_SIZE).ok_or(Error::OutOfBounds)
     }
 }
 
@@ -362,32 +330,32 @@ mod tests {
         let mut storage = FlashStorage::new(Flash { bytes: [0xFF; CAPACITY] });
         let config = Config { value: 7 };
 
-        assert_eq!(storage.configuration().load::<Config>().unwrap(), None);
-        assert!(storage.configuration().store(config).unwrap());
-        assert_eq!(storage.configuration().load::<Config>().unwrap(), Some(config));
-        assert!(!storage.configuration().store(config).unwrap());
+        assert_eq!(storage.load::<Config>().unwrap(), None);
+        assert!(storage.store(config).unwrap());
+        assert_eq!(storage.load::<Config>().unwrap(), Some(config));
+        assert!(!storage.store(config).unwrap());
 
         let updated = Config { value: 8 };
-        assert!(storage.configuration().store(updated).unwrap());
-        assert_eq!(storage.configuration().load::<Config>().unwrap(), Some(updated));
+        assert!(storage.store(updated).unwrap());
+        assert_eq!(storage.load::<Config>().unwrap(), Some(updated));
     }
 
     #[test]
     fn configuration_rejects_documents() {
         let mut storage = FlashStorage::new(Flash { bytes: [0xFF; CAPACITY] });
 
-        assert!(matches!(storage.configuration().store(Config { value: 0 }), Err(Error::InvalidDocument)));
+        assert!(matches!(storage.store(Config { value: 0 }), Err(Error::InvalidDocument)));
     }
 
     #[test]
     fn configuration_ignores_records() {
         let mut storage = FlashStorage::new(Flash { bytes: [0xFF; CAPACITY] });
-        storage.configuration().store(Config { value: 7 }).unwrap();
-        storage.configuration().store(Config { value: 8 }).unwrap();
+        storage.store(Config { value: 7 }).unwrap();
+        storage.store(Config { value: 8 }).unwrap();
         let newest_slot = CAPACITY - CONFIGURATION_SIZE as usize;
         storage.flash.bytes[newest_slot] ^= 1;
 
-        assert_eq!(storage.configuration().load::<Config>().unwrap(), Some(Config { value: 7 }));
+        assert_eq!(storage.load::<Config>().unwrap(), Some(Config { value: 7 }));
     }
 
     #[test]
@@ -424,7 +392,7 @@ mod tests {
         }
 
         let mut storage = FlashStorage::new(FailingFlash);
-        assert_eq!(storage.configuration().load::<()>().unwrap(), None);
-        assert!(!storage.configuration().store(()).unwrap());
+        assert_eq!(storage.load::<()>().unwrap(), None);
+        assert!(!storage.store(()).unwrap());
     }
 }

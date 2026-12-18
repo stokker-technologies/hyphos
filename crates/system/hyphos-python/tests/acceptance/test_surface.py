@@ -49,7 +49,9 @@ def module_all(module: ModuleType) -> list[str]:
 def stub_path(module: ModuleType) -> Path:
     runtime_path = module.__file__
     assert runtime_path is not None
-    return Path(runtime_path).with_suffix(".pyi")
+    stub = Path(runtime_path).with_suffix(".pyi")
+    # The package root only re-exports names, so its source is its own stub.
+    return stub if stub.exists() else Path(runtime_path)
 
 
 def exported_stub_names(path: Path) -> set[str]:
