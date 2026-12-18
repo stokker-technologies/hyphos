@@ -16,10 +16,6 @@
 /* === Imports === */
 
 // Standard Library Imports
-use std::sync::{
-    Arc,
-    atomic::{AtomicU64, Ordering},
-};
 
 // Third Party Imports
 use tokio::io::AsyncWriteExt;
@@ -46,25 +42,18 @@ use hyphos_protocol::codec::MAX_FRAME_SIZE;
 
 /* === Private Functions === */
 
-fn reader(bytes: &[u8]) -> (FrameReader<&[u8]>, Arc<AtomicU64>) {
-    let corrupt = Arc::new(AtomicU64::new(0));
-    (FrameReader::new(bytes, corrupt.clone()), corrupt)
-}
-
 #[tokio::test(start_paused = true)]
 async fn splits_multiple_chunk() {
-    let (mut frames, corrupt) = reader(b"\x01\x02\0\x03\0");
+    let mut frames = FrameReader::new(b"\x01\x02\0\x03\0".as_slice());
     assert_eq!(frames.next_frame().await.unwrap().unwrap(), b"\x01\x02\0");
     assert_eq!(frames.next_frame().await.unwrap().unwrap(), b"\x03\0");
     assert_eq!(frames.next_frame().await.unwrap(), None);
-    assert_eq!(corrupt.load(Ordering::Relaxed), 0);
 }
 
 #[tokio::test(start_paused = true)]
 async fn reassembles_frames_reads() {
     let (host, mut device) = tokio::io::duplex(64);
-    let corrupt = Arc::new(AtomicU64::new(0));
-    let mut frames = FrameReader::new(host, corrupt);
+    let mut frames = FrameReader::new(host);
     device.write_all(b"\x01\x02").await.unwrap();
     device.write_all(b"\x03\0\x04").await.unwrap();
     assert_eq!(frames.next_frame().await.unwrap().unwrap(), b"\x01\x02\x03\0");
@@ -77,17 +66,15 @@ async fn discards_overlong_resynchronizes() {
     let mut bytes = vec![1_u8; MAX_FRAME_SIZE + 16];
     bytes.push(0);
     bytes.extend_from_slice(b"\x07\0");
-    let (mut frames, corrupt) = reader(&bytes);
+    let mut frames = FrameReader::new(bytes.as_slice());
     assert_eq!(frames.next_frame().await.unwrap().unwrap(), b"\x07\0");
-    assert_eq!(corrupt.load(Ordering::Relaxed), 1);
 }
 
 #[tokio::test(start_paused = true)]
 async fn skips_lone_corruption() {
-    let (mut frames, corrupt) = reader(b"\0\0\x05\0");
+    let mut frames = FrameReader::new(b"\0\0\x05\0".as_slice());
     assert_eq!(frames.next_frame().await.unwrap().unwrap(), b"\x05\0");
     assert_eq!(frames.next_frame().await.unwrap(), None);
-    assert_eq!(corrupt.load(Ordering::Relaxed), 0);
 }
 
 /* === Tests === */

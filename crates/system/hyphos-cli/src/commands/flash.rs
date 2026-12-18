@@ -134,7 +134,8 @@ async fn touch_bootloader(target: &Target) -> Result<Option<(NodeId, PathBuf)>> 
         VolumeWait::TimedOut(_) if !still_attached(&device) => Ok(Some((device.id, wait_for_volume(Progress::Announce).await?))),
         VolumeWait::TimedOut(_) => {
             eprintln!(
-                "node {:06} did not answer the bootloader touch (its firmware predates maintenance contract v1);                  restarting it through the protocol instead",
+                "node {:06} did not answer the bootloader touch (its firmware predates maintenance contract v1); \
+                 restarting it through the protocol instead",
                 device.id.0
             );
             Ok(None)

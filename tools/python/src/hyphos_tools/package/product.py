@@ -173,12 +173,11 @@ def installed(directory: Path, settings: dict, root: Path, target: str) -> None:
         if not item.get("installers"):
             continue
         version = settings["tag"].removeprefix("v")
-        provider = settings["provider"]
-        repository = settings.get("repository") if provider == "github" else settings["project_id"]
+        repository = settings["repository"]
         for installer in item["installers"]:
             with temporary.directory() as install:
                 if installer == "mise":
-                    tool = f"{provider}:{repository}[asset_pattern={item['output']},bin={item['binary']}]@{version}"
+                    tool = f"github:{repository}[asset_pattern={item['output']},bin={item['binary']}]@{version}"
                     environment = os.environ.copy()
                     environment.pop("MISE_ENABLE_TOOLS", None)
                     subprocess.run(

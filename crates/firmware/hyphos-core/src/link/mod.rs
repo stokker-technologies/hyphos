@@ -78,7 +78,6 @@ pub struct SendTiming {
 /// Carries mesh envelopes over a [`Link`]: encodes, decodes, and listens until a deadline.
 pub struct Transceiver<L> {
     link: L,
-    last_send_timing: SendTiming,
 }
 
 /* === Enums === */
@@ -135,22 +134,13 @@ pub trait Link {
 impl<L: Link> Transceiver<L> {
     pub const fn new(link: L) -> Self {
         const { assert!(L::CAPABILITIES.mtu >= MAX_PACKET_SIZE, "a link carries at least one protocol packet") };
-        Self {
-            link,
-            last_send_timing: SendTiming {
-                turnaround_ms: 0,
-                preparation_ms: 0,
-                transmit_ms: 0,
-            },
-        }
+        Self { link }
     }
 
     pub async fn send(&mut self, packet: &Envelope) -> Result<(), Error> {
         let mut buffer = [0_u8; MAX_PACKET_SIZE];
         let encoded = mesh::encode(packet, &mut buffer).map_err(|_| Error::Packet)?;
-        self.link.send(encoded).await.map_err(|_| Error::Link)?;
-        self.last_send_timing = self.link.send_timing();
-        Ok(())
+        self.link.send(encoded).await.map_err(|_| Error::Link)
     }
 
     /// How long until the link may send a packet of the largest size; the manager waits this out before it starts
@@ -161,15 +151,19 @@ impl<L: Link> Transceiver<L> {
     }
 
     #[must_use]
-    pub const fn last_send_timing(&self) -> SendTiming {
-        self.last_send_timing
+    pub fn last_send_timing(&self) -> SendTiming {
+        self.link.send_timing()
     }
 
+    /// Receives the next envelope. Only the responder answers rejections, so here one costs its own packet, not the
+    /// rest of the window.
     pub async fn receive_timeout(&mut self, duration: Duration) -> Result<Envelope, Error> {
-        match self.receive_frame_timeout(duration).await? {
-            Frame::Envelope(envelope) => Ok(envelope),
-            // Only The Responder Answers Rejections; Every Other Listener Treats Them As A Bad Packet.
-            Frame::Rejected { .. } => Err(Error::Packet),
+        let deadline = Instant::now() + duration;
+        loop {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if let Frame::Envelope(envelope) = self.receive_frame_timeout(remaining).await? {
+                return Ok(envelope);
+            }
         }
     }
 

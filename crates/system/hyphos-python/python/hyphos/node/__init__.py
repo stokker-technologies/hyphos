@@ -14,19 +14,6 @@
 # Standard Library Imports
 # Third Party Imports
 # Local Imports
-# ***
-
-#
-
-# Hyphos
-
-#
-
-# SPDX-License-Identifier: Apache-2.0
-
-#
-
-# ***
 from hyphos._native import AUX_GPIO_COUNT as AUX_GPIO_COUNT
 from hyphos._native import JOURNAL_PAGE_SIZE as JOURNAL_PAGE_SIZE
 from hyphos._native import MAX_LANES as MAX_LANES

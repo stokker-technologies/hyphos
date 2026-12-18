@@ -16,19 +16,14 @@
 /* === Imports === */
 
 // Standard Library Imports
-use std::{
-    collections::HashMap,
-    future::pending,
-    sync::{Arc, atomic::AtomicU64},
-    time::Duration,
-};
+use std::{collections::HashMap, future::pending, io::ErrorKind, sync::Arc, time::Duration};
 
 // Third Party Imports
 use serde::Deserialize;
 use tokio::{
     io::{AsyncRead, AsyncWrite},
     sync::{mpsc, oneshot},
-    task::JoinHandle,
+    task::JoinSet,
     time::{Instant, sleep_until, timeout_at},
 };
 use tokio_serial::SerialPortBuilderExt;
@@ -61,15 +56,8 @@ const EXCLUSIVE_OPEN_RETRY_DELAY: Duration = Duration::from_millis(100);
 #[derive(Clone)]
 pub struct Connection {
     outbound: mpsc::Sender<Outbound>,
-    // Releases the reader and driver tasks once the last `Connection` clone
-    // referencing them goes away (its `Drop` side effect); `Self::close`
-    // unwraps it directly for the deterministic alternative to that `Drop`.
-    guard: Arc<TaskGuard>,
-}
-
-struct TaskGuard {
-    reader: Option<JoinHandle<()>>,
-    driver: Option<JoinHandle<()>>,
+    // The reader and driver tasks, aborted when the last `Connection` clone drops; `Self::close` also awaits them.
+    tasks: Arc<JoinSet<()>>,
 }
 
 struct Outbound {
@@ -106,25 +94,6 @@ enum Inbound {
 
 /* === Implementations === */
 
-impl TaskGuard {
-    async fn close(&mut self) {
-        let reader = self.reader.take();
-        let driver = self.driver.take();
-        if let Some(reader) = &reader {
-            reader.abort();
-        }
-        if let Some(driver) = &driver {
-            driver.abort();
-        }
-        if let Some(reader) = reader {
-            let _ = reader.await;
-        }
-        if let Some(driver) = driver {
-            let _ = driver.await;
-        }
-    }
-}
-
 impl Connection {
     pub async fn open(path: &str) -> Result<Self> {
         let stream = open_serial_stream(path).await?;
@@ -137,26 +106,15 @@ impl Connection {
         R: AsyncRead + Unpin + Send + 'static,
         W: AsyncWrite + Unpin + Send + 'static,
     {
-        // `FrameReader`'s own resync counter (framing.rs) has independent
-        // test value proving an overlong frame is detected and discarded;
-        // nothing downstream of `Connection` reads it any longer, so it
-        // stays FrameReader-local instead of also threading through here.
-        let corrupt_frames = Arc::new(AtomicU64::new(0));
         let (outbound, requests) = mpsc::channel(QUEUE_CAPACITY);
         let (events, inbound) = mpsc::channel(QUEUE_CAPACITY);
-        let reader = tokio::spawn(run_reader(FrameReader::new(reader, corrupt_frames), events));
-        let reader_abort = reader.abort_handle();
-        let driver = tokio::spawn(async move {
+        let mut tasks = JoinSet::new();
+        let reader = tasks.spawn(run_reader(FrameReader::new(reader), events));
+        tasks.spawn(async move {
             run_driver(writer, requests, inbound).await;
-            reader_abort.abort();
+            reader.abort();
         });
-        Self {
-            outbound,
-            guard: Arc::new(TaskGuard {
-                reader: Some(reader),
-                driver: Some(driver),
-            }),
-        }
+        Self { outbound, tasks: Arc::new(tasks) }
     }
 
     pub async fn call<C: Call>(&self, destination: NodeId, timeout: Duration, call: C) -> Result<C::Output> {
@@ -178,34 +136,12 @@ impl Connection {
         timeout_at(deadline, operation).await.map_err(|_| Error::Timeout)?
     }
 
+    /// Closes the stream, returning once its port is released; needs the connection's only clone.
     pub async fn close(self) {
-        let Self { outbound, guard } = self;
-        drop(outbound);
-        debug_assert_eq!(
-            Arc::strong_count(&guard),
-            1,
-            "Connection::close expects to be the sole owner of its tasks; a live \
-             sibling clone means this connection's tasks are silently left \
-             running instead of force-closed out from under it"
-        );
-        if let Ok(mut guard) = Arc::try_unwrap(guard) {
-            guard.close().await;
-        }
-    }
-}
-
-impl Drop for TaskGuard {
-    fn drop(&mut self) {
-        // Fire-and-forget fallback for the common case: a caller simply
-        // lets its last `Connection` clone go out of scope. `Self::close`
-        // above is the deterministic path used wherever a caller must be
-        // sure the OS handle is released before proceeding, rather than
-        // whenever the runtime next polls the aborted task to completion.
-        if let Some(reader) = self.reader.take() {
-            reader.abort();
-        }
-        if let Some(driver) = self.driver.take() {
-            driver.abort();
+        let tasks = Arc::try_unwrap(self.tasks);
+        debug_assert!(tasks.is_ok(), "a live clone keeps the connection's tasks and port open");
+        if let Ok(mut tasks) = tasks {
+            tasks.shutdown().await;
         }
     }
 }
@@ -219,24 +155,33 @@ async fn open_serial_stream(path: &str) -> Result<tokio_serial::SerialStream> {
     loop {
         attempts_left -= 1;
         let owned = path.to_owned();
-        let outcome = tokio::task::spawn_blocking(move || tokio_serial::new(&owned, 115_200).open_native_async())
-            .await
-            .map_err(|error| Error::Device(format!("opening USB port {path}: serial open task failed: {error}")))?;
+        let outcome = tokio::task::spawn_blocking(move || {
+            tokio_serial::new(&owned, 115_200).open_native_async().map_err(|error| (open_failure(&owned, &error), error))
+        })
+        .await
+        .map_err(|error| Error::Device(format!("opening USB port {path}: serial open task failed: {error}")))?;
         match outcome {
             Ok(stream) => return Ok(stream),
-            Err(error) if attempts_left > 0 && is_exclusive_open_race(&error) => {
+            Err((ErrorKind::NotFound, _)) => return Err(Error::DeviceNotFound),
+            // Another process, or this one's last connection, may still be releasing the port.
+            Err((ErrorKind::PermissionDenied, error)) if attempts_left > 0 => {
                 tracing::debug!(port = path, %error, attempts_left, "retrying exclusive USB open");
                 tokio::time::sleep(EXCLUSIVE_OPEN_RETRY_DELAY).await;
             }
-            Err(error) => return Err(Error::Device(format!("opening USB port {path}: {error}"))),
+            Err((_, error)) => return Err(Error::Device(format!("opening USB port {path}: {error}"))),
         }
     }
 }
 
-fn is_exclusive_open_race(error: &tokio_serial::Error) -> bool {
-    matches!(error.kind(), tokio_serial::ErrorKind::NoDevice | tokio_serial::ErrorKind::Io(std::io::ErrorKind::PermissionDenied)) || {
-        let message = error.to_string().to_ascii_lowercase();
-        message.contains("access is denied") || message.contains("permission denied")
+/// Why a port failed to open, from error kinds alone: messages follow the system's language.
+fn open_failure(path: &str, error: &tokio_serial::Error) -> ErrorKind {
+    match error.kind() {
+        tokio_serial::ErrorKind::Io(kind) => kind,
+        // Windows reports a missing port and one another process holds as the same kind, so ask the system which it is.
+        tokio_serial::ErrorKind::NoDevice if cfg!(windows) => {
+            std::fs::File::open(format!(r"\\.\{path}")).map_or_else(|error| error.kind(), |_| ErrorKind::PermissionDenied)
+        }
+        _ => ErrorKind::Other,
     }
 }
 
@@ -284,9 +229,8 @@ fn classify_frame(mut frame: Vec<u8>) -> Option<Inbound> {
 async fn run_driver<W: AsyncWrite + Unpin>(mut writer: W, requests: mpsc::Receiver<Outbound>, inbound: mpsc::Receiver<Inbound>) {
     drive_requests(&mut writer, requests, inbound).await;
     // Best-effort end-of-stream signal for the rare case this loop exits on
-    // its own (the outbound channel closing) rather than through
-    // `TaskGuard` aborting it; the abort path skips this and drops the
-    // writer directly.
+    // its own (the outbound channel closing) rather than through an abort,
+    // which skips this and drops the writer directly.
     let _ = tokio::io::AsyncWriteExt::shutdown(&mut writer).await;
 }
 
@@ -418,30 +362,16 @@ mod tests {
         assert_eq!(allocate_request_id(&mut wrapped, occupied), RequestId(1));
     }
 
+    #[tokio::test]
+    async fn missing_port_not_found() {
+        assert!(matches!(open_serial_stream("hyphos-missing-port").await, Err(Error::DeviceNotFound)));
+    }
+
     #[test]
-    fn exclusive_open_locale() {
-        let windows_access_denied = tokio_serial::Error::new(tokio_serial::ErrorKind::NoDevice, "Access is denied.");
-        assert!(is_exclusive_open_race(&windows_access_denied));
-
-        // A non-English Windows install renders the same `ERROR_ACCESS_DENIED`
-        // through a localized message; matching on `kind()` is what actually
-        // catches this, not the (here, Italian) text.
-        let windows_access_denied_localized = tokio_serial::Error::new(tokio_serial::ErrorKind::NoDevice, "Accesso negato.");
-        assert!(is_exclusive_open_race(&windows_access_denied_localized));
-
-        let unix_permission_denied =
-            tokio_serial::Error::new(tokio_serial::ErrorKind::Io(std::io::ErrorKind::PermissionDenied), "Permission denied (os error 13)");
-        assert!(is_exclusive_open_race(&unix_permission_denied));
-
-        // Windows folds a plain missing device into the very same `NoDevice`
-        // kind as `ERROR_ACCESS_DENIED` -- there is no locale-independent way
-        // to tell them apart, so this is retried too. The accepted price is a
-        // few hundred milliseconds before the correct error surfaces, not a
-        // hang; see `is_exclusive_open_race`'s doc comment.
-        let windows_missing = tokio_serial::Error::new(tokio_serial::ErrorKind::NoDevice, "The system cannot find the file specified.");
-        assert!(is_exclusive_open_race(&windows_missing));
-
-        let unrelated_failure = tokio_serial::Error::new(tokio_serial::ErrorKind::InvalidInput, "invalid baud rate");
-        assert!(!is_exclusive_open_race(&unrelated_failure));
+    fn open_failures_by_kind() {
+        let denied = tokio_serial::Error::new(tokio_serial::ErrorKind::Io(ErrorKind::PermissionDenied), "Permesso negato");
+        assert_eq!(open_failure("port", &denied), ErrorKind::PermissionDenied);
+        let invalid = tokio_serial::Error::new(tokio_serial::ErrorKind::InvalidInput, "permission denied");
+        assert_eq!(open_failure("port", &invalid), ErrorKind::Other);
     }
 }

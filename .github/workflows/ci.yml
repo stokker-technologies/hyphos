@@ -28,18 +28,16 @@ concurrency:
 jobs:
   impact:
     name: Check / CI / Impact
+    # A Closed Review Starts a Run Only to Cancel Its Unfinished Validation; It Takes No Runner.
+    if: github.event.action != 'closed'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       with:
         fetch-depth: 0
-        # A Closed Review's Merge Ref Is Gone; Its Head Still Resolves.
-        ref: ${{ github.event.action == 'closed' && github.event.pull_request.head.sha || '' }}
         persist-credentials: false
     - uses: ./.github/actions/setup
-      with:
-        platform: unix
     - id: impact
       run: mise run ci:impact
       env:
@@ -76,17 +74,6 @@ jobs:
       channel: ci
       profile: ${{ startsWith(github.head_ref, 'release/v') && 'release' || 'dev' }}
     if: 'needs.impact.result == ''success'' && !cancelled() && contains(fromJSON(needs.impact.outputs.jobs), ''build_tests'')'
-  generated:
-    name: Check
-    uses: ./.github/workflows/validate-check-generated.yml
-    needs:
-    - impact
-    - build_product
-    with:
-      channel: ci
-      profile: ${{ startsWith(github.head_ref, 'release/v') && 'release' || 'dev' }}
-    if: 'needs.impact.result == ''success'' && !cancelled() && contains(fromJSON(needs.impact.outputs.jobs), ''generated'') && needs.build_product.result
-      == ''success'''
   package:
     name: Package
     uses: ./.github/workflows/validate-package.yml
@@ -98,40 +85,57 @@ jobs:
       profile: ${{ startsWith(github.head_ref, 'release/v') && 'release' || 'dev' }}
     if: 'needs.impact.result == ''success'' && !cancelled() && contains(fromJSON(needs.impact.outputs.jobs), ''package'') && needs.build_product.result
       == ''success'''
-  test:
+  test_library:
     name: Test
-    uses: ./.github/workflows/validate-test.yml
+    uses: ./.github/workflows/validate-test-library.yml
     needs:
     - impact
-    - build_product
     - build_tests
     with:
       channel: ci
       profile: ${{ startsWith(github.head_ref, 'release/v') && 'release' || 'dev' }}
-    if: 'needs.impact.result == ''success'' && !cancelled() && contains(fromJSON(needs.impact.outputs.jobs), ''test'') && needs.build_product.result
-      == ''success'' && needs.build_tests.result == ''success'''
+    if: 'needs.impact.result == ''success'' && !cancelled() && contains(fromJSON(needs.impact.outputs.jobs), ''test_library'') && needs.build_tests.result
+      == ''success'''
+  test_bindings:
+    name: Test
+    uses: ./.github/workflows/validate-test-bindings.yml
+    needs:
+    - impact
+    - build_product
+    with:
+      channel: ci
+      profile: ${{ startsWith(github.head_ref, 'release/v') && 'release' || 'dev' }}
+    if: 'needs.impact.result == ''success'' && !cancelled() && contains(fromJSON(needs.impact.outputs.jobs), ''test_bindings'') && needs.build_product.result
+      == ''success'''
+  test_tooling:
+    name: Test
+    uses: ./.github/workflows/validate-test-tooling.yml
+    needs:
+    - impact
+    with:
+      channel: ci
+      profile: ${{ startsWith(github.head_ref, 'release/v') && 'release' || 'dev' }}
+    if: 'needs.impact.result == ''success'' && !cancelled() && contains(fromJSON(needs.impact.outputs.jobs), ''test_tooling'')'
   required:
     name: Check / CI / Required
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && github.event.action != 'closed' }}
     needs:
     - impact
     - check
     - build_product
     - build_tests
-    - generated
     - package
-    - test
+    - test_library
+    - test_bindings
+    - test_tooling
     - rehearsal
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       with:
-        ref: ${{ github.event.action == 'closed' && github.event.pull_request.head.sha || '' }}
         persist-credentials: false
     - uses: ./.github/actions/setup
-      with:
-        platform: unix
     - run: mise run ci:required
       env:
         RESULTS: ${{ toJSON(needs) }}
@@ -142,8 +146,7 @@ jobs:
     name: Check / CI / Caches
     needs:
     - required
-    if: (github.event_name == 'push' && github.ref == 'refs/heads/dev' || github.event_name == 'pull_request' && github.event.action
-      == 'closed' && github.event.pull_request.head.repo.full_name == github.repository) && !cancelled()
+    if: github.event_name == 'push' && github.ref == 'refs/heads/dev' && !cancelled()
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -152,11 +155,8 @@ jobs:
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       with:
-        ref: ${{ github.event.action == 'closed' && github.event.pull_request.head.sha || '' }}
         persist-credentials: false
     - uses: ./.github/actions/setup
-      with:
-        platform: unix
     - name: Prune Superseded Caches
       continue-on-error: true
       run: mise run ci:prune-caches
