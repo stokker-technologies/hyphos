@@ -48,7 +48,7 @@ use crate::{
 };
 use hyphos_protocol::{
     call::{Call, CallError},
-    contract::{Fingerprint, Key, Operation, OperationCall, Payload, decode_payload},
+    contract::{Operation, OperationCall, Payload, decode_payload},
     descriptor::{DescriptorChunk, fingerprint as descriptor_fingerprint},
     gateway, gpio, node, wire,
 };
@@ -60,6 +60,8 @@ const UNREACHABLE_PATIENCE: Duration = Duration::from_secs(30);
 const ROSTER_SILENCE_CHECK_INTERVAL: Duration = Duration::from_secs(5);
 const UNREACHABLE_SILENCE_S: u16 = 12;
 const PROBE_TIMEOUT: Duration = Duration::from_secs(2);
+// Far above any real descriptor; a longer claim is a corrupt or hostile answer, refused before it is allocated or read.
+const MAX_DESCRIPTOR_BYTES: u32 = 64 * 1024;
 
 /* === Macros === */
 
@@ -304,12 +306,11 @@ impl NodeHandle {
         Ok(catalog)
     }
 
-    /// Calls operation `O` with its typed request; the node's catalog resolves its identifier.
+    /// Calls operation `O` with its typed request and waits for its invocation to complete.
     ///
     /// ```ignore
     /// node.call::<motion::Stop>(&motion::Stop { lane }).await?;
     /// ```
-    /// Calls operation `O` and waits for its invocation to complete.
     pub async fn call<O: Operation>(&self, request: &O::Request) -> Result<O::Response> {
         self.start::<O>(request).await?.response::<O::Response>().await
     }
@@ -317,12 +318,25 @@ impl NodeHandle {
     /// Calls operation `O` and returns its invocation, completed already when the handler finished at once.
     pub async fn start<O: Operation>(&self, request: &O::Request) -> Result<Invocation> {
         let definition = O::DEFINITION;
-        let response = self
-            .send_operation(definition.metadata.identifier, definition.key, definition.fingerprint, |operation| {
-                OperationCall::new::<O>(operation, request).map_err(Error::from)
-            })
-            .await?;
-        self.started(response)
+        let missing = || self.missing(definition.metadata.identifier);
+        self.send_operation(
+            &self.catalog,
+            || self.catalog(),
+            |catalog| {
+                let (operation, device) = catalog.operation(definition.key).ok_or_else(missing)?;
+                if device != definition.fingerprint {
+                    return Err(Error::OperationMismatch {
+                        node: self.id,
+                        operation: definition.metadata.identifier.to_owned(),
+                        host: definition.fingerprint,
+                        device,
+                    });
+                }
+                Ok((OperationCall::new::<O>(operation, request)?, ()))
+            },
+        )
+        .await
+        .map(|(invocation, ())| invocation)
     }
 
     /// The node's descriptor: its metadata, lanes, peripherals, operations and events.
@@ -344,13 +358,13 @@ impl NodeHandle {
 
     /// Reads the rest of a descriptor whose first window is `first`, checking it against the fingerprint.
     async fn read_descriptor(&self, first: DescriptorChunk) -> Result<NodeDescriptor> {
-        let total = usize::try_from(first.total).map_err(|_| Error::UnexpectedResponse)?;
-        let mut bytes = Vec::with_capacity(total);
+        if first.total > MAX_DESCRIPTOR_BYTES {
+            return Err(Error::UnexpectedResponse);
+        }
+        let mut bytes = Vec::new();
         let mut chunk = first.clone();
         loop {
-            if chunk.fingerprint != first.fingerprint
-                || chunk.total != first.total
-                || usize::try_from(chunk.offset).ok() != Some(bytes.len())
+            if chunk.fingerprint != first.fingerprint || chunk.total != first.total || u32::try_from(bytes.len()).ok() != Some(chunk.offset)
             {
                 // The node was reflashed while it was read; the next call reads it afresh.
                 return Err(Error::UnexpectedResponse);
@@ -359,7 +373,7 @@ impl NodeHandle {
             let Some(offset) = chunk.next() else { break };
             chunk = self.request(node::ReadDescriptor { offset, length: 0 }).await?;
         }
-        if bytes.len() != total || descriptor_fingerprint(&bytes) != first.fingerprint {
+        if u32::try_from(bytes.len()).ok() != Some(first.total) || descriptor_fingerprint(&bytes) != first.fingerprint {
             return Err(Error::UnexpectedResponse);
         }
         NodeDescriptor::decode(&bytes)
@@ -380,38 +394,55 @@ impl NodeHandle {
     }
 
     async fn start_described(&self, identifier: &str, body: &serde_json::Value) -> Result<(Invocation, OperationDescriptor)> {
+        self.send_operation(
+            &self.descriptor,
+            || self.descriptor(),
+            |descriptor| {
+                let (operation, described) = descriptor.operation(identifier).ok_or_else(|| self.missing(identifier))?;
+                let encoded = described.encode(body)?;
+                let call = OperationCall {
+                    operation,
+                    check: described.fingerprint().check(),
+                    admission: described.admission(),
+                    payload: Payload::from_slice(&encoded).map_err(|_| Error::InvalidArgument("the operation body exceeds one packet"))?,
+                };
+                Ok((call, described.clone()))
+            },
+        )
+        .await
+    }
+
+    /// Sends the call `prepare` builds from the node's cached contract, its catalog or its descriptor, and starts its
+    /// invocation.
+    ///
+    /// The node may have been reflashed since the contract was cached, so one that does not fit is fetched afresh and
+    /// tried once more; a contract just fetched is final.
+    async fn send_operation<S: Clone, T, F: Future<Output = Result<S>>>(
+        &self, cache: &Mutex<Option<S>>, fetch: impl Fn() -> F, prepare: impl Fn(&S) -> Result<(OperationCall, T)>,
+    ) -> Result<(Invocation, T)> {
         // An operation call may take the node's lease, so dropping this handle's last clone releases it.
         self.lease.used.store(true, Ordering::Relaxed);
-        // One retry with a fresh descriptor: the node may have been reflashed since it was read.
-        for refreshed in [false, true] {
-            let cached = if refreshed { None } else { self.descriptor.lock().unwrap_or_else(PoisonError::into_inner).clone() };
-            let descriptor = match cached {
-                Some(descriptor) => descriptor,
-                None => self.descriptor().await?,
-            };
-            let Some((operation, described)) = descriptor.operation(identifier) else {
-                if refreshed {
-                    return Err(Error::OperationMissing {
-                        node: self.id,
-                        operation: identifier.to_owned(),
-                    });
-                }
-                continue;
-            };
-            let encoded = described.encode(body)?;
-            let call = OperationCall {
-                operation,
-                check: described.fingerprint().check(),
-                admission: described.admission(),
-                payload: Payload::from_slice(&encoded).map_err(|_| Error::InvalidArgument("the operation body exceeds one packet"))?,
-            };
-            let response = self.call_extended(Raw(call.into()), false).await?;
-            if !refreshed && response == wire::Response::Error(hyphos_protocol::error::Error::UnknownOperation) {
-                continue;
+        let cached = cache.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        if let Some(contract) = cached {
+            match prepare(&contract) {
+                Ok((call, context)) => match self.request(Raw(call.into())).await? {
+                    wire::Response::Error(hyphos_protocol::error::Error::UnknownOperation) => {}
+                    response => return Ok((self.started(response)?, context)),
+                },
+                Err(Error::OperationMissing { .. } | Error::OperationMismatch { .. } | Error::Payload(_)) => {}
+                Err(error) => return Err(error),
             }
-            return Ok((self.started(response)?, described.clone()));
         }
-        unreachable!("the refreshed attempt always returns")
+        let (call, context) = prepare(&fetch().await?)?;
+        let response = self.request(Raw(call.into())).await?;
+        Ok((self.started(response)?, context))
+    }
+
+    fn missing(&self, identifier: &str) -> Error {
+        Error::OperationMissing {
+            node: self.id,
+            operation: identifier.to_owned(),
+        }
     }
 
     fn started(&self, response: wire::Response) -> Result<Invocation> {
@@ -424,42 +455,6 @@ impl NodeHandle {
             wire::Response::Error(error) => Err(error.into()),
             _ => Err(Error::UnexpectedResponse),
         }
-    }
-
-    async fn send_operation(
-        &self, identifier: &str, key: Key, fingerprint: Fingerprint, encode: impl Fn(u8) -> Result<OperationCall>,
-    ) -> Result<wire::Response> {
-        // An operation call may take the node's lease, so dropping this handle's last clone releases it.
-        self.lease.used.store(true, Ordering::Relaxed);
-        // One retry with a fresh catalog: the node may have been reflashed with other operations since it was cached.
-        for refreshed in [false, true] {
-            let cached = if refreshed { None } else { self.catalog.lock().unwrap_or_else(PoisonError::into_inner).clone() };
-            let catalog = match cached {
-                Some(catalog) => catalog,
-                None => self.catalog().await?,
-            };
-            let (operation, device) = catalog.operation(key).ok_or_else(|| Error::OperationMissing {
-                node: self.id,
-                operation: identifier.to_owned(),
-            })?;
-            if device != fingerprint {
-                if refreshed {
-                    return Err(Error::OperationMismatch {
-                        node: self.id,
-                        operation: identifier.to_owned(),
-                        host: fingerprint,
-                        device,
-                    });
-                }
-                continue;
-            }
-            let response = self.call_extended(Raw(encode(operation)?.into()), false).await?;
-            if !refreshed && response == wire::Response::Error(hyphos_protocol::error::Error::UnknownOperation) {
-                continue;
-            }
-            return Ok(response);
-        }
-        unreachable!("the refreshed attempt always returns")
     }
 
     pub async fn status(&self) -> Result<NodeStatus> {

@@ -248,13 +248,16 @@ later. Typed calls resolve the operation's per-node identifier through
 `operation` and `start_operation` need nothing registered: they encode the
 JSON body against the node's own `NodeDescriptor`, which
 `node.descriptor()` reads chunk by chunk and caches in the process by
-fingerprint, so a second node running the same build costs one read. A call
-the node refuses as unknown refreshes the descriptor once, for a node
-reflashed since it was read; an identifier the node does not serve is
-`OperationMissing`. `NodeDescriptor::to_json` exports a descriptor for
+fingerprint, so a second node running the same build costs one read. An
+identifier the node does not serve is `OperationMissing`. `NodeDescriptor::to_json` exports a descriptor for
 offline tools (`hyphos descriptor --output node.json` on the CLI), and
 `OperationDescriptor::of::<O>()` builds one operation's entry from firmware
 sources.
+
+Both kinds of call recover from a reflash the same way: when the cached
+catalog or descriptor does not fit the call, or the node refuses it as
+unknown, the host reads it again and tries once more. One that was already read
+for that same call is not read twice.
 
 ## Python Host API
 
