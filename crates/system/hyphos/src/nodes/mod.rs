@@ -87,16 +87,28 @@ impl ConnectedNode {
 
 /* === Public Functions === */
 
+/// Every attached node that answers, in ID order, each probed at the same time.
+///
+/// A device that does not answer is logged and left out; the call fails only when none of the attached devices answers.
 pub async fn discover() -> Result<Vec<DiscoveredNode>> {
     let mut nodes = Vec::new();
-    for device in crate::usb_devices()? {
-        let node = NodeHandle::connect(DeviceSelector::Port(device.port.clone())).await?;
-        let description = node.describe().await;
-        node.close().await;
-        let info = description?.info;
-        nodes.push(DiscoveredNode { info, port: device.port });
+    let mut failure = None;
+    for (device, outcome) in NodeHandle::probe_all(crate::usb_devices()?).await {
+        match outcome {
+            Ok((node, description)) => {
+                node.close().await;
+                nodes.push(DiscoveredNode {
+                    info: description.info,
+                    port: device.port,
+                });
+            }
+            Err(error) => failure = failure.or(Some(error)),
+        }
     }
-    Ok(nodes)
+    match failure {
+        Some(error) if nodes.is_empty() => Err(error),
+        _ => Ok(nodes),
+    }
 }
 
 /// The connected nodes whose metadata identifier, such as `hyphos.gateway`, is `identifier`.

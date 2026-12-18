@@ -201,7 +201,9 @@ assert!(snapshot.cleanup_error.is_none());
 let status = sidecar.status().await?;
 ```
 
-`discover()` enumerates and handshakes all attached Hyphos USB devices;
+`discover()` enumerates and handshakes all attached Hyphos USB devices at once,
+giving each two seconds to describe itself. A device that does not answer is logged and left out;
+the call fails only when none answers.
 `discover_identifier(kinds::GATEWAY)` filters by the node identifier the firmware reports.
 Opening a discovered entry rechecks both its device ID and identifier.
 `NodeHandle::connect` and `GatewayNode::connect` accept a `DeviceSelector` for
@@ -246,13 +248,16 @@ later. Typed calls resolve the operation's per-node identifier through
 `operation` and `start_operation` need nothing registered: they encode the
 JSON body against the node's own `NodeDescriptor`, which
 `node.descriptor()` reads chunk by chunk and caches in the process by
-fingerprint, so a second node running the same build costs one read. A call
-the node refuses as unknown refreshes the descriptor once, for a node
-reflashed since it was read; an identifier the node does not serve is
-`OperationMissing`. `NodeDescriptor::to_json` exports a descriptor for
+fingerprint, so a second node running the same build costs one read. An
+identifier the node does not serve is `OperationMissing`. `NodeDescriptor::to_json` exports a descriptor for
 offline tools (`hyphos descriptor --output node.json` on the CLI), and
 `OperationDescriptor::of::<O>()` builds one operation's entry from firmware
 sources.
+
+Both kinds of call recover from a reflash the same way: when the cached
+catalog or descriptor does not fit the call, or the node refuses it as
+unknown, the host reads it again and tries once more. One that was already read
+for that same call is not read twice.
 
 ## Python Host API
 
@@ -483,5 +488,5 @@ the selected node's USB BOOTSEL mode.
 Connection requests include queueing, USB writing and response waiting in their existing deadline.
 A stalled or partially written USB frame terminates the driver and its reader, releasing the transport; reconnect before issuing another command.
 GPIO writes and pulses are never replayed automatically after an uncertain acknowledgement.
-Host `tracing` events report the node, request type, remote route, deadline and failure; gateway probe events also name the USB port.
+Host `tracing` events report the node, request type, remote route, deadline and failure; failed discovery probes name the USB port instead.
 The application owns subscriber installation and capturing those messages. Serial-open errors include the port in their returned error.

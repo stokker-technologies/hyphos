@@ -46,15 +46,7 @@ jobs:
     - id: setup
       uses: ./.github/actions/setup
       with:
-        platform: ${{ runner.os == 'Windows' && 'windows' || 'unix' }}
-        caches: '{"mise": {"key": "hyphos-v1-mise-${{ runner.os }}-${{ runner.arch }}-<RUNNER_IMAGE_ID>-<MISE_TOOLS_ID>-<MISE_ROOT_ID>-${{ hashFiles(''mise.lock'') }}",
-          "path": "<MISE_DATA_DIR>"}, "cargo_downloads": {"key": "hyphos-v1-cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(''Cargo.lock'')
-          }}", "path": ".cache/cargo/registry/\n.cache/cargo/git/"}, "uv": {"key": "hyphos-v1-uv-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(''uv.lock'',
-          ''mise.lock'') }}", "path": ".cache/uv/"}, "sccache": {"key": "hyphos-v1-sccache-${{ runner.os }}-${{ runner.arch }}-${{ env.PROFILE
-          }}-${{ hashFiles(''Cargo.lock'', ''mise.lock'') }}", "path": ".cache/sccache/"}}'
-        cache-backend: disk
-        cache-mode: READ_WRITE
-        bootstrap: '[]'
+        caches: true
     - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
       with:
         name: package-${{ env.PROFILE }}-rust-${{ matrix.platform }}
@@ -80,30 +72,9 @@ jobs:
     - run: mise run ${{ inputs.channel == 'stable' && 'release:verify' || 'release:verify:nightly' }}
       env:
         GH_TOKEN: ${{ github.token }}
-    - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
-      if: success() && github.ref == 'refs/heads/dev' && github.event_name != 'pull_request' && steps.setup.outputs.mise-cache-hit
-        != 'true' && steps.setup.outputs.mise-path != ''
+    - uses: ./.github/actions/save-caches
       with:
-        path: ${{ steps.setup.outputs.mise-path }}
-        key: ${{ steps.setup.outputs.mise-cache-primary-key }}
-    - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
-      if: success() && github.ref == 'refs/heads/dev' && github.event_name != 'pull_request' && steps.setup.outputs.cargo_downloads-cache-hit
-        != 'true' && steps.setup.outputs.cargo_downloads-path != ''
-      with:
-        path: ${{ steps.setup.outputs.cargo_downloads-path }}
-        key: ${{ steps.setup.outputs.cargo_downloads-cache-primary-key }}
-    - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
-      if: success() && github.ref == 'refs/heads/dev' && github.event_name != 'pull_request' && steps.setup.outputs.uv-cache-hit
-        != 'true' && steps.setup.outputs.uv-path != ''
-      with:
-        path: ${{ steps.setup.outputs.uv-path }}
-        key: ${{ steps.setup.outputs.uv-cache-primary-key }}
-    - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
-      if: success() && github.ref == 'refs/heads/dev' && github.event_name != 'pull_request' && steps.setup.outputs.sccache-cache-hit
-        != 'true' && steps.setup.outputs.sccache-path != ''
-      with:
-        path: ${{ steps.setup.outputs.sccache-path }}
-        key: ${{ steps.setup.outputs.sccache-cache-primary-key }}
+        setup: ${{ steps.setup.outputs.steps }}
     strategy:
       fail-fast: false
       matrix:
