@@ -51,7 +51,9 @@ thiserror = { version = "2.0", default-features = false }
 # Logging
 defmt = "1.0"
 defmt-rtt = { version = "1.0" }
+log = { version = "0.4", default-features = false, features = ["std"] }
 panic-probe = { version = "1.0" }
+pyo3-log = { version = "0.13" }
 tracing = { version = "0.1", default-features = false, features = ["std"] }
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt"] }
 

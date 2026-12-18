@@ -17,6 +17,7 @@ mod discovery;
 mod error;
 mod gateway;
 mod journal;
+mod logging;
 mod node;
 mod runtime;
 mod usb;
@@ -73,6 +74,7 @@ fn export_aliases(source: &Bound<'_, PyModule>, parent: &Bound<'_, PyModule>) ->
 
 #[pymodule]
 fn _native(py: Python<'_>, module: &Bound<'_, PyModule>) -> PyResult<()> {
+    logging::install(py)?;
     error::register(py, module)?;
     module.add_function(wrap_pyfunction!(discovery::discover, module)?)?;
     module.add_class::<discovery::PyNodeKind>()?;
