@@ -462,12 +462,16 @@ fn lost_frame_retried_quickly() {
 #[test]
 fn dead_node_refuses_before_host_timeout() {
     let _clock = clock();
-    let mut dead = Leaf::new(100_001);
+    let alive = Rc::new(Cell::new(true));
+    let answering = alive.clone();
+    let mut dying = Leaf::new(100_001);
     let mut healthy = Leaf::new(100_002);
     let air = Air::new(move |request, arrivals| {
         if request.destination == NodeId::BROADCAST {
-            arrivals.push_back(Arrival::packet(20, &dead.response(request)));
+            arrivals.push_back(Arrival::packet(20, &dying.response(request)));
             arrivals.push_back(Arrival::packet(60, &healthy.response(request)));
+        } else if request.destination == dying.id && answering.get() {
+            arrivals.push_back(Arrival::packet(40, &dying.response(request)));
         } else if request.destination == healthy.id {
             arrivals.push_back(Arrival::packet(40, &healthy.response(request)));
         }
@@ -479,22 +483,9 @@ fn dead_node_refuses_before_host_timeout() {
     drive(async {
         let workflow = async {
             Timer::after(Duration::from_millis(2_000)).await;
-            let started = Instant::now();
-            for id in 1..HOST_IN_FLIGHT {
-                usb_request(&host, id, NodeId(100_001), node::Status.into());
-            }
-            usb_request(&host, HOST_IN_FLIGHT, NodeId(100_002), node::Status.into());
-            for _ in 0..HOST_IN_FLIGHT {
-                let reply = host.response().await;
-                if reply.request_id == RequestId(HOST_IN_FLIGHT) {
-                    assert!(is_answer(&reply.response));
-                } else {
-                    assert_eq!(reply.response, Error::Unavailable.into());
-                }
-            }
-            assert!(started.elapsed() < HOST_TIMEOUT, "{:?}", started.elapsed());
-
-            // The whole budget on the dead node alone.
+            // It dies while healthy, so nothing has marked it yet.
+            assert!(is_answer(&usb(&host, 1, NodeId(100_001), node::Status.into()).await));
+            alive.set(false);
             let started = Instant::now();
             for id in 1..=HOST_IN_FLIGHT {
                 usb_request(&host, id, NodeId(100_001), node::Status.into());
@@ -503,6 +494,13 @@ fn dead_node_refuses_before_host_timeout() {
                 assert_eq!(host.response().await.response, Error::Unavailable.into());
             }
             assert!(started.elapsed() < HOST_TIMEOUT, "{:?}", started.elapsed());
+            // Once it has missed an exchange, a call to another node waits for one short refusal at most.
+            let started = Instant::now();
+            usb_request(&host, 1, NodeId(100_001), node::Status.into());
+            usb_request(&host, 2, NodeId(100_002), node::Status.into());
+            assert_eq!(host.response().await.response, Error::Unavailable.into());
+            assert!(is_answer(&host.response().await.response));
+            assert!(started.elapsed() < Duration::from_secs(3), "{:?}", started.elapsed());
         };
         assert!(matches!(select(background, workflow).await, Either::Second(())));
     });

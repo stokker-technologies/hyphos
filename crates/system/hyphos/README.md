@@ -425,10 +425,9 @@ the node is holding its answers. A node that missed its last exchange gets 200 m
 per attempt until it answers again, so one dead node refuses even 16 calls before
 the host's 20-second remote timeout; several nodes lost at once can exceed it.
 
-A malformed
-packet, or a request from another wire version, is discarded within the same
-receive window; unrelated packets do not restart its deadline. A radio driver
-failure ends that attempt, and the remaining attempts still run.
+A malformed packet, or a request from another wire version, is discarded within
+the same receive window; unrelated packets do not restart its deadline. A radio
+driver failure ends that attempt, and the remaining attempts still run.
 
 Retrying a read such as `Describe` is safe, within the caller's existing overall
 deadline. A new mutation call uses a new request ID: do not blindly retry an
