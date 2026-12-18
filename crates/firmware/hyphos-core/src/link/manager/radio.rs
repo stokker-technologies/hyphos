@@ -48,7 +48,6 @@ use hyphos_protocol::{
 
 const MAINTENANCE_INTERVAL_MS: u64 = 30_000;
 const INVOCATION_EVENT_POLL_INTERVAL_MS: u64 = 250;
-const RECEIVE_SLICE: Duration = Duration::from_millis(250);
 /// How long a routing node listens before it checks for host requests again, which bounds how long one waits for
 /// the radio. A window is never cut short mid-SPI, and the `SX127x` finishes a packet whose preamble it already heard.
 const ROUTING_RECEIVE_SLICE: Duration = Duration::from_millis(10);
@@ -136,7 +135,9 @@ impl Default for Routes {
 pub(super) async fn respond<L: Link, R: Node + 'static>(link: L, ports: Ports<'_, R>) -> ! {
     let mut link = Transceiver::new(link);
     loop {
-        if let Some(frame) = receive(&mut link, RECEIVE_SLICE).await {
+        // Nothing but a frame interrupts this node, so it listens without the gaps between receive windows, in which a
+        // request is lost.
+        if let Some(frame) = receive(&mut link, Duration::MAX).await {
             serve(&mut link, ports, frame).await;
         }
     }
