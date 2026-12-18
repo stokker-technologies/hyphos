@@ -510,10 +510,9 @@ impl<'a, L: Link> Radio<'a, L> {
                 if remaining == Duration::MIN {
                     break;
                 }
-                let incoming = match inner.link.receive_timeout(remaining).await {
-                    Ok(incoming) => incoming,
-                    Err(LinkError::Timeout) => break,
-                    Err(_) => return None,
+                // A failed receive ends this attempt, not the retries after it.
+                let Ok(incoming) = inner.link.receive_timeout(remaining).await else {
+                    break;
                 };
                 if incoming.destination != route.source
                     || !incoming.is_supported()
