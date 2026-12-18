@@ -56,7 +56,6 @@ VERBS = [
     "prepare",
     "review",
     "rehearse",
-    "identity",
     "tag",
     "crates",
     "publish",
@@ -64,8 +63,6 @@ VERBS = [
     "finalize",
     "verify",
     "verify-nightly",
-    "guard",
-    "assets",
 ]
 
 # release.run's Exit Status When Nothing Warrants A Release, So Refreshing The Standing Review Skips Instead Of Failing.
@@ -103,41 +100,25 @@ def native_target(settings: dict) -> str:
     return selected
 
 
-def assets(directory: Path, settings: dict, selected: str, tag: str, profile: str | None = None, *, signed: bool = False) -> list[dict]:
-    """The Declared Release Downloads Of One Target, From Its Existing Package Of The Profile."""
-    profile = policy.profile() if profile is None else profile
-    result = []
-    tools = [{**item, "kind": "tool"} for item in product.packaged(directory, profile, selected)]
-    wheel = product.wheel(directory / "target/package" / profile / selected / "python", selected, tag[1:])
-    declared = settings.get("assets", []) + tools + [{"path": wheel.relative_to(directory).as_posix(), "target": selected}]
-    for definition in declared:
-        profiles = definition.get("profiles", ["dev", "release"])
-        if (
-            not isinstance(profiles, list)
-            or not profiles
-            or any(profile not in ("dev", "release") for profile in profiles)
-            or len(set(profiles)) != len(profiles)
-        ):
-            raise policy.ToolError("release.assets.profiles must be a nonempty array of distinct dev or release values")
-        signed_only = definition.get("signed_only", False)
-        if not isinstance(signed_only, bool):
-            raise policy.ToolError("release.assets.signed_only must be a boolean")
-        if definition.get("target") != selected or profile not in profiles:
-            continue
-        if signed_only and not signed:
-            continue
-        relative = definition["path"].format(profile=profile, target=selected, product=settings["product"], version=tag[1:])
-        source = policy.inside(directory, relative)
-        name = layout.asset_name(directory, settings, definition, selected, tag, source)
-        if name is None:
-            continue
-        reserved = {SUMS, STATE, INDEX, "upload.json", ".", ".."}
-        if Path(name).name != name or name in reserved or "\\" in name or any(ord(character) < 32 for character in name):
-            raise policy.ToolError(f"invalid release asset name: {name}")
+def assets(directory: Path, settings: dict, selected: str, tag: str, profile: str) -> list[dict]:
+    """The Release Downloads Of One Target, From Its Existing Package Of The Profile."""
+    version = tag[1:]
+    wheel = product.wheel(directory / "target/package" / profile / selected / "python", selected, version)
+    declared = [
+        {key: item[key].format(profile=profile, target=selected, product=settings["product"], version=version) for key in ("name", "path")}
+        for item in settings.get("assets", [])
+        if item["target"] == selected
+    ]
+    declared += product.packaged(directory, profile, selected)
+    declared.append({"name": wheel.name, "path": wheel.relative_to(directory).as_posix()})
+    reserved = {SUMS, STATE, INDEX, "upload.json"}
+    for item in declared:
+        if item["name"] in reserved or re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9_.-]*", item["name"]) is None:
+            raise policy.ToolError(f"invalid release asset name: {item['name']}")
+        source = policy.inside(directory, item["path"])
         if not source.is_file() or source.is_symlink():
             raise policy.ToolError(f"missing regular release asset: {source}")
-        result.append({"name": name, "path": relative, "target": selected})
-    return result
+    return declared
 
 
 def stage(
@@ -147,7 +128,6 @@ def stage(
     targets: list[str],
     profile: str | None = None,
     *,
-    signed: bool = False,
     release_notes: str | None = None,
     channel: str = "stable",
 ) -> list[dict]:
@@ -164,10 +144,9 @@ def stage(
     shared = root / SHARED
     shared.mkdir(parents=True)
     files = []
-    plugins = layout.plugins(directory, settings, tag, targets, profile)
     with temporary.directory() as inventories:
         # Notices cover every shipped ABI: each host target's executables and wheels, and the firmware's.
-        triples = [layout.triple(directory, settings, selected) for selected in targets]
+        triples = [layout.triple(directory, selected) for selected in targets]
         triples += sorted({FIRMWARE_TRIPLE} - set(triples))
         compliance.generate(directory, settings["product"], triples, inventories)
         for selected in targets:
@@ -175,8 +154,7 @@ def stage(
             if selected == paths.target():
                 product.verify(directory, profile, selected)
             (root / selected).mkdir(parents=True)
-            declared = assets(directory, settings, selected, tag, profile, signed=signed)
-            for asset in declared:
+            for asset in assets(directory, settings, selected, tag, profile):
                 # Downloads publish side by side, so a name must be unique across every target.
                 if any(item["name"].casefold() == asset["name"].casefold() for item in files):
                     raise policy.ToolError(f"release download names collide across targets: {asset['name']}")
@@ -185,11 +163,6 @@ def stage(
                 if destination.name.startswith(f"{settings['product']}-cli-"):
                     compliance.archive(inventories, destination)
                 files.append(_describe(root, destination))
-        for destination in layout.plugin_archives(directory, root, plugins):
-            compliance.archive(inventories, destination)
-            if any(item["name"].casefold() == destination.name.casefold() for item in files):
-                raise policy.ToolError(f"release download names collide across targets: {destination.name}")
-            files.append(_describe(root, destination))
         bundle = shared / f"{settings['product']}-compliance-{tag[1:]}.zip"
         compliance.package(inventories, bundle)
         files.append(_describe(root, bundle))
@@ -204,8 +177,6 @@ def stage(
         sums="".join(f"{item['sha256']}  {item['name']}\n" for item in files),
     )
     document = {"notes": content, "pub_date": manifest["pub_date"], "downloads": manifest}
-    if plugins:
-        document["plugins"] = layout.plugin_feed(settings, tag, plugins)
     policy.write_json(shared / INDEX, document)
     files.append(_describe(root, shared / INDEX))
     (shared / SUMS).write_text("".join(f"{item['sha256']}  {item['name']}\n" for item in files), encoding="utf-8")
@@ -335,7 +306,7 @@ def publish(directory: Path, settings: dict) -> None:
     if not targets:
         raise policy.ToolError("release.targets must declare the required OS/architecture targets")
     root = _root(directory)
-    stage(directory, settings, tag, targets, signed=True)
+    stage(directory, settings, tag, targets)
     files = layout.uploads(directory, staged=True)
     state = {"sha": sha, "tag": tag, "name": tag, "files": {}}
     release = registry.draft(settings, tag, sha, notes(directory, tag, tagged=True))
@@ -348,7 +319,7 @@ def publish(directory: Path, settings: dict) -> None:
 
 
 def finalize(directory: Path, settings: dict) -> None:
-    """Verify Every Manifest Download And Signature Before Making The Release Visible."""
+    """Verify Every Manifest Download Before Making The Release Visible."""
     root = _root(directory)
     state = json.loads((root / SHARED / STATE).read_text(encoding="utf-8"))
     if state.get("sha") != _revision(directory) or state.get("tag") != release_tag(directory):
@@ -361,7 +332,6 @@ def finalize(directory: Path, settings: dict) -> None:
     with temporary.directory() as downloads:
         for item in state["files"].values():
             (downloads / item["name"]).write_bytes(registry.verify_download(settings, item["endpoint"], item))
-        registry.verify_signatures(directory, settings, downloads, list(inventory))
     if registry.remote_tag(settings, state["tag"]) != state["sha"]:
         raise policy.ToolError("the release tag is absent or identifies another revision")
     current = registry.document(settings, f"releases/{state['release_id']}")
@@ -377,7 +347,7 @@ def finalize(directory: Path, settings: dict) -> None:
 
 
 def verify(directory: Path, settings: dict, *, tag: str | None = None) -> None:
-    """After Publication: Download Every Published Asset, Match SHA256SUMS And Signatures, Install On This Platform."""
+    """After Publication: Download Every Published Asset, Match SHA256SUMS, Install On This Platform."""
     tag = release_tag(directory) if tag is None else tag
     sha = _revision(directory)
     if registry.remote_tag(settings, tag) != sha:
@@ -395,7 +365,6 @@ def verify(directory: Path, settings: dict, *, tag: str | None = None) -> None:
             data = registry.verify_download(settings, downloads[name], item)
             policy.inside(root, name).write_bytes(data)
         _checksums(root / SUMS, inventory)
-        registry.verify_signatures(directory, settings, root, list(inventory))
         native = native_target(settings)
         product.installed(directory, {**settings, "tag": tag}, root, native)
     policy.write_json(directory / "target/state/release-publication.json", {"sha": sha, "tag": tag, "verified": True})
@@ -471,30 +440,6 @@ def rehearse(directory: Path, settings: dict, *, target: str | None = None, prof
     print(f"release rehearsal passed using staged {profile}-profile packages on the {channel} channel")
 
 
-def identity(directory: Path, settings: dict) -> None:
-    """Print The OIDC Identity Registries See And The Trusted Publisher Values That Match It."""
-    url = os.environ.get("ACTIONS_ID_TOKEN_REQUEST_URL")
-    request = os.environ.get("ACTIONS_ID_TOKEN_REQUEST_TOKEN")
-    if not url or not request:
-        print("note: no GitHub OIDC token is available to this job; grant id-token: write to diagnose Trusted Publishing")
-        return
-    claims = registry.oidc_claims(url, request)
-    repository = claims.get("repository", "")
-    environment = claims.get("environment") or "(none)"
-    caller = registry.workflow_filename(claims.get("workflow_ref", ""))
-    called = registry.workflow_filename(claims.get("job_workflow_ref") or claims.get("workflow_ref", ""))
-    # Crates Use The Release Caller; PyPI Uses The Reusable Publication Workflow.
-    print(
-        f"crates.io Trusted Publisher: repository {repository}, workflow {caller}, environment {environment} (workflow_ref {claims.get('workflow_ref')})"
-    )
-    print(
-        f"PyPI Trusted Publisher: repository {repository}, workflow {called}, environment {environment} (job_workflow_ref {claims.get('job_workflow_ref')})"
-    )
-    for registry_name, actual, expected in [("crates.io", caller, RELEASE_WORKFLOW), ("PyPI", called, "publish.yml")]:
-        if actual != expected:
-            print(f"warning: {registry_name} sees workflow {actual}, but the rendered guidance names {expected}")
-
-
 def main(arguments: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("verb", choices=VERBS)
@@ -529,7 +474,6 @@ def run(directory: Path, verb: str, *, target: str | None = None, profile: str |
         "prepare": prepare,
         "review": review,
         "rehearse": lambda directory, settings: rehearse(directory, settings, target=target, profile=profile or "release", channel=channel),
-        "identity": identity,
         "tag": tag,
         "crates": crates,
         "publish": publish,
@@ -537,10 +481,6 @@ def run(directory: Path, verb: str, *, target: str | None = None, profile: str |
         "finalize": finalize,
         "verify": verify,
         "verify-nightly": lambda directory, settings: verify(directory, settings, tag="nightly"),
-        "guard": lambda directory, settings: registry.require_tag(directory, release_tag(directory)),
-        "assets": lambda directory, settings: print(
-            json.dumps(assets(directory, settings, native_target(settings), release_tag(directory), signed=True), indent=2)
-        ),
     }
     operations[verb](directory, settings)
 

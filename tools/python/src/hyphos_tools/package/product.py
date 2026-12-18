@@ -13,7 +13,6 @@
 
 # Standard Library Imports
 import argparse
-import hashlib
 import io
 import os
 import platform
@@ -93,14 +92,6 @@ def definitions(directory: Path, profile: str, target: str) -> list[dict]:
         archive = ".zip" if extension else ".tar.gz"
         name = f"{item['name']}-{version}-{triple}{archive}"
         result.append({**item, "language": "rust", "output": name, "triple": triple, "binary": item["command"] + extension})
-    for item in config.get("package", {}).get("bundles", []):
-        if profile in item["profiles"] and target in item["targets"]:
-            fields = [item["name"], *(entry[key] for entry in item["inputs"] for key in ("path", "destination"))]
-            if any("{version}" in field for field in fields) and (
-                not isinstance(version, str) or re.fullmatch(r"[A-Za-z0-9_.-]+", version) is None or version in {".", ".."}
-            ):
-                raise policy.ToolError("versioned bundles require a safe version.value")
-            result.append({**item, "output": item["name"].format(version=version, target=target)})
     names = [item["output"].casefold() for item in result]
     if len(names) != len(set(names)):
         raise policy.ToolError("package output names collide")
@@ -112,12 +103,12 @@ def definitions(directory: Path, profile: str, target: str) -> list[dict]:
 
 
 def packaged(directory: Path, profile: str, target: str) -> list[dict]:
-    """Only Explicitly Shipped Tools Enter The Release; Bundles Need release.assets."""
+    """Only Explicitly Shipped Tools Enter The Release."""
     root = paths.output(directory, "package", profile, target)
     result = [
         {"target": target, "path": (root / item["language"] / item["output"]).relative_to(directory).as_posix(), "name": item["output"]}
         for item in definitions(directory, profile, target)
-        if "triple" in item and item["release"]
+        if item["release"]
     ]
     return result
 
@@ -147,7 +138,7 @@ def verify(directory: Path, profile: str, target: str, root: Path | None = None)
     """Execute Packaged Native Bytes In An Isolated Installation Directory."""
     for item in definitions(directory, profile, target):
         # Staged release downloads hold only the executables that ship.
-        if "triple" not in item or root is not None and not item["release"]:
+        if root is not None and not item["release"]:
             continue
         source = (root / item["output"]) if root else paths.output(directory, "package", profile, target) / "rust" / item["output"]
         if not source.is_file() or source.is_symlink():
@@ -168,70 +159,38 @@ def verify(directory: Path, profile: str, target: str, root: Path | None = None)
 
 
 def installed(directory: Path, settings: dict, root: Path, target: str) -> None:
-    """Install From Published Assets And Prove No Source Or Third-Party Fallback."""
+    """Install Every Shipped Executable Through mise From The Published Assets And Compare Its Exact Bytes."""
+    version = settings["tag"].removeprefix("v")
+    environment = {name: value for name, value in os.environ.items() if name != "MISE_ENABLE_TOOLS"}
     for item in definitions(directory, "release", target):
-        if not item.get("installers"):
+        if not item["release"]:
             continue
-        version = settings["tag"].removeprefix("v")
-        repository = settings["repository"]
-        for installer in item["installers"]:
-            with temporary.directory() as install:
-                if installer == "mise":
-                    tool = f"github:{repository}[asset_pattern={item['output']},bin={item['binary']}]@{version}"
-                    environment = os.environ.copy()
-                    environment.pop("MISE_ENABLE_TOOLS", None)
-                    subprocess.run(
-                        ["mise", "install-into", tool, str(install)],
-                        stdin=sys.stdin,
-                        stdout=sys.stdout,
-                        stderr=sys.stderr,
-                        creationflags=spawn_flags(),
-                        cwd=install.parent,
-                        env=environment,
-                        check=True,
-                    )
-                    matches = list(install.rglob(item["binary"]))
-                else:
-                    command = [
-                        "cargo",
-                        "binstall",
-                        item["package"],
-                        "--version",
-                        "=" + version,
-                        "--target",
-                        item["triple"],
-                        "--root",
-                        str(install),
-                        "--no-confirm",
-                        "--disable-strategies",
-                        "quick-install,compile",
-                        "--strategies",
-                        "crate-meta-data",
-                    ]
-                    subprocess.run(
-                        command,
-                        stdin=sys.stdin,
-                        stdout=sys.stdout,
-                        stderr=sys.stderr,
-                        creationflags=spawn_flags(),
-                        cwd=install,
-                        check=True,
-                    )
-                    matches = [install / "bin" / item["binary"]]
-                if len(matches) != 1 or not matches[0].is_file():
-                    raise policy.ToolError(f"{installer} did not install the declared executable")
-                expected = hashlib.sha256(binary_bytes(root / item["output"], item["binary"])).digest()
-                if hashlib.sha256(matches[0].read_bytes()).digest() != expected:
-                    raise policy.ToolError(f"{installer} did not install the exact published asset")
-                subprocess.run(
-                    [str(matches[0]), *item["verify"]],
-                    stdin=sys.stdin,
-                    stdout=sys.stdout,
-                    stderr=sys.stderr,
-                    creationflags=spawn_flags(),
-                    cwd=install,
-                    check=True,
-                )
+        tool = f"github:{settings['repository']}[asset_pattern={item['output']},bin={item['binary']}]@{version}"
+        with temporary.directory() as install:
+            subprocess.run(
+                ["mise", "install-into", tool, str(install)],
+                stdin=sys.stdin,
+                stdout=sys.stdout,
+                stderr=sys.stderr,
+                creationflags=spawn_flags(),
+                cwd=install.parent,
+                env=environment,
+                check=True,
+            )
+            matches = list(install.rglob(item["binary"]))
+            if len(matches) != 1 or not matches[0].is_file():
+                raise policy.ToolError("mise did not install the declared executable")
+            if matches[0].read_bytes() != binary_bytes(root / item["output"], item["binary"]):
+                raise policy.ToolError("mise did not install the exact published asset")
+            subprocess.run(
+                [str(matches[0]), *item["verify"]],
+                stdin=sys.stdin,
+                stdout=sys.stdout,
+                stderr=sys.stderr,
+                creationflags=spawn_flags(),
+                cwd=install,
+                check=True,
+            )
 
 
 def archive_executable(source: Path, binary: str, output: Path) -> None:
@@ -285,8 +244,7 @@ def main() -> None:
 
     with temporary.directory() as staging:
         for item in definitions(ROOT, options.profile, paths.target()):
-            if "triple" in item:
-                archive_executable(product / "bin" / item["binary"], item["binary"], staging / item["output"])
+            archive_executable(product / "bin" / item["binary"], item["binary"], staging / item["output"])
         if platform.system() == "Linux":
             if not options.firmware_converter:
                 raise ValueError("Linux firmware packaging requires the pinned converter selection")
