@@ -78,6 +78,15 @@ fn missing_explicit_error() {
     assert_eq!(output.status.code(), Some(2));
 }
 
+#[test]
+fn malformed_argument_values() {
+    for (arguments, argument) in [(["--device", "27328", "status"], "--device"), (["call", "acme.demo.echo", "{bad"], "[REQUEST]")] {
+        let output = Command::new(executable()).args(arguments).output().unwrap();
+        assert_eq!(output.status.code(), Some(2));
+        assert!(String::from_utf8_lossy(&output.stderr).contains(argument));
+    }
+}
+
 /// `call` drives a custom operation on a node simulated behind a pseudo-terminal.
 #[cfg(unix)]
 mod simulated {

@@ -33,11 +33,7 @@ mod restart;
 use clap::{Parser, Subcommand};
 
 // Local Imports
-use crate::{
-    boot::Target,
-    error::{Error, Result},
-    node_action,
-};
+use crate::{boot::Target, error::Result, node_action};
 use hyphos::node::NodeId;
 
 /* === Constants === */
@@ -56,16 +52,16 @@ pub(crate) struct Cli {
     pub(crate) env_file: Option<std::path::PathBuf>,
 
     /// The attached board with this six-digit node id; the only attached board by default.
-    #[arg(long, global = true, conflicts_with = "port")]
-    device: Option<String>,
+    #[arg(long, global = true, conflicts_with = "port", value_parser = parse_node_id)]
+    device: Option<NodeId>,
 
     /// The attached board on this serial port.
     #[arg(long, global = true, conflicts_with = "device")]
     port: Option<String>,
 
     /// The mesh node with this six-digit id, reached through the attached gateway.
-    #[arg(long, global = true)]
-    node: Option<String>,
+    #[arg(long, global = true, value_parser = parse_node_id)]
+    node: Option<NodeId>,
 
     #[command(subcommand)]
     command: Command,
@@ -115,9 +111,7 @@ enum Command {
 
 impl Cli {
     pub(crate) async fn run(self) -> Result<()> {
-        let device = self.device.as_deref().map(parse_node_id).transpose()?;
-        let node = self.node.as_deref().map(parse_node_id).transpose()?;
-        let target = Target::new(device, self.port, node);
+        let target = Target::new(self.device, self.port, self.node);
         match self.command {
             Command::Status => node_action::status(&target.connect().await?).await,
             Command::Describe => node_action::describe(&target.connect().await?).await,
@@ -141,15 +135,14 @@ impl Cli {
 
 /* === Public Functions === */
 
-pub(crate) fn parse_node_id(value: &str) -> Result<NodeId> {
-    let id = value.parse::<u32>().map(NodeId).map_err(|_| Error::InvalidNodeId(value.into()))?;
-    if value.len() != 6 || !id.is_device() {
-        return Err(Error::InvalidNodeId(value.into()));
-    }
-    Ok(id)
-}
-
 /* === Private Functions === */
+
+fn parse_node_id(value: &str) -> std::result::Result<NodeId, &'static str> {
+    match value.parse().map(NodeId) {
+        Ok(id) if value.len() == 6 && id.is_device() => Ok(id),
+        _ => Err("a node id has six digits, such as 273282"),
+    }
+}
 
 /* === Tests === */
 
