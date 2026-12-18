@@ -43,6 +43,8 @@ from . import pins
 CRATES_INDEX = "https://index.crates.io"
 RATE_INTERVAL = 600
 RATE_BUDGET = 5400
+# Cargo reports throttling only as text: "status 429 ..." for a registry error body, "got 429" for any other response.
+THROTTLED_OUTPUT = re.compile(r"\b(?:status|got) 429\b")
 RELEASE_BRANCH = "release/"
 # Transient Provider Failures Retry With Doubling Pauses; Only Idempotent Methods Retry Server Errors.
 RETRY_ATTEMPTS = 4
@@ -262,7 +264,7 @@ def request(
             if not retry or attempt == RETRY_ATTEMPTS:
                 raise policy.ToolError(f"release provider {method} failed: HTTP {error.code}: {message}") from error
             print(f"release provider {method} {endpoint}: HTTP {error.code}; retrying ({attempt}/{RETRY_ATTEMPTS})", flush=True)
-            _pause(RETRY_PAUSE_SECONDS * 2 ** (attempt - 1))
+            time.sleep(RETRY_PAUSE_SECONDS * 2 ** (attempt - 1))
     raise AssertionError("unreachable")
 
 
@@ -564,10 +566,6 @@ def remote_tag(settings: dict, tag: str) -> str | None:
 # === Private Functions === #
 
 
-def _pause(seconds: float) -> None:
-    time.sleep(seconds)
-
-
 def _publish_crates(directory: Path, packages: dict, deadline: float, *, sleep, clock) -> None:
     for name in _publication_order(packages):
         version = packages[name]["version"]
@@ -575,24 +573,34 @@ def _publish_crates(directory: Path, packages: dict, deadline: float, *, sleep, 
             print(f"{name} {version}: already published")
             continue
         while True:
-            result = subprocess.run(
-                ["cargo", "publish", "--locked", "--allow-dirty", "--package", name],
-                creationflags=spawn_flags(),
-                cwd=directory,
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                check=False,
-            )
-            output = (result.stdout or "") + (result.stderr or "")
-            if result.returncode == 0:
-                print(f"{name} {version}: published")
-                break
-            if "already exists" in output:
+            # The budget bounds every attempt too, so a hung upload cannot outlast the publication.
+            remaining = deadline - clock()
+            if remaining <= 0:
+                raise policy.ToolError(f"{name} {version}: crate publication outlasted its budget")
+            try:
+                result = subprocess.run(
+                    ["cargo", "publish", "--locked", "--allow-dirty", "--package", name],
+                    creationflags=spawn_flags(),
+                    cwd=directory,
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    timeout=remaining,
+                    check=False,
+                )
+            except subprocess.TimeoutExpired:
+                failure, output = "timed out", ""
+            else:
+                if result.returncode == 0:
+                    print(f"{name} {version}: published")
+                    break
+                failure, output = f"failed with exit code {result.returncode}", (result.stdout or "") + (result.stderr or "")
+            # Only the index decides publication: an earlier attempt or run may have landed this version.
+            if crate_published(name, version):
                 print(f"{name} {version}: already published")
                 break
-            if "429" not in output and "Too Many Requests" not in output:
-                raise policy.ToolError(f"cargo publish {name} failed with exit code {result.returncode}: {output}")
+            if THROTTLED_OUTPUT.search(output) is None:
+                raise policy.ToolError(f"cargo publish {name} {failure}: {output}")
             wait = _retry_after(output)
             if clock() + wait > deadline:
                 raise policy.ToolError(f"{name} {version}: crates.io rate limit outlasted the publication budget")
