@@ -26,7 +26,8 @@ pub(crate) use rp2040::State;
 // Third Party Imports
 
 // Local Imports
-use crate::hardware::{AUXILIARY_PINS, Auxiliary, Drive, Pull, ValidatedHardware, authorize};
+use crate::hardware::{AUXILIARY_PINS, Auxiliary, Drive, Hardware, Pull, authorize};
+use hyphos_core::peripheral::Role;
 use hyphos_protocol::node::{AuxGpioAccess, AuxGpioError, AuxGpioId, AuxGpioMode};
 
 /* === Constants === */
@@ -57,10 +58,13 @@ pub(crate) trait Pin {
 /* === Implementations === */
 
 impl<P: Pin> AuxiliaryGpio<P> {
-    pub(crate) fn new(hardware: ValidatedHardware, mut claim: impl FnMut(u8) -> P) -> Self {
+    pub(crate) fn new(hardware: &Hardware, mut claim: impl FnMut(Role) -> P) -> Self {
         let access = hardware.auxiliary_access();
-        let modes = core::array::from_fn(|index| hardware.initial(index));
-        let allocations = hardware.hardware.auxiliary_allocations();
+        let allocations = hardware.auxiliary_allocations();
+        let modes = allocations.map(|allocation| match allocation {
+            Some(Auxiliary::PushPull { initial, .. }) => initial,
+            _ => AuxGpioMode::HighImpedance,
+        });
         let pins = core::array::from_fn(|index| match access[index] {
             AuxGpioAccess::InputOnly | AuxGpioAccess::PushPull => {
                 let mut pin = claim(AUXILIARY_PINS[index]);
@@ -230,7 +234,6 @@ mod rp2040 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Auxiliary, Drive, Hardware};
     struct FakePin;
     impl Pin for FakePin {
         fn configure(&mut self, _: Drive, _: Pull) {}
@@ -238,18 +241,15 @@ mod tests {
     }
     #[test]
     fn board_grants_once() {
-        let hardware = Hardware::new()
-            .auxiliary(
-                AuxGpioId(1),
-                Auxiliary::PushPull {
-                    initial: AuxGpioMode::HighImpedance,
-                    drive: Drive::Ma2,
-                    pull: Pull::None,
-                },
-            )
-            .validate()
-            .unwrap();
-        let mut pins = AuxiliaryGpio::new(hardware, |_| FakePin);
+        let hardware = Hardware::plan(&[]).auxiliary(
+            AuxGpioId(1),
+            Auxiliary::PushPull {
+                initial: AuxGpioMode::HighImpedance,
+                drive: Drive::Ma2,
+                pull: Pull::None,
+            },
+        );
+        let mut pins = AuxiliaryGpio::new(&hardware, |_| FakePin);
         assert_eq!(pins.claim(AuxGpioId(1)), Ok(()));
         assert_eq!(pins.claim(AuxGpioId(1)), Err(AuxGpioError::Busy));
         assert_eq!(pins.claim(AuxGpioId(2)), Err(AuxGpioError::NotAllocated));
@@ -261,7 +261,7 @@ mod tests {
     }
     #[test]
     fn refused_writes_pins() {
-        use crate::wings::TftV2;
+        use crate::wings::tests::D11;
         use core::cell::Cell;
         struct Spy<'a>(&'a Cell<usize>);
         impl Pin for Spy<'_> {
@@ -271,10 +271,9 @@ mod tests {
             }
         }
         let changes = Cell::new(0);
-        let tft = TftV2 { cs: 11, ..TftV2::standard() };
-        let hardware = Hardware::new().tft(tft).auxiliary(AuxGpioId(2), Auxiliary::InputOnly).validate().unwrap();
-        let mut pins = AuxiliaryGpio::new(hardware, |physical| {
-            assert_eq!(physical, 12);
+        let hardware = Hardware::plan(&[D11]).auxiliary(AuxGpioId(2), Auxiliary::InputOnly);
+        let mut pins = AuxiliaryGpio::new(&hardware, |role| {
+            assert_eq!(role, Role::D12);
             Spy(&changes)
         });
         assert_eq!(changes.get(), 1);
@@ -291,8 +290,8 @@ mod tests {
 #[cfg(test)]
 mod pulse_tests {
     use super::*;
-    use crate::Hardware;
     use core::cell::RefCell;
+    use hyphos_core::peripheral::Level;
 
     #[derive(Default)]
     struct State {
@@ -324,14 +323,14 @@ mod pulse_tests {
                 drive: Drive::Ma12,
                 pull,
             };
-            let hardware = Hardware::new().auxiliary(AuxGpioId(1), allocation).validate().unwrap();
+            let hardware = Hardware::plan(&[]).auxiliary(AuxGpioId(1), allocation);
             let expected_idle = match pull {
-                Pull::Up => crate::hardware::Idle::PullUp,
-                Pull::Down => crate::hardware::Idle::PullDown,
-                Pull::None => crate::hardware::Idle::HighImpedance,
+                Pull::Up => Level::PullUp,
+                Pull::Down => Level::PullDown,
+                Pull::None => Level::HighImpedance,
             };
             assert_eq!(hardware.idle(11), expected_idle);
-            let mut pins = AuxiliaryGpio::new(hardware, |_| Spy(&state));
+            let mut pins = AuxiliaryGpio::new(&hardware, |_| Spy(&state));
             pins.claim(AuxGpioId(1)).unwrap();
             let (active, idle) = pins.allocation(AuxGpioId(1)).pulse_modes();
             pins.configure(AuxGpioId(1), active).unwrap();

@@ -7,7 +7,7 @@
  * ***
  */
 
-// The DC Motor + Stepper FeatherWing (Adafruit 2927): its wiring and peripheral declaration, the PCA9685 driver for its
+// The DC Motor + Stepper FeatherWing (Adafruit 2927): its peripheral declaration, the PCA9685 driver for its
 // stepper and DC ports, the portable stepper engine that runs on them, and on the RP2040 its bus device.
 
 /* === Modules === */
@@ -34,7 +34,6 @@ pub use rp2040::{MotorResources, MotorRunner, MotorUnavailable, MotorWing};
 // Third Party Imports
 
 // Local Imports
-use crate::hardware::{HardwareError, Reservation};
 use hyphos_core::peripheral::{Claim, Electrical};
 use hyphos_protocol::contract::Metadata;
 
@@ -58,9 +57,6 @@ pub const ELECTRICAL: Electrical = Electrical {
 
 /* === Structs === */
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct Motor;
-
 /// The wing as a peripheral.
 pub struct MotorFeatherWing;
 
@@ -69,22 +65,6 @@ pub struct MotorFeatherWing;
 /* === Traits === */
 
 /* === Implementations === */
-
-impl Motor {
-    #[must_use]
-    pub const fn standard() -> Self {
-        Self
-    }
-}
-
-impl Motor {
-    pub(crate) fn reserve(self, reservation: &mut Reservation) -> Result<(), HardwareError> {
-        let Self = self;
-        reservation.i2c_address(0x60)?;
-        // PCA9685 also listens to all-call by default.
-        reservation.i2c_address(0x70)
-    }
-}
 
 /* === Public Functions === */
 

@@ -10,10 +10,10 @@ side that touches pads and buses:
 | --- | --- |
 | `src/feather.rs` | The Feather itself: header pin map, `Board::start`, the pad plan that quiesces every header pad, the red LED, restart and pad parking |
 | `src/radio.rs` | The onboard RFM95: peripheral declaration, reset and interrupt lines, SPI device and LoRa link |
-| `src/wings/oled.rs` | OLED FeatherWing: wiring, declaration, SH1107 panel driver, resources |
-| `src/wings/tft_v2.rs` | TFT FeatherWing V2: wiring, declaration, ILI9341 panel and TSC2007 touch driver, resources |
-| `src/wings/motor/` | Motor FeatherWing: wiring and declaration (`mod.rs`), PCA9685 driver, stepper engine, motion planning |
-| `src/hardware.rs` | The runtime `Hardware` declaration and its validation |
+| `src/wings/oled.rs` | OLED FeatherWing: declaration, SH1107 panel driver, resources |
+| `src/wings/tft_v2.rs` | TFT FeatherWing V2: declaration, ILI9341 panel and TSC2007 touch driver, resources |
+| `src/wings/motor/` | Motor FeatherWing: declaration (`mod.rs`), PCA9685 driver, stepper engine, motion planning |
+| `src/hardware.rs` | `Hardware`: the pad plan derived from what an image's peripherals claim, plus the red LED and auxiliary GPIOs |
 | `src/auxiliary.rs` | Auxiliary GPIO allocation, authorization and pads |
 | `src/bus.rs` | Shared I2C and SPI buses and the RP2040 I2C1 baud fix |
 | `src/display/` | The status pages every screen wing shows, and their projection from node snapshots |
@@ -38,8 +38,10 @@ defines the contract; this crate implements it for the Feather:
 
 - `FeatherRp2040Rfm95` implements `Board`: each `FeatherWing` header role
   (`D5`, `SDA`, `A0`, ...) with its GPIO and capabilities, the 3.3 V logic
-  supply, and a 500 mA current budget. The radio's select, reset and interrupt
-  lines are not on the header.
+  supply, and a 500 mA current budget. The SPI and I2C pins are reserved for
+  the shared buses, which a peripheral claims as `Claim::Spi` and
+  `Claim::I2c`. The radio's select, reset and interrupt lines are not on the
+  header.
 - `LoraRadio`, `TftFeatherWing`, `OledFeatherWing` and `MotorFeatherWing`
   implement `Peripheral`: `METADATA` (a dotted identifier such as
   `adafruit.motor_featherwing`), `CLAIMS` (header pins with their safe level
@@ -48,8 +50,8 @@ defines the contract; this crate implements it for the Feather:
   the move-only resources the board hands out into the ready device, or
   reports it absent or faulted.
 - Each binary lists its peripherals in boot order as a tuple of `Required<P>`
-  and `Optional<P>` and calls
-  `peripheral::verified::<FeatherRp2040Rfm95, Peripherals>()`. The build fails
+  and `Optional<P>` and declares its hardware as a constant,
+  `const HARDWARE: Hardware = Hardware::new::<Peripherals>();`. The build fails
   on a pin claimed twice, two devices on one I2C address, a board-reserved or
   missing pin, a pin lacking a needed capability, a voltage mismatch, or more
   current than the board supplies. Boot then initializes exactly that list
@@ -62,9 +64,16 @@ defines the contract; this crate implements it for the Feather:
   whenever their peripheral is not driving them. Before a restart, after the
   lease's `finalize`, the board returns every header pad to its safe level.
 
-The runtime `Hardware` declaration below still drives the pad plan and the
-auxiliary GPIO allocation; a test checks that each wing's reservations match
-its claims.
+`CLAIMS` is the only place a wing's pins are declared: `Hardware::new` derives
+the pad plan from it, and `Board::start` takes the wing's pads by the same
+roles. An image adds what is not a peripheral to the same constant, where a
+pin that is already claimed fails the build too: `.red_led()` claims D13, and
+`.auxiliary(AuxGpioId(1), ...)` allocates an auxiliary GPIO with its initial
+mode, drive strength and pull. Idle pads are never driven, so the board
+refuses a claim whose safe level is `Low` or `High`.
+
+The built-in wings use their standard jumpers. For other wiring, change the
+roles in the wing's file.
 
 ### Built-In Images
 
@@ -87,11 +96,11 @@ impedance.
 
 ### Fixed Node Hardware
 
-Each image declares its wing through the Rust `wings::Wing` catalog:
 Gateway uses TFT V2, Rotator uses Motor, and Sidecar uses OLED; Blink claims
 only the red LED. Ordinary build
 and flash tasks always use these declarations; there are no display-selection
-feature flags. A different physical stack requires changing its declaration.
+feature flags. A different physical stack requires changing the image's
+peripheral list.
 
 ```sh
 mise run build --profile release
@@ -101,32 +110,15 @@ mise run package --profile release
 Flash an existing image explicitly through
 `mise run dev:cli -- flash <image.uf2>`.
 
-### Declaring Custom Wiring
+### Pad Ownership
 
-Each image's `main` builds a `Hardware` declaration and calls `validate()`
-before `Board::start`. Each wing's file holds its wiring, its declaration and
-its driver, next to the pin map they describe.
+Declare every electrical participant, including an unused SD slot: its chip
+select still needs a defined idle when another device uses SPI. The TFT V2
+claims D9 (TFT select), D10 (data/command), D6 (touch IRQ) and D5 (SD select),
+and shares SPI and I2C. A TFT and an OLED both claim D9, so an image that lists
+both does not build.
 
-```rust
-let hardware = board::Hardware::new()
-    .tft(board::wings::TftV2::standard())
-    .auxiliary(AuxGpioId(1), board::Auxiliary::PushPull {
-        initial: AuxGpioMode::HighImpedance,
-        drive: board::Drive::Ma12,
-        pull: board::Pull::Up,
-    })
-    .validate()?;
-```
-
-Declare every electrical participant, including an unused SD slot: its
-chip select still needs a defined idle when another device uses SPI. TFT V2
-standard wiring reserves D9 (TFT select), D10 (data/command), D6 (touch IRQ),
-D5 (SD select), shared SPI and I2C. Jumper changes must be reflected in the
-wing declaration. The complete plan is checked against the onboard radio and
-other declarations before it changes any pad. A TFT and OLED using their
-standard D9 pins conflict and cannot start together.
-
-Only validated, owned TFT/OLED/motor bundles and the red LED can be taken from the board. They
+Only the declared TFT, OLED and motor bundles and the red LED can be taken from the board. They
 expose presence checks and panel construction without exposing mutable raw
 GPIO handles. A failed presence check never tries a different display driver
 and never frees pins for auxiliary use. Dropping an unused bundle retains its
@@ -199,7 +191,7 @@ assert!(result.cleanup_error.is_none());
 
 Python uses `await sidecar.pulse_gpio(hyphos.AuxGpioId(1), timedelta(seconds=1))`.
 Durations must be whole milliseconds from 1 through 60,000. A pin token comes
-only from `Board::take_auxiliary`, once, after wiring validation. Every drive
+only from `Board::take_auxiliary`, once. Every drive
 still checks the board's allocation. A mode change while the worker holds the
 pin returns `Busy`; additional pulses can queue up to the worker's fixed bound.
 The other pin remains independently controllable. After a pulse, including
@@ -372,9 +364,8 @@ and response types derive `serde`'s `Serialize` and `Deserialize` and
 ### Error Boundaries
 
 Each firmware library exports `Error` and `Result<T>`. Domain errors stay in their
-own modules and become typed causes at crate boundaries. Board hardware
-validation, driver connection and boot registration return their owning
-crate's root error.
+own modules and become typed causes at crate boundaries. Driver connection
+and boot registration return their owning crate's root error.
 
 `hyphos_core::Error<E>` retains a flash device's concrete error without allocation;
 `E` must implement `Debug` and be `'static` when wrapped at that boundary.
@@ -404,8 +395,8 @@ The Sidecar holds one lock per GPIO and declares one lane per GPIO:
 --8<-- "examples/feather/nodes/sidecar/src/lib.rs"
 ```
 
-Its image, `examples/feather/nodes/sidecar/src/main.rs`, declares OLED
-wiring and two auxiliary pins, validates that plan, starts the board, initializes
+Its image, `examples/feather/nodes/sidecar/src/main.rs`, declares the
+OLED wing and two auxiliary pins, starts the board, initializes
 Sidecar with the pins the board granted, and starts the shared runtime residents.
 A pin the board did not grant stays `None`, and calls on it answer
 `Unavailable`. One node instance is initialized per firmware boot.

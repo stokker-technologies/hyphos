@@ -7,7 +7,7 @@
  * ***
  */
 
-// The 128x64 OLED FeatherWing (Adafruit 4650): its wiring and peripheral declaration, its SH1107 panel driver, and
+// The 128x64 OLED FeatherWing (Adafruit 4650): its peripheral declaration, its SH1107 panel driver, and
 // on the RP2040 the pads and bus device it runs on.
 
 /* === Modules === */
@@ -35,7 +35,6 @@ use embedded_hal_async::i2c::I2c;
 
 // Local Imports
 use crate::display::{self, Controls, Layout, Metrics, Panel, Screen, Theme};
-use crate::hardware::{HardwareError, Idle, Reservation};
 use hyphos_core::peripheral::{Capabilities, Claim, Electrical, Level, Role};
 use hyphos_protocol::contract::Metadata;
 
@@ -44,10 +43,13 @@ use hyphos_protocol::contract::Metadata;
 /// Adafruit product 4650, standard jumpers.
 pub const METADATA: Metadata = Metadata::new("adafruit.oled_featherwing", "128x64 OLED FeatherWing");
 
+const BUTTON_A: Role = Role::D9;
+const BUTTON_C: Role = Role::D5;
+
 /// Buttons A, B and C on D9, D6 and D5, pulled up; the SH1107 panel on `0x3C`.
 pub const CLAIMS: &[Claim] = &[
     Claim::Pin {
-        role: Role::D9,
+        role: BUTTON_A,
         safe: Level::PullUp,
         needs: Capabilities::DIGITAL,
     },
@@ -57,11 +59,11 @@ pub const CLAIMS: &[Claim] = &[
         needs: Capabilities::DIGITAL,
     },
     Claim::Pin {
-        role: Role::D5,
+        role: BUTTON_C,
         safe: Level::PullUp,
         needs: Capabilities::DIGITAL,
     },
-    Claim::I2c { address: 0x3C },
+    Claim::I2c { address: ADDRESS },
 ];
 
 pub const ELECTRICAL: Electrical = Electrical::LOGIC_3V3.drawing(20);
@@ -81,15 +83,6 @@ const PAGES: usize = 16;
 /// The wing as a peripheral.
 pub struct OledFeatherWing;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct Oled {
-    pub button_a: u8,
-
-    pub button_b: u8,
-
-    pub button_c: u8,
-}
-
 pub struct Frame {
     buffer: [u8; PHYSICAL_WIDTH * PAGES],
 }
@@ -106,22 +99,6 @@ pub struct Sh1107<I2C, A, C> {
 /* === Traits === */
 
 /* === Implementations === */
-
-impl Oled {
-    #[must_use]
-    pub const fn standard() -> Self {
-        Self { button_a: 9, button_b: 6, button_c: 5 }
-    }
-}
-
-impl Oled {
-    pub(crate) fn reserve(self, reservation: &mut Reservation) -> Result<(), HardwareError> {
-        for pin in [self.button_a, self.button_b, self.button_c] {
-            reservation.pin(pin, Idle::PullUp)?;
-        }
-        reservation.i2c_address(0x3c)
-    }
-}
 
 impl Frame {
     const fn new() -> Self {
@@ -278,7 +255,7 @@ mod rp2040 {
     use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 
     // Local Imports
-    use super::{CLAIMS, ELECTRICAL, METADATA, Oled, OledFeatherWing, Sh1107};
+    use super::{BUTTON_A, BUTTON_C, CLAIMS, ELECTRICAL, METADATA, OledFeatherWing, Sh1107};
     use crate::{
         I2cBus,
         bus::PolledI2cDevice,
@@ -315,10 +292,10 @@ mod rp2040 {
     /* === Implementations === */
 
     impl OledResources {
-        pub(crate) fn new(header: &mut Header, wiring: Oled, i2c: &'static I2cBus) -> Self {
+        pub(crate) fn new(header: &mut Header, i2c: &'static I2cBus) -> Self {
             Self {
-                a: DisplayInput(header.take(wiring.button_a)),
-                c: DisplayInput(header.take(wiring.button_c)),
+                a: DisplayInput(header.take(BUTTON_A)),
+                c: DisplayInput(header.take(BUTTON_C)),
                 i2c,
             }
         }

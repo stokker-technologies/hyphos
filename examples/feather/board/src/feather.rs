@@ -32,8 +32,8 @@ use hyphos_protocol::contract::Metadata;
 
 /* === Constants === */
 
-/// The GPIO of the onboard red LED, D13 on the header.
-pub const RED_LED: u8 = 13;
+/// The header pin of the onboard red LED.
+pub const RED_LED: Role = Role::D13;
 
 const DIGITAL: Capabilities = Capabilities::DIGITAL.with(Capabilities::PWM);
 const ANALOG: Capabilities = DIGITAL.with(Capabilities::ANALOG);
@@ -73,13 +73,13 @@ impl peripheral::Board for FeatherRp2040Rfm95 {
             role: Role::Sda,
             gpio: 2,
             capabilities: DIGITAL,
-            reserved: false,
+            reserved: true,
         },
         PinDefinition {
             role: Role::Scl,
             gpio: 3,
             capabilities: DIGITAL,
-            reserved: false,
+            reserved: true,
         },
         PinDefinition {
             role: Role::D5,
@@ -97,7 +97,7 @@ impl peripheral::Board for FeatherRp2040Rfm95 {
             role: Role::Miso,
             gpio: 8,
             capabilities: DIGITAL,
-            reserved: false,
+            reserved: true,
         },
         PinDefinition {
             role: Role::D9,
@@ -133,13 +133,13 @@ impl peripheral::Board for FeatherRp2040Rfm95 {
             role: Role::Sck,
             gpio: 14,
             capabilities: DIGITAL,
-            reserved: false,
+            reserved: true,
         },
         PinDefinition {
             role: Role::Mosi,
             gpio: 15,
             capabilities: DIGITAL,
-            reserved: false,
+            reserved: true,
         },
         PinDefinition {
             role: Role::D24,
@@ -240,17 +240,19 @@ mod rp2040 {
     use static_cell::StaticCell;
 
     // Local Imports
+    use super::FeatherRp2040Rfm95;
     use crate::{
         auxiliary::{AuxiliaryGpio, AuxiliaryPin, State as AuxiliaryState},
         bus::{HybridAsyncSpi, SharedI2c, SharedSpi},
-        hardware::{Idle, ValidatedHardware},
+        hardware::Hardware,
         radio::{self, RFM_SPI_FREQUENCY_HZ, Radio},
         status_led,
         usb::{self, UsbReader, UsbWriter},
-        wings::{MotorResources, OledResources, TftResources},
+        wings::{MotorResources, OledResources, TftResources, motor, oled, tft_v2},
     };
     use hyphos_core::{
         identity::{self, Identity},
+        peripheral::{Level as SafeLevel, Role},
         platform::led,
     };
     use hyphos_protocol::{
@@ -365,7 +367,7 @@ mod rp2040 {
             clippy::unused_async_trait_impl,
             reason = "Keep hardware initialization lazy within the asynchronous board boot sequence."
         )]
-        pub async fn start(spawner: Spawner, product: &'static str, hardware: ValidatedHardware) -> Self {
+        pub async fn start(spawner: Spawner, product: &'static str, hardware: Hardware) -> Self {
             usb::check_double_reset();
             // The stack grows down towards the statics. The guard turns an overflow into a fault at its edge instead
             // of silent corruption of whatever static lies below, which shows up later as an unrelated crash.
@@ -427,11 +429,12 @@ mod rp2040 {
             let spi = start_spi(peripherals.SPI1, spi_pads, peripherals.DMA_CH1, peripherals.DMA_CH2, radio_config.clone());
             let radio = Some(radio::build(spi, radio_config, cs, reset, dio0, dio1));
             let i2c = i2c_pads.map(|pads| start_i2c(peripherals.I2C1, pads));
-            let tft = hardware.tft().map(|wiring| TftResources::new(&mut header, wiring, spi, i2c.expect("validated I2C")));
-            let oled = hardware.oled().map(|wiring| OledResources::new(&mut header, wiring, i2c.expect("validated I2C")));
-            let motor = hardware.motor().then(|| MotorResources::new(i2c.expect("declared motor I2C")));
-            let red_led = hardware.red_led().then(|| RedLed::new(header.take(super::RED_LED)));
-            let auxiliary = AUXILIARY.init(AuxiliaryState::new(AuxiliaryGpio::new(hardware, |pin| header.take(pin))));
+            let tft =
+                hardware.declares(tft_v2::METADATA.identifier).then(|| TftResources::new(&mut header, spi, i2c.expect("claimed I2C")));
+            let oled = hardware.declares(oled::METADATA.identifier).then(|| OledResources::new(&mut header, i2c.expect("claimed I2C")));
+            let motor = hardware.declares(motor::METADATA.identifier).then(|| MotorResources::new(i2c.expect("claimed I2C")));
+            let red_led = hardware.has_red_led().then(|| RedLed::new(header.take(super::RED_LED)));
+            let auxiliary = AUXILIARY.init(AuxiliaryState::new(AuxiliaryGpio::new(&hardware, |pin| header.take(pin))));
 
             let platform = Platform::new(auxiliary, &RESTART_REQUESTS, led);
 
@@ -502,20 +505,19 @@ mod rp2040 {
     }
 
     impl Header {
-        pub(crate) fn take(&mut self, pin: u8) -> ManuallyDrop<Flex<'static>> {
-            self.pins[usize::from(pin)].take().expect("validated exclusive pad")
+        pub(crate) fn take(&mut self, role: Role) -> ManuallyDrop<Flex<'static>> {
+            FeatherRp2040Rfm95::gpio(role).and_then(|pin| self.pins[usize::from(pin)].take()).expect("a claimed pad is taken once")
         }
     }
 
     impl PadPlan {
         #[allow(clippy::too_many_arguments)]
         pub(crate) fn quiesce(
-            plan: &ValidatedHardware, p0: Peri<'static, PIN_0>, p1: Peri<'static, PIN_1>, p2: Peri<'static, PIN_2>,
-            p3: Peri<'static, PIN_3>, p5: Peri<'static, PIN_5>, p6: Peri<'static, PIN_6>, p8: Peri<'static, PIN_8>,
-            p9: Peri<'static, PIN_9>, p10: Peri<'static, PIN_10>, p11: Peri<'static, PIN_11>, p12: Peri<'static, PIN_12>,
-            p13: Peri<'static, PIN_13>, p14: Peri<'static, PIN_14>, p15: Peri<'static, PIN_15>, p24: Peri<'static, PIN_24>,
-            p25: Peri<'static, PIN_25>, p26: Peri<'static, PIN_26>, p27: Peri<'static, PIN_27>, p28: Peri<'static, PIN_28>,
-            p29: Peri<'static, PIN_29>,
+            plan: &Hardware, p0: Peri<'static, PIN_0>, p1: Peri<'static, PIN_1>, p2: Peri<'static, PIN_2>, p3: Peri<'static, PIN_3>,
+            p5: Peri<'static, PIN_5>, p6: Peri<'static, PIN_6>, p8: Peri<'static, PIN_8>, p9: Peri<'static, PIN_9>,
+            p10: Peri<'static, PIN_10>, p11: Peri<'static, PIN_11>, p12: Peri<'static, PIN_12>, p13: Peri<'static, PIN_13>,
+            p14: Peri<'static, PIN_14>, p15: Peri<'static, PIN_15>, p24: Peri<'static, PIN_24>, p25: Peri<'static, PIN_25>,
+            p26: Peri<'static, PIN_26>, p27: Peri<'static, PIN_27>, p28: Peri<'static, PIN_28>, p29: Peri<'static, PIN_29>,
         ) -> (SpiPads, Option<I2cPads>, Header) {
             let mut header = Header { pins: core::array::from_fn(|_| None) };
             header.pins[0] = Some(idle(p0, 0, plan));
@@ -539,7 +541,7 @@ mod rp2040 {
             for pin in [2, 3, 8, 14, 15] {
                 idle_bus_pin(pin);
             }
-            let i2c = if plan.i2c_enabled() {
+            let i2c = if plan.i2c() {
                 Some(I2cPads { sda: p2, scl: p3 })
             } else {
                 header.pins[2] = Some(idle(p2, 2, plan));
@@ -597,7 +599,7 @@ mod rp2040 {
 
     /// Returns every header pad to its declared safe level before a restart: outputs off, bus functions released, and
     /// each claimed pin's pull applied, so nothing stays driven while the chip resets and boots again.
-    pub(crate) fn park(plan: &ValidatedHardware) {
+    pub(crate) fn park(plan: &Hardware) {
         for pin in HEADER_PINS {
             let bit = 1_u32 << pin;
             rp_pac::SIO.gpio_oe(0).value_clr().write_value(bit);
@@ -605,14 +607,14 @@ mod rp2040 {
             let idle = plan.idle(pin);
             rp_pac::PADS_BANK0.gpio(usize::from(pin)).modify(|value| {
                 value.set_ie(true);
-                value.set_pue(idle == Idle::PullUp);
-                value.set_pde(idle == Idle::PullDown);
+                value.set_pue(idle == SafeLevel::PullUp);
+                value.set_pde(idle == SafeLevel::PullDown);
             });
         }
     }
 
     #[embassy_executor::task]
-    pub(crate) async fn restart(watchdog: Peri<'static, WATCHDOG>, requests: &'static Requests, plan: ValidatedHardware) -> ! {
+    pub(crate) async fn restart(watchdog: Peri<'static, WATCHDOG>, requests: &'static Requests, plan: Hardware) -> ! {
         let bootloader = requests.requested.wait().await;
         Timer::after_millis(RESPONSE_GRACE_MS).await;
         // The node's lease already finalized; every pad now returns to its declared safe level before the reset.
@@ -663,18 +665,19 @@ mod rp2040 {
         }
     }
 
-    fn idle(pin: Peri<'static, impl Pin>, number: u8, plan: &ValidatedHardware) -> ManuallyDrop<Flex<'static>> {
+    fn idle(pin: Peri<'static, impl Pin>, number: u8, plan: &Hardware) -> ManuallyDrop<Flex<'static>> {
         let mut pin = Flex::new(pin);
         pin.set_as_input();
         pin.set_drive_strength(embassy_rp::gpio::Drive::_2mA);
         pin.set_pull(Pull::None);
         match plan.idle(number) {
-            Idle::PullUp => {
+            SafeLevel::PullUp => {
                 pin.set_high();
                 pin.set_pull(Pull::Up);
             }
-            Idle::PullDown => pin.set_pull(Pull::Down),
-            Idle::HighImpedance => {}
+            SafeLevel::PullDown => pin.set_pull(Pull::Down),
+            // `Hardware` refuses the driven levels when the firmware builds.
+            SafeLevel::HighImpedance | SafeLevel::Low | SafeLevel::High => {}
         }
         ManuallyDrop::new(pin)
     }

@@ -29,10 +29,10 @@ use static_cell::StaticCell;
 
 // Local Imports
 use hyphos_board_feather_rp2040::{
-    self as board, FeatherRp2040Rfm95, Hardware, Wing,
+    self as board, Hardware,
     radio::LoraRadio,
     wings::{
-        Motor, MotorFeatherWing,
+        MotorFeatherWing,
         motor::{self, pca9685::StepperPort},
     },
 };
@@ -41,7 +41,7 @@ use hyphos_core::{
     firmware::Firmware,
     link::{LinkManager, usb::UsbLink},
     node::{self, Node as _},
-    peripheral::{self, Optional, Required},
+    peripheral::{Optional, Required},
 };
 use hyphos_node_rotator::{LANES, Rotator};
 
@@ -60,6 +60,10 @@ static LINKS: StaticCell<Links> = StaticCell::new();
 static WING: StaticCell<board::MotorWing> = StaticCell::new();
 static COMMANDS: [motor::Commands; LANES.len()] = [motor::Commands::new(), motor::Commands::new()];
 static COMPLETIONS: [motor::Completions; 2] = [motor::Completions::new(), motor::Completions::new()];
+
+/// What the image attaches to the board. A conflict between its peripherals, or with the pins claimed here, fails the
+/// build.
+const HARDWARE: Hardware = Hardware::new::<Peripherals>();
 
 /* === Macros === */
 
@@ -88,9 +92,7 @@ type Peripherals = (Optional<LoraRadio>, Required<MotorFeatherWing>);
 // poll of the serving task.
 #[embassy_executor::main]
 async fn main(spawner: Spawner) {
-    peripheral::verified::<FeatherRp2040Rfm95, Peripherals>();
-    let hardware = defmt::unwrap!(Hardware::new().wing(Wing::Motor(Motor::standard())).validate());
-    let mut board = board::Board::start(spawner, Rotator::METADATA.identifier, hardware).await;
+    let mut board = board::Board::start(spawner, Rotator::METADATA.identifier, HARDWARE).await;
     let node_id = board.identity.node;
     let mut boot = Boot::new();
     let radio = defmt::unwrap!(boot.initialize::<Optional<LoraRadio>>(board.radio.take()).await);

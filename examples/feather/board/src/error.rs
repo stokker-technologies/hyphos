@@ -20,7 +20,6 @@
 // Third Party Imports
 
 // Local Imports
-use crate::hardware::HardwareError;
 
 /* === Constants === */
 
@@ -36,14 +35,9 @@ pub type Result<T> = core::result::Result<T, Error>;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("hardware allocation failed: {0}")]
-    Hardware(#[from] HardwareError),
-
-    #[cfg(all(target_arch = "arm", target_os = "none"))]
     #[error("radio failed: {0}")]
     Radio(#[from] crate::RadioUnavailable),
 
-    #[cfg(target_arch = "arm")]
     #[error("motor wing failed: {0}")]
     Motor(#[from] crate::wings::MotorUnavailable),
 }
@@ -52,7 +46,6 @@ pub enum Error {
 
 /* === Implementations === */
 
-#[cfg(target_arch = "arm")]
 impl defmt::Format for Error {
     fn format(&self, formatter: defmt::Formatter<'_>) {
         defmt::write!(formatter, "{:?}", defmt::Debug2Format(self));

@@ -27,13 +27,13 @@ use panic_probe as _;
 use static_cell::StaticCell;
 
 // Local Imports
-use hyphos_board_feather_rp2040::{self as board, FeatherRp2040Rfm95, Hardware, RedLed, radio::LoraRadio};
+use hyphos_board_feather_rp2040::{self as board, Hardware, RedLed, radio::LoraRadio};
 use hyphos_core::{
     boot::Boot,
     firmware::Firmware,
     link::{LinkManager, usb::UsbLink},
     node::{self, Node as _},
-    peripheral::{self, Optional},
+    peripheral::Optional,
 };
 use hyphos_node_blink::Blink;
 
@@ -41,6 +41,10 @@ use hyphos_node_blink::Blink;
 
 static NODE: StaticCell<node::Runtime<Blink<RedLed>, board::Storage, board::Platform>> = StaticCell::new();
 static LINKS: StaticCell<Links> = StaticCell::new();
+
+/// What the image attaches to the board. A conflict between its peripherals, or with the pins claimed here, fails the
+/// build.
+const HARDWARE: Hardware = Hardware::new::<Peripherals>().red_led();
 
 /* === Macros === */
 
@@ -67,9 +71,7 @@ type Peripherals = (Optional<LoraRadio>,);
 // poll of the serving task.
 #[embassy_executor::main]
 async fn main(spawner: Spawner) {
-    peripheral::verified::<FeatherRp2040Rfm95, Peripherals>();
-    let hardware = defmt::unwrap!(Hardware::new().red_led().validate());
-    let mut board = board::Board::start(spawner, Blink::<RedLed>::METADATA.identifier, hardware).await;
+    let mut board = board::Board::start(spawner, Blink::<RedLed>::METADATA.identifier, HARDWARE).await;
     let mut boot = Boot::new();
     let radio = defmt::unwrap!(boot.initialize::<Optional<LoraRadio>>(board.radio.take()).await);
     let boot = boot.seal();

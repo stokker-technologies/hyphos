@@ -7,7 +7,7 @@
  * ***
  */
 
-// Pure, complete electrical declarations validated before board construction.
+// The hardware an image declares, and the pad plan that follows from it, checked when the firmware builds.
 
 /* === Modules === */
 
@@ -20,15 +20,17 @@
 // Third Party Imports
 
 // Local Imports
-use crate::wings::{Motor, Oled, TftV2, Wing};
+use crate::feather::{FeatherRp2040Rfm95, RED_LED};
+use hyphos_core::peripheral::{self, Claim, Declaration, Level, Peripherals, Role};
+use hyphos_protocol::node::{AuxGpioId, AuxGpioMode};
 
 #[cfg(any(target_arch = "arm", test))]
-use hyphos_protocol::node::AuxGpioError;
-use hyphos_protocol::node::{AuxGpioAccess, AuxGpioId, AuxGpioMode};
+use hyphos_protocol::node::{AuxGpioAccess, AuxGpioError};
 
 /* === Constants === */
 
-pub const AUXILIARY_PINS: [u8; 4] = [11, 12, 24, 25];
+/// The header pins behind auxiliary GPIOs 1 to 4.
+pub const AUXILIARY_PINS: [Role; 4] = [Role::D11, Role::D12, Role::D24, Role::D25];
 
 /* === Macros === */
 
@@ -36,34 +38,17 @@ pub const AUXILIARY_PINS: [u8; 4] = [11, 12, 24, 25];
 
 /* === Structs === */
 
+/// What an image attaches to the board: its peripherals, the red LED and its auxiliary GPIOs. Declare it as a constant,
+/// so that a conflict fails the build.
 #[derive(Clone, Copy, Debug)]
+#[cfg_attr(not(any(target_arch = "arm", test)), allow(dead_code))]
 pub struct Hardware {
-    tft: Option<TftV2>,
-    oled: Option<Oled>,
-    motor: bool,
+    declarations: &'static [Declaration],
+    claimed: [bool; 30],
+    idle: [Level; 30],
+    i2c: bool,
     red_led: bool,
     auxiliary: [Option<Auxiliary>; 4],
-    error: Option<HardwareError>,
-}
-
-#[derive(Clone, Copy, Debug)]
-pub struct ValidatedHardware {
-    #[cfg_attr(not(any(target_arch = "arm", test)), allow(dead_code))]
-    pub(crate) hardware: Hardware,
-
-    pub(crate) access: [AuxGpioAccess; 4],
-
-    #[cfg_attr(not(any(target_arch = "arm", test)), allow(dead_code))]
-    idle: [Idle; 30],
-
-    i2c: bool,
-}
-
-pub(crate) struct Reservation {
-    used: [bool; 30],
-    idle: [Idle; 30],
-    addresses: [bool; 128],
-    i2c: bool,
 }
 
 /* === Enums === */
@@ -90,32 +75,6 @@ pub enum Auxiliary {
     PushPull { initial: AuxGpioMode, drive: Drive, pull: Pull },
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, thiserror::Error)]
-#[cfg_attr(target_arch = "arm", derive(defmt::Format))]
-pub enum HardwareError {
-    #[error("invalid auxiliary GPIO allocation")]
-    InvalidAuxiliary,
-
-    #[error("pin {0} is invalid")]
-    InvalidPin(u8),
-
-    #[error("I2C address {0:#x} is already reserved")]
-    AddressConflict(u8),
-
-    #[error("pin {0} is already reserved")]
-    PinConflict(u8),
-
-    #[error("a wing was selected more than once")]
-    DuplicateWing,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum Idle {
-    HighImpedance,
-    PullUp,
-    PullDown,
-}
-
 /* === Traits === */
 
 /* === Implementations === */
@@ -130,190 +89,116 @@ impl Auxiliary {
     }
 }
 
-impl Default for Hardware {
-    fn default() -> Self {
-        Self::new()
+impl Hardware {
+    /// The pads `P` claims, at their safe levels; every other pad stays high impedance.
+    ///
+    /// # Panics
+    ///
+    /// When the peripherals cannot share the board; see [`peripheral::verified`].
+    #[must_use]
+    pub const fn new<P: Peripherals>() -> Self {
+        peripheral::verified::<FeatherRp2040Rfm95, P>();
+        Self::plan(P::DECLARATIONS)
+    }
+
+    pub(crate) const fn plan(declarations: &'static [Declaration]) -> Self {
+        let mut hardware = Self {
+            declarations,
+            claimed: [false; 30],
+            idle: [Level::HighImpedance; 30],
+            i2c: false,
+            red_led: false,
+            auxiliary: [None; 4],
+        };
+        let mut index = 0;
+        while index < declarations.len() {
+            let claims = declarations[index].claims;
+            let mut claim = 0;
+            while claim < claims.len() {
+                match claims[claim] {
+                    Claim::Pin { role, safe, .. } => hardware.claim(role, safe),
+                    Claim::I2c { .. } => hardware.i2c = true,
+                    Claim::Spi => {}
+                }
+                claim += 1;
+            }
+            index += 1;
+        }
+        hardware
+    }
+
+    /// Claims the onboard red LED on D13, which `Board::take_red_led` then hands out as an output.
+    ///
+    /// # Panics
+    ///
+    /// When a peripheral claims D13.
+    #[must_use]
+    pub const fn red_led(mut self) -> Self {
+        // The LED pulls current through its resistor when driven high; a pulled-down pad keeps it dark.
+        self.claim(RED_LED, Level::PullDown);
+        self.red_led = true;
+        self
+    }
+
+    /// Allocates auxiliary GPIO `id`, which `Board::take_auxiliary` then hands out.
+    ///
+    /// # Panics
+    ///
+    /// When `id` is not 1 to 4, or its pin is already claimed.
+    #[must_use]
+    pub const fn auxiliary(mut self, id: AuxGpioId, allocation: Auxiliary) -> Self {
+        assert!(id.0 >= 1 && id.0 <= 4, "auxiliary GPIOs are numbered 1 to 4");
+        let index = id.0 as usize - 1;
+        let idle = match allocation {
+            Auxiliary::PushPull { pull: Pull::Up, .. } => Level::PullUp,
+            Auxiliary::PushPull { pull: Pull::Down, .. } => Level::PullDown,
+            _ => Level::HighImpedance,
+        };
+        self.claim(AUXILIARY_PINS[index], idle);
+        self.auxiliary[index] = Some(allocation);
+        self
+    }
+
+    const fn claim(&mut self, role: Role, idle: Level) {
+        let pad = FeatherRp2040Rfm95::gpio(role).expect("the board has no such pin") as usize;
+        assert!(!self.claimed[pad], "a pin is claimed twice");
+        assert!(!idle.drives(), "the board parks idle pins undriven; claim a pull instead");
+        self.claimed[pad] = true;
+        self.idle[pad] = idle;
     }
 }
 
+#[cfg(any(target_arch = "arm", test))]
 impl Hardware {
-    #[cfg(any(target_arch = "arm", test))]
+    pub(crate) const fn i2c(&self) -> bool {
+        self.i2c
+    }
+
+    pub(crate) const fn idle(&self, pin: u8) -> Level {
+        self.idle[pin as usize]
+    }
+
     pub(crate) const fn auxiliary_allocations(&self) -> [Option<Auxiliary>; 4] {
         self.auxiliary
     }
 
-    #[must_use]
-    pub const fn new() -> Self {
-        Self {
-            tft: None,
-            oled: None,
-            motor: false,
-            red_led: false,
-            auxiliary: [None; 4],
-            error: None,
-        }
-    }
-    #[must_use]
-    pub const fn wing(self, wing: Wing) -> Self {
-        match wing {
-            Wing::Tft(wing) => self.tft(wing),
-            Wing::Oled(wing) => self.oled(wing),
-            Wing::Motor(wing) => self.motor(wing),
-        }
-    }
-
-    #[must_use]
-    pub const fn tft(mut self, wing: TftV2) -> Self {
-        if self.tft.is_some() {
-            self.error = Some(HardwareError::DuplicateWing);
-        }
-        self.tft = Some(wing);
-        self
-    }
-    #[must_use]
-    pub const fn oled(mut self, wing: Oled) -> Self {
-        if self.oled.is_some() {
-            self.error = Some(HardwareError::DuplicateWing);
-        }
-        self.oled = Some(wing);
-        self
-    }
-    #[must_use]
-    pub const fn motor(mut self, _wing: Motor) -> Self {
-        if self.motor {
-            self.error = Some(HardwareError::DuplicateWing);
-        }
-        self.motor = true;
-        self
-    }
-    /// Claims the onboard red LED on D13, which `Board::take_red_led` then hands out as an output.
-    #[must_use]
-    pub const fn red_led(mut self) -> Self {
-        self.red_led = true;
-        self
-    }
-    #[must_use]
-    pub fn auxiliary(mut self, id: AuxGpioId, allocation: Auxiliary) -> Self {
-        if let Some(slot) = id.0.checked_sub(1).and_then(|n| self.auxiliary.get_mut(usize::from(n))) {
-            if slot.is_some() {
-                self.error = Some(HardwareError::InvalidAuxiliary);
+    pub(crate) fn auxiliary_access(&self) -> [AuxGpioAccess; 4] {
+        core::array::from_fn(|index| match self.auxiliary[index] {
+            Some(Auxiliary::InputOnly) => AuxGpioAccess::InputOnly,
+            Some(Auxiliary::PushPull { .. }) => AuxGpioAccess::PushPull,
+            None if FeatherRp2040Rfm95::gpio(AUXILIARY_PINS[index]).is_some_and(|pin| self.claimed[usize::from(pin)]) => {
+                AuxGpioAccess::Reserved
             }
-            *slot = Some(allocation);
-        } else {
-            self.error = Some(HardwareError::InvalidAuxiliary);
-        }
-        self
-    }
-    /// Checks the declaration and plans every pad.
-    pub fn validate(self) -> crate::Result<ValidatedHardware> {
-        if let Some(error) = self.error {
-            return Err(error.into());
-        }
-        let mut reservation = Reservation::new();
-        if let Some(tft) = self.tft {
-            tft.reserve(&mut reservation)?;
-        }
-        if let Some(oled) = self.oled {
-            oled.reserve(&mut reservation)?;
-        }
-        if self.motor {
-            Motor::standard().reserve(&mut reservation)?;
-        }
-        if self.red_led {
-            // The LED pulls current through its resistor when driven high; a pulled-down pad keeps it dark.
-            reservation.pin(crate::feather::RED_LED, Idle::PullDown)?;
-        }
-        let mut access = [AuxGpioAccess::NotAllocated; 4];
-        for (index, pin) in AUXILIARY_PINS.into_iter().enumerate() {
-            if reservation.used[usize::from(pin)] {
-                access[index] = AuxGpioAccess::Reserved;
-            }
-            if let Some(allocation) = self.auxiliary[index] {
-                let idle = match allocation {
-                    Auxiliary::PushPull { pull: Pull::Up, .. } => Idle::PullUp,
-                    Auxiliary::PushPull { pull: Pull::Down, .. } => Idle::PullDown,
-                    _ => Idle::HighImpedance,
-                };
-                reservation.pin(pin, idle)?;
-                access[index] = match allocation {
-                    Auxiliary::InputOnly => AuxGpioAccess::InputOnly,
-                    Auxiliary::PushPull { .. } => AuxGpioAccess::PushPull,
-                };
-            }
-        }
-        Ok(ValidatedHardware {
-            hardware: self,
-            access,
-            idle: reservation.idle,
-            i2c: reservation.i2c,
+            None => AuxGpioAccess::NotAllocated,
         })
     }
-}
 
-impl ValidatedHardware {
-    #[must_use]
-    pub const fn auxiliary_access(&self) -> [AuxGpioAccess; 4] {
-        self.access
+    pub(crate) fn declares(&self, identifier: &str) -> bool {
+        self.declarations.iter().any(|declaration| declaration.metadata.identifier == identifier)
     }
-    #[cfg(target_arch = "arm")]
-    pub(crate) const fn motor(&self) -> bool {
-        self.hardware.motor
-    }
-    #[must_use]
-    pub const fn i2c_enabled(&self) -> bool {
-        self.i2c
-    }
-    #[cfg(any(target_arch = "arm", test))]
-    pub(crate) fn idle(&self, pin: u8) -> Idle {
-        self.idle[usize::from(pin)]
-    }
-    #[cfg(target_arch = "arm")]
-    pub(crate) const fn tft(&self) -> Option<TftV2> {
-        self.hardware.tft
-    }
-    #[cfg(target_arch = "arm")]
-    pub(crate) const fn oled(&self) -> Option<Oled> {
-        self.hardware.oled
-    }
-    #[cfg(target_arch = "arm")]
-    pub(crate) const fn red_led(&self) -> bool {
-        self.hardware.red_led
-    }
-    #[cfg(any(target_arch = "arm", test))]
-    pub(crate) fn initial(&self, index: usize) -> AuxGpioMode {
-        match self.hardware.auxiliary[index] {
-            Some(Auxiliary::PushPull { initial, .. }) => initial,
-            _ => AuxGpioMode::HighImpedance,
-        }
-    }
-}
 
-impl Reservation {
-    fn new() -> Self {
-        let mut used = [false; 30];
-        // Fixed onboard SPI/radio and I2C wiring cannot be remapped to controls.
-        for pin in [2, 3, 8, 14, 15, 16, 17, 21, 22] {
-            used[pin] = true;
-        }
-        Self {
-            used,
-            idle: [Idle::HighImpedance; 30],
-            addresses: [false; 128],
-            i2c: false,
-        }
-    }
-    pub(crate) fn pin(&mut self, pin: u8, idle: Idle) -> Result<(), HardwareError> {
-        claim(&mut self.used, pin)?;
-        self.idle[usize::from(pin)] = idle;
-        Ok(())
-    }
-    pub(crate) fn i2c_address(&mut self, address: u8) -> Result<(), HardwareError> {
-        if self.addresses[usize::from(address)] {
-            return Err(HardwareError::AddressConflict(address));
-        }
-        self.addresses[usize::from(address)] = true;
-        self.i2c = true;
-        Ok(())
+    pub(crate) const fn has_red_led(&self) -> bool {
+        self.red_led
     }
 }
 
@@ -335,168 +220,82 @@ pub(crate) fn authorize(access: [AuxGpioAccess; 4], id: AuxGpioId, mode: AuxGpio
 
 /* === Private Functions === */
 
-fn claim(used: &mut [bool; 30], pin: u8) -> Result<(), HardwareError> {
-    if !matches!(pin, 0 | 1 | 2 | 3 | 5 | 6 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 24 | 25 | 26 | 27 | 28 | 29) {
-        return Err(HardwareError::InvalidPin(pin));
-    }
-    if used[usize::from(pin)] {
-        return Err(HardwareError::PinConflict(pin));
-    }
-    used[usize::from(pin)] = true;
-    Ok(())
-}
-
 /* === Tests === */
 
 #[cfg(test)]
 mod tests {
-    extern crate std;
-
     use super::*;
-    use hyphos_core::peripheral::{Claim, Level};
+    use crate::wings::tests::{MOTOR, OLED, RADIO, TFT};
+    use hyphos_core::peripheral::{Capabilities, Electrical};
+    use hyphos_protocol::contract::Metadata;
 
-    /// The pad plan a wing reserves at run time is exactly what its build-time claims declare.
-    fn reservation_matches(reserve: impl FnOnce(&mut Reservation) -> Result<(), HardwareError>, claims: &[Claim]) {
-        use crate::feather::FeatherRp2040Rfm95;
-        let mut reserved = Reservation::new();
-        let fixed = reserved.used;
-        reserve(&mut reserved).unwrap();
-        let mut expected = Reservation::new();
-        for claim in claims {
-            match *claim {
-                Claim::Pin { role, safe, .. } => {
-                    let idle = match safe {
-                        Level::PullUp => Idle::PullUp,
-                        Level::PullDown => Idle::PullDown,
-                        Level::HighImpedance => Idle::HighImpedance,
-                        Level::Low | Level::High => panic!("wings do not drive their pins while idle"),
-                    };
-                    expected.pin(FeatherRp2040Rfm95::gpio(role).unwrap(), idle).unwrap();
-                }
-                Claim::I2c { address } => expected.i2c_address(address).unwrap(),
-                Claim::Spi => {}
-            }
+    const OUTPUT: Auxiliary = Auxiliary::PushPull {
+        initial: AuxGpioMode::HighImpedance,
+        drive: Drive::Ma12,
+        pull: Pull::Up,
+    };
+
+    const D11_LOW: Declaration = Declaration {
+        metadata: Metadata::new("acme.relay", "Relay"),
+        claims: &[Claim::Pin {
+            role: Role::D11,
+            safe: Level::Low,
+            needs: Capabilities::DIGITAL,
+        }],
+        electrical: Electrical::LOGIC_3V3,
+        required: false,
+    };
+
+    fn assert_plan(hardware: &Hardware, i2c: bool, biased: &[(u8, Level)]) {
+        assert_eq!(hardware.i2c(), i2c);
+        for pin in 0..30 {
+            let expected = biased.iter().find(|(biased, _)| *biased == pin).map_or(Level::HighImpedance, |(_, level)| *level);
+            assert_eq!(hardware.idle(pin), expected, "GPIO {pin}");
         }
-        assert_eq!(reserved.used, expected.used);
-        assert_eq!(reserved.idle, expected.idle);
-        assert_eq!(reserved.addresses, expected.addresses);
-        assert_ne!(reserved.used, fixed);
     }
 
     #[test]
-    fn red_led_parks_dark() {
-        let plan = Hardware::new().red_led().validate().unwrap();
-        assert_eq!(plan.idle(crate::feather::RED_LED), Idle::PullDown);
-    }
-
-    #[test]
-    fn wings_match_claims() {
-        reservation_matches(|reservation| TftV2::standard().reserve(reservation), crate::wings::tft_v2::CLAIMS);
-        reservation_matches(|reservation| Oled::standard().reserve(reservation), crate::wings::oled::CLAIMS);
-        let mut motor = Reservation::new();
-        Motor::standard().reserve(&mut motor).unwrap();
-        let addresses: std::vec::Vec<u8> = (0..128).filter(|address| motor.addresses[usize::from(*address)]).collect();
+    fn built_in_images_park_pads() {
+        const SCREEN: [(u8, Level); 3] = [(5, Level::PullUp), (6, Level::PullUp), (9, Level::PullUp)];
+        const SIDECAR: Hardware = Hardware::plan(&[RADIO, OLED]).auxiliary(AuxGpioId(1), OUTPUT).auxiliary(AuxGpioId(2), OUTPUT);
+        assert_plan(&Hardware::plan(&[RADIO]).red_led(), false, &[(13, Level::PullDown)]);
+        assert_plan(&Hardware::plan(&[RADIO, TFT]), true, &SCREEN);
+        assert_plan(&Hardware::plan(&[RADIO, MOTOR]), true, &[]);
+        assert_plan(&SIDECAR, true, &[SCREEN.as_slice(), &[(11, Level::PullUp), (12, Level::PullUp)]].concat());
         assert_eq!(
-            addresses,
-            crate::wings::motor::CLAIMS
-                .iter()
-                .filter_map(|claim| match claim {
-                    Claim::I2c { address } => Some(*address),
-                    _ => None,
-                })
-                .collect::<std::vec::Vec<_>>()
+            SIDECAR.auxiliary_access(),
+            [AuxGpioAccess::PushPull, AuxGpioAccess::PushPull, AuxGpioAccess::NotAllocated, AuxGpioAccess::NotAllocated]
         );
     }
 
-    fn output() -> Auxiliary {
-        Auxiliary::PushPull {
-            initial: AuxGpioMode::HighImpedance,
-            drive: Drive::Ma2,
-            pull: Pull::None,
-        }
+    #[test]
+    fn declares_listed_peripherals() {
+        let gateway = Hardware::plan(&[RADIO, TFT]);
+        assert!(gateway.declares(TFT.metadata.identifier) && !gateway.declares(OLED.metadata.identifier));
+        assert!(!gateway.has_red_led() && gateway.red_led().has_red_led());
     }
 
     #[test]
-    fn default_allocates_nothing() {
-        let hardware = Hardware::new().validate().unwrap();
-        assert_eq!(hardware.auxiliary_access(), [AuxGpioAccess::NotAllocated; 4]);
+    #[should_panic(expected = "a pin is claimed twice")]
+    fn claimed_auxiliary_refused() {
+        let _ = Hardware::plan(&[crate::wings::tests::D11]).auxiliary(AuxGpioId(1), OUTPUT);
     }
 
     #[test]
-    fn known_wings_buses() {
-        assert!(Hardware::new().tft(TftV2::standard()).motor(Motor::standard()).validate().is_ok());
-        assert!(Hardware::new().oled(Oled::standard()).motor(Motor::standard()).validate().is_ok());
-        assert!(matches!(
-            Hardware::new().tft(TftV2::standard()).oled(Oled::standard()).validate(),
-            Err(crate::Error::Hardware(HardwareError::PinConflict(9)))
-        ));
-        assert!(Hardware::new().motor(Motor::standard()).motor(Motor::standard()).validate().is_err());
+    #[should_panic(expected = "a pin is claimed twice")]
+    fn auxiliary_allocated_twice() {
+        let _ = Hardware::plan(&[]).auxiliary(AuxGpioId(1), OUTPUT).auxiliary(AuxGpioId(1), OUTPUT);
     }
 
     #[test]
-    fn remaps_reserve_auxiliary() {
-        let tft = TftV2 { cs: 11, ..TftV2::standard() };
-        let hardware = Hardware::new().tft(tft).validate().unwrap();
-        assert_eq!(hardware.auxiliary_access()[0], AuxGpioAccess::Reserved);
-        assert!(matches!(
-            Hardware::new().tft(tft).auxiliary(AuxGpioId(1), output()).validate(),
-            Err(crate::Error::Hardware(HardwareError::PinConflict(11)))
-        ));
-        for pin in [2, 3, 8, 14, 15, 16, 17, 21, 22] {
-            assert!(Hardware::new().tft(TftV2 { cs: pin, ..tft }).validate().is_err());
-        }
-        assert!(Hardware::new().tft(TftV2 { cs: 10, ..tft }).validate().is_err());
+    #[should_panic(expected = "numbered 1 to 4")]
+    fn unknown_auxiliary_refused() {
+        let _ = Hardware::plan(&[]).auxiliary(AuxGpioId(5), OUTPUT);
     }
 
     #[test]
-    fn remapped_selects_high() {
-        let hardware = Hardware::new().tft(TftV2 { cs: 11, sd_cs: 12, ..TftV2::standard() }).validate().unwrap();
-        for pin in [11, 12] {
-            assert_eq!(hardware.idle(pin), Idle::PullUp);
-        }
-        assert_eq!(hardware.idle(5), Idle::HighImpedance);
-        assert_eq!(hardware.auxiliary_access()[..2], [AuxGpioAccess::Reserved; 2]);
-        assert!(!Hardware::new().validate().unwrap().i2c_enabled());
-        assert!(hardware.i2c_enabled());
-    }
-
-    #[test]
-    fn conflicting_addresses_refused() {
-        let mut reservation = Reservation::new();
-        Motor::standard().reserve(&mut reservation).unwrap();
-        for address in [0x60, 0x70] {
-            assert_eq!(reservation.i2c_address(address), Err(HardwareError::AddressConflict(address)));
-        }
-        Oled::standard().reserve(&mut reservation).unwrap();
-    }
-
-    #[test]
-    fn wing_catalog_reservations() {
-        let gateway = Hardware::new().wing(Wing::Tft(TftV2::standard())).validate().unwrap();
-        assert_eq!(gateway.idle(9), Idle::PullUp);
-        assert_eq!(gateway.idle(5), Idle::PullUp);
-
-        let sidecar = Hardware::new()
-            .wing(Wing::Oled(Oled::standard()))
-            .auxiliary(AuxGpioId(1), output())
-            .auxiliary(AuxGpioId(2), output())
-            .validate()
-            .unwrap();
-        assert_eq!(sidecar.auxiliary_access()[..2], [AuxGpioAccess::PushPull; 2]);
-        assert!(Hardware::new().wing(Wing::Motor(Motor::standard())).validate().is_ok());
-        assert!(matches!(
-            Hardware::new().wing(Wing::Tft(TftV2::standard())).wing(Wing::Oled(Oled::standard())).validate(),
-            Err(crate::Error::Hardware(HardwareError::PinConflict(_)))
-        ));
-    }
-
-    #[test]
-    fn explicit_auxiliary_authority() {
-        let hardware = Hardware::new().auxiliary(AuxGpioId(1), output()).auxiliary(AuxGpioId(2), Auxiliary::InputOnly).validate().unwrap();
-        assert_eq!(
-            hardware.auxiliary_access(),
-            [AuxGpioAccess::PushPull, AuxGpioAccess::InputOnly, AuxGpioAccess::NotAllocated, AuxGpioAccess::NotAllocated]
-        );
-        assert_eq!(hardware.initial(0), AuxGpioMode::HighImpedance);
+    #[should_panic(expected = "parks idle pins undriven")]
+    fn driven_idle_refused() {
+        let _ = Hardware::plan(&[D11_LOW]);
     }
 }

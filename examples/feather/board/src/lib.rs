@@ -17,6 +17,7 @@
 
 pub mod bus;
 pub mod display;
+#[cfg(target_arch = "arm")]
 pub mod error;
 pub mod feather;
 pub mod hardware;
@@ -37,10 +38,10 @@ mod usb;
 
 /* === Re-Exports === */
 
+#[cfg(target_arch = "arm")]
 pub use error::{Error, Result};
 pub use feather::FeatherRp2040Rfm95;
-pub use hardware::{Auxiliary, Drive, Hardware, HardwareError, Pull, ValidatedHardware};
-pub use wings::Wing;
+pub use hardware::{Auxiliary, Drive, Hardware, Pull};
 
 #[cfg(target_arch = "arm")]
 pub use auxiliary::AuxiliaryPin;

@@ -28,17 +28,13 @@ use panic_probe as _;
 use static_cell::StaticCell;
 
 // Local Imports
-use hyphos_board_feather_rp2040::{
-    self as board, Auxiliary, Drive, FeatherRp2040Rfm95, Hardware, Pull, Wing,
-    radio::LoraRadio,
-    wings::{Oled, OledFeatherWing},
-};
+use hyphos_board_feather_rp2040::{self as board, Auxiliary, Drive, Hardware, Pull, radio::LoraRadio, wings::OledFeatherWing};
 use hyphos_core::{
     boot::Boot,
     firmware::Firmware,
     link::{LinkManager, usb::UsbLink},
     node::{self, Node as _},
-    peripheral::{self, Optional},
+    peripheral::Optional,
 };
 use hyphos_node_sidecar::Sidecar;
 use hyphos_protocol::node::{AuxGpioId, AuxGpioMode};
@@ -47,6 +43,16 @@ use hyphos_protocol::node::{AuxGpioId, AuxGpioMode};
 
 static NODE: StaticCell<node::Runtime<Sidecar, board::Storage, board::Platform>> = StaticCell::new();
 static LINKS: StaticCell<Links> = StaticCell::new();
+
+const OUTPUT: Auxiliary = Auxiliary::PushPull {
+    initial: AuxGpioMode::HighImpedance,
+    drive: Drive::Ma12,
+    pull: Pull::Up,
+};
+
+/// What the image attaches to the board. A conflict between its peripherals, or with the pins claimed here, fails the
+/// build.
+const HARDWARE: Hardware = Hardware::new::<Peripherals>().auxiliary(AuxGpioId(1), OUTPUT).auxiliary(AuxGpioId(2), OUTPUT);
 
 /* === Macros === */
 
@@ -83,15 +89,7 @@ async fn main(spawner: Spawner) {
 #[embassy_executor::task]
 async fn sidecar() {
     let spawner = board::priority::current_spawner().await;
-    peripheral::verified::<FeatherRp2040Rfm95, Peripherals>();
-    let output = Auxiliary::PushPull {
-        initial: AuxGpioMode::HighImpedance,
-        drive: Drive::Ma12,
-        pull: Pull::Up,
-    };
-    let hardware = Hardware::new().wing(Wing::Oled(Oled::standard())).auxiliary(AuxGpioId(1), output).auxiliary(AuxGpioId(2), output);
-    let hardware = defmt::unwrap!(hardware.validate());
-    let mut board = board::Board::start(spawner, Sidecar::METADATA.identifier, hardware).await;
+    let mut board = board::Board::start(spawner, Sidecar::METADATA.identifier, HARDWARE).await;
     let node_id = board.identity.node;
     let mut boot = Boot::new();
     let radio = defmt::unwrap!(boot.initialize::<Optional<LoraRadio>>(board.radio.take()).await);
