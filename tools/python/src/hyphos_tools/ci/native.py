@@ -10,7 +10,6 @@
 # === Imports === #
 
 # Standard Library Imports
-import argparse
 import contextlib
 import ctypes
 import hashlib
@@ -19,7 +18,6 @@ import json
 import os
 import random
 import runpy
-import shlex
 import shutil
 import ssl
 import subprocess
@@ -48,7 +46,6 @@ MISE_URL = "https://github.com/jdx/mise/releases/download/v2026.11.2/mise-v2026.
 MISE_SHA256 = "07a552fd755664057bc58cd4fabb8a9fedde77d6b68fcbc81b23714ac0ca034a"
 DOWNLOAD_ATTEMPTS = 6
 DOWNLOAD_TIMEOUT = 120
-EXPORTED = {}
 
 # === Types === #
 
@@ -91,7 +88,6 @@ def roots(environment, workspace, home, platform):
 
 
 def export(values):
-    EXPORTED.update(values)
     os.environ.update(values)
     if destination := os.environ.get("GITHUB_ENV"):
         with Path(destination).open("a", encoding="utf-8") as stream:
@@ -366,23 +362,16 @@ def cache_plan(caches, environment):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "--platform", choices=("unix", "windows"), default=os.environ.get("SETUP_PLATFORM", "windows" if os.name == "nt" else "unix")
-    )
-    parser.add_argument("--roots-only", action="store_true")
-    parser.add_argument("--emit-shell", action="store_true")
-    options = parser.parse_args()
+    platform = "windows" if os.name == "nt" else "unix"
     workspace = Path.cwd()
-    if options.platform == "windows":
+    if platform == "windows":
         temporary_root(workspace)
     with group("Toolchain Roots"):
-        export(roots(os.environ, workspace, Path.home(), options.platform))
-        export({name: os.environ[name] for name in ("COMPILER_CACHE_BACKEND", "COMPILER_CACHE_MODE") if os.environ.get(name)})
+        export(roots(os.environ, workspace, Path.home(), platform))
         rustup()
         if destination := os.environ.get("GITHUB_OUTPUT"):
             with Path(destination).open("a", encoding="utf-8") as stream:
-                caches = cache_plan(json.loads(os.environ.get("CACHE_PLAN", "{}")), os.environ)
+                caches = cache_plan(json.loads(os.environ["CACHE_PLAN"]) if os.environ.get("RESTORE_CACHES") == "true" else {}, os.environ)
                 for name, cache in caches.items():
                     for field in ("path", "key", "restore-keys"):
                         value = cache.get(field, "")
@@ -391,10 +380,8 @@ def main():
                         if field == "path" and not value.strip():
                             raise ValueError(f"cache path is empty: {name}")
                         stream.write(f"{name}-{field}<<CACHE_VALUE\n{value}\nCACHE_VALUE\n")
-    if options.roots_only:
-        return
     with group("Native Prerequisites"):
-        windows(workspace) if options.platform == "windows" else unix()
+        windows(workspace) if platform == "windows" else unix()
     subprocess.run(["zstd", "--version"], check=True, stdout=sys.stderr, creationflags=spawn_flags())
 
 
@@ -403,14 +390,4 @@ def main():
 # === Entry Point === #
 
 if __name__ == "__main__":
-    if "--emit-shell" in sys.argv:
-        with contextlib.redirect_stdout(sys.stderr):
-            main()
-        for name, value in EXPORTED.items():
-            if os.name == "nt":
-                escaped = value.replace("'", "''")
-                print(f"$env:{name}='{escaped}'")
-            else:
-                print(f"export {name}={shlex.quote(value)}")
-    else:
-        main()
+    main()
