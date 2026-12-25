@@ -891,6 +891,37 @@ a leaf response without a Gateway round trip narrows it to the return path.
 Local timestamps have different boot origins. Silence alone cannot distinguish
 RF loss, collision, dispatcher delay, and a reset.
 
+### Soak Bench
+
+`bench soak` holds the Gateway's USB port for a long run and calls each leaf
+through it at a fixed pace, so failures that need hours to appear (stack
+growth, wedged links, reboots) show up with timings attached:
+
+```sh
+mise run dev:cli -- --device <gateway-id> bench soak --remote <leaf-id> --minutes 120
+```
+
+Each tick calls one leaf (`node.status`, alternating with `hyphos.blink.set` on
+blink nodes, whose answer must echo the requested LED state), reads the Gateway's
+own status over USB, and follows the Gateway journal, which costs no airtime.
+Every `--snapshot-s` (60) it reads `diagnostics` from every node and the Gateway
+roster. The default one call per second stays well under the 10% duty cycle;
+lower `--interval-ms` to load the link harder. Leave out `--remote` to call every
+leaf the Gateway reports. Do not write to a leaf over its own USB during the run:
+that lease makes routed writes fail as leased for a minute.
+
+Logs land in `.stkr/soak/<start>/` (or `--output`): `calls.jsonl` has one line per
+call with its latency and error, `snapshots.jsonl` the diagnostics, rosters, and
+reconnects, `gateway-journal.jsonl` the journal in the `record` schema, and
+`windows.jsonl` latency percentiles per `--window-minutes` (10). `summary.json`
+holds per-operation latency (min, mean, p50, p95, p99, max), Gateway mesh round
+trips, retries and transmit timings, and per-node reboots, request and journal
+counter deltas, longest outage, and roster silence. The run fails, exiting 3,
+when a node rebooted (its uptime went back), a blink write answered the wrong
+state, a leaf left the roster or was evicted, the Gateway's USB connection
+dropped, or an operation failed more than `--max-failure-percent` (1) of calls.
+Ctrl-C stops early and still writes the summary.
+
 Every leaf, including enrolled leaves, replies to broadcast discovery after a
 0-500 ms deterministic jitter that changes with the sweep request ID. The Gateway
 collects for 650 ms; search sweeps are two seconds apart, settling to sixty seconds
