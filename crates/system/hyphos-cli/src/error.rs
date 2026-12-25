@@ -55,6 +55,9 @@ pub enum Error {
 
     #[error("{0}")]
     New(String),
+
+    #[error("{0}")]
+    Bench(String),
 }
 
 /* === Traits === */
@@ -66,7 +69,7 @@ impl Error {
     pub fn exit_code(&self) -> u8 {
         match self {
             Self::Environment(_) | Self::Hyphos(hyphos::Error::InvalidArgument(_)) => 2,
-            Self::Io(_) | Self::Json(_) | Self::Hyphos(_) | Self::Flash(_) | Self::Build(_) | Self::New(_) => 3,
+            Self::Io(_) | Self::Json(_) | Self::Hyphos(_) | Self::Flash(_) | Self::Build(_) | Self::New(_) | Self::Bench(_) => 3,
         }
     }
 }
