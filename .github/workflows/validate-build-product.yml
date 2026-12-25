@@ -30,7 +30,7 @@ jobs:
     env:
       MISE_ENABLE_TOOLS: python,rust,sccache,uv
     steps:
-    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         fetch-depth: 0
     - id: setup
@@ -41,7 +41,7 @@ jobs:
     - name: Archive Output
       run: mise run ci:artifacts -- pack --archive target/ci/build-${{
         env.PROFILE }}-product-${{ matrix.platform }}.tar.zst --profile ${{ env.PROFILE }} --paths 5b227461726765742f6275696c642f7b70726f66696c657d2f7b7461726765747d2f62696e222c20227461726765742f6275696c642f7b70726f66696c657d2f7b7461726765747d2f707974686f6e222c20227461726765742f6275696c642f7b70726f66696c657d2f7b7461726765747d2f70726f64756374225d
-    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: build-${{ env.PROFILE }}-product-${{ matrix.platform }}
         path: target/ci/build-${{ env.PROFILE }}-product-${{ matrix.platform }}.tar.zst
@@ -52,7 +52,7 @@ jobs:
       if: runner.os == 'Linux'
       run: mise run ci:artifacts -- pack --archive target/ci/firmware.tar.zst
         --profile ${{ env.PROFILE }} --paths 5b227461726765742f6275696c642f7b70726f66696c657d2f7b7461726765747d2f6669726d77617265225d
-    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       if: runner.os == 'Linux'
       with:
         name: build-${{ env.PROFILE }}-firmware
@@ -63,7 +63,7 @@ jobs:
         setup: ${{ steps.setup.outputs.steps }}
     - run: mise run check:python:generated --profile ${{ env.PROFILE }}
     - run: mise run test --language python --profile ${{ env.PROFILE }}
-    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       if: always()
       with:
         name: junit-python-${{ matrix.platform }}
@@ -74,6 +74,6 @@ jobs:
       matrix:
         include:
         - platform: unix
-          runner: ubuntu-latest
+          runner: ubuntu-26.04
         - platform: windows
-          runner: windows-latest
+          runner: windows-2025-vs2026

@@ -30,7 +30,7 @@ jobs:
     env:
       MISE_ENABLE_TOOLS: ${{ matrix.tools }}
     steps:
-    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         fetch-depth: 0
     - id: setup
@@ -47,24 +47,24 @@ jobs:
         include:
         - work: Repository
           platform: unix
-          runner: ubuntu-latest
+          runner: ubuntu-26.04
           tools: go,python,uv,aqua:koalaman/shellcheck,go:github.com/rhysd/actionlint/cmd/actionlint,taplo
           command: mise run check:repository
         - work: Python
           platform: unix
-          runner: ubuntu-latest
+          runner: ubuntu-26.04
           tools: python,uv
           command: mise run check:python
         - work: Rust
           platform: unix
-          runner: ubuntu-latest
+          runner: ubuntu-26.04
           tools: python,rust,uv,github:bnjbvr/cargo-machete
           command: 'mise run check:rust
 
             mise run lint:rust'
         - work: Rust
           platform: windows
-          runner: windows-latest
+          runner: windows-2025-vs2026
           tools: python,rust,uv,github:bnjbvr/cargo-machete
           command: 'mise run check:rust
 

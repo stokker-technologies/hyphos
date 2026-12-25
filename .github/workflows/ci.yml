@@ -30,10 +30,10 @@ jobs:
     name: Check / CI / Impact
     # A Closed Review Starts a Run Only to Cancel Its Unfinished Validation; It Takes No Runner.
     if: github.event.action != 'closed'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
-    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         fetch-depth: 0
         persist-credentials: false
@@ -87,7 +87,7 @@ jobs:
       == ''success'''
   required:
     name: Check / CI / Required
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     if: ${{ !cancelled() && github.event.action != 'closed' }}
     needs:
@@ -98,7 +98,7 @@ jobs:
     - package
     - rehearsal
     steps:
-    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
     - uses: ./.github/actions/setup
@@ -113,13 +113,13 @@ jobs:
     needs:
     - required
     if: github.event_name == 'push' && github.ref == 'refs/heads/dev' && !cancelled()
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
       actions: write
       contents: read
     steps:
-    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
     - uses: ./.github/actions/setup

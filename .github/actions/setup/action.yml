@@ -12,7 +12,7 @@ outputs:
 runs:
   using: composite
   steps:
-  - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+  - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
     with:
       python-version: '3.13'
   - id: native
@@ -43,7 +43,7 @@ runs:
   - id: mise
     name: Cache / Mise
     if: steps.native.outputs.mise-path != ''
-    uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+    uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
     with:
       path: ${{ steps.native.outputs.mise-path }}
       key: ${{ steps.native.outputs.mise-key }}
@@ -51,7 +51,7 @@ runs:
   - id: cargo_downloads
     name: Cache / Cargo
     if: steps.native.outputs.cargo_downloads-path != ''
-    uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+    uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
     with:
       path: ${{ steps.native.outputs.cargo_downloads-path }}
       key: ${{ steps.native.outputs.cargo_downloads-key }}
@@ -59,7 +59,7 @@ runs:
   - id: uv
     name: Cache / UV
     if: steps.native.outputs.uv-path != ''
-    uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+    uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
     with:
       path: ${{ steps.native.outputs.uv-path }}
       key: ${{ steps.native.outputs.uv-key }}
@@ -67,7 +67,7 @@ runs:
   - id: sccache
     name: Cache / Compiler
     if: steps.native.outputs.sccache-path != ''
-    uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+    uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
     with:
       path: ${{ steps.native.outputs.sccache-path }}
       key: ${{ steps.native.outputs.sccache-key }}
@@ -75,7 +75,7 @@ runs:
   - id: install
     name: Install Tools
     continue-on-error: true
-    uses: jdx/mise-action@08ae2a091c038e1e05ec6f5115dc5c69d5a2a6b8
+    uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
     env:
       RUSTC_WRAPPER: ""
     with:
@@ -89,7 +89,7 @@ runs:
     run: sleep 60
   - name: Retry Tool Installation
     if: steps.install.outcome == 'failure'
-    uses: jdx/mise-action@08ae2a091c038e1e05ec6f5115dc5c69d5a2a6b8
+    uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
     env:
       RUSTC_WRAPPER: ""
       MISE_LOG_LEVEL: debug
