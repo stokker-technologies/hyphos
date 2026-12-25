@@ -43,13 +43,13 @@ env:
 jobs:
   publish:
     name: ${{ inputs.report && 'Report / Nightly' || inputs.rehearse && 'Rehearsal' || 'Publish / GitHub' }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 120
     env:
       MISE_ENABLE_TOOLS: python,rust,uv,git-cliff
       PROFILE: ${{ inputs.profile }}
     steps:
-    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         fetch-depth: 0
     - id: setup
@@ -62,7 +62,7 @@ jobs:
       env:
         GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
         RELEASE_TARGET_SHA: ${{ github.sha }}
-    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
       with:
         name: package-${{ env.PROFILE }}-rust-unix
         path: target/ci
@@ -73,7 +73,7 @@ jobs:
       run: mise run ci:artifacts -- extract --archive target/ci/package-${{
         env.PROFILE }}-rust-unix.tar.zst --profile ${{ env.PROFILE }}
       if: '!inputs.report'
-    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
       with:
         name: package-${{ env.PROFILE }}-rust-windows
         path: target/ci
@@ -84,7 +84,7 @@ jobs:
       run: mise run ci:artifacts -- extract --archive target/ci/package-${{
         env.PROFILE }}-rust-windows.tar.zst --profile ${{ env.PROFILE }}
       if: '!inputs.report'
-    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
       with:
         name: package-${{ env.PROFILE }}-python-unix
         path: target/ci
@@ -95,7 +95,7 @@ jobs:
       run: mise run ci:artifacts -- extract --archive target/ci/package-${{
         env.PROFILE }}-python-unix.tar.zst --profile ${{ env.PROFILE }}
       if: '!inputs.report'
-    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
       with:
         name: package-${{ env.PROFILE }}-python-windows
         path: target/ci
@@ -124,7 +124,7 @@ jobs:
       env:
         GH_TOKEN: ${{ github.token }}
         RESULTS: ${{ inputs.results }}
-    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       if: '!inputs.report && !inputs.rehearse'
       with:
         name: release-manifest

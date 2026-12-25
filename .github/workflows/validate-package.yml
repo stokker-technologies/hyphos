@@ -30,21 +30,21 @@ jobs:
     env:
       MISE_ENABLE_TOOLS: ${{ matrix.platform == 'unix' && 'python,rust,uv,git-cliff' || 'python,uv,git-cliff' }}
     steps:
-    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         fetch-depth: 0
     - id: setup
       uses: ./.github/actions/setup
       with:
         caches: true
-    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
       with:
         name: build-${{ env.PROFILE }}-product-${{ matrix.platform }}
         path: target/ci
     - name: Extract Output
       run: mise run ci:artifacts -- extract --archive target/ci/build-${{
         env.PROFILE }}-product-${{ matrix.platform }}.tar.zst --profile ${{ env.PROFILE }}
-    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
       if: runner.os == 'Linux'
       with:
         name: build-${{ env.PROFILE }}-firmware
@@ -58,7 +58,7 @@ jobs:
     - name: Archive Output
       run: mise run ci:artifacts -- pack --archive target/ci/package-${{
         env.PROFILE }}-rust-${{ matrix.platform }}.tar.zst --profile ${{ env.PROFILE }} --paths 5b227461726765742f7061636b6167652f7b70726f66696c657d2f7b7461726765747d2f72757374225d
-    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: package-${{ env.PROFILE }}-rust-${{ matrix.platform }}
         path: target/ci/package-${{ env.PROFILE }}-rust-${{ matrix.platform }}.tar.zst
@@ -73,9 +73,9 @@ jobs:
       matrix:
         include:
         - platform: unix
-          runner: ubuntu-latest
+          runner: ubuntu-26.04
         - platform: windows
-          runner: windows-latest
+          runner: windows-2025-vs2026
   package_python:
     name: Bindings / Python (${{ matrix.platform }})
     runs-on: ${{ matrix.runner }}
@@ -83,14 +83,14 @@ jobs:
     env:
       MISE_ENABLE_TOOLS: python,uv
     steps:
-    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         fetch-depth: 0
     - id: setup
       uses: ./.github/actions/setup
       with:
         caches: true
-    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
       with:
         name: build-${{ env.PROFILE }}-product-${{ matrix.platform }}
         path: target/ci
@@ -101,7 +101,7 @@ jobs:
     - name: Archive Output
       run: mise run ci:artifacts -- pack --archive target/ci/package-${{
         env.PROFILE }}-python-${{ matrix.platform }}.tar.zst --profile ${{ env.PROFILE }} --paths 5b227461726765742f7061636b6167652f7b70726f66696c657d2f7b7461726765747d2f707974686f6e225d
-    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: package-${{ env.PROFILE }}-python-${{ matrix.platform }}
         path: target/ci/package-${{ env.PROFILE }}-python-${{ matrix.platform }}.tar.zst
@@ -116,6 +116,6 @@ jobs:
       matrix:
         include:
         - platform: unix
-          runner: ubuntu-latest
+          runner: ubuntu-26.04
         - platform: windows
-          runner: windows-latest
+          runner: windows-2025-vs2026
