@@ -110,6 +110,9 @@ CLI through mise. The CLI crate does not publish to crates.io.
 
 Use one pull request into `dev` and squash immediately when provider protections permit it. Ordinary dev pushes run the checks and the Product and Tests builds with their tests, and save the caches reviews restore; reviews also run packaging. Only dev saves caches, and Check / CI / Caches keeps the newest cache of each family. Release reviews run the full release gate and rehearsal on the exact tree that is tagged. Never bypass existing protections. Nightly publication waits for Product, whose Python tests must pass, and for packaging, while the Rust tests and coverage run independently; a started publisher is never cancelled.
 
+Examples, tests and documentation use made-up names (`example`, `lab`, `margaret`), never a real
+company, customer or person.
+
 ## Reporting Issues
 
 Bug reports, focused fixes, hardware observations, and examples are welcome.
