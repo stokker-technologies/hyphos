@@ -72,8 +72,8 @@ fn export_aliases(source: &Bound<'_, PyModule>, parent: &Bound<'_, PyModule>) ->
     Ok(())
 }
 
-#[pymodule]
-fn _native(py: Python<'_>, module: &Bound<'_, PyModule>) -> PyResult<()> {
+#[pymodule(name = "_native")]
+fn native(py: Python<'_>, module: &Bound<'_, PyModule>) -> PyResult<()> {
     logging::install(py)?;
     error::register(py, module)?;
     module.add_function(wrap_pyfunction!(discovery::discover, module)?)?;

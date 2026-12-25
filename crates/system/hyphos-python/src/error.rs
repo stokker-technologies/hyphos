@@ -74,7 +74,7 @@ create_exception!(hyphos, NotFoundError, HyphosError, "The addressed node, chann
 
 create_exception!(hyphos, BusyError, HyphosError, "The resource is executing conflicting work; retry after it completes.");
 
-create_exception!(hyphos, ConflictError, HyphosError, "NodeHandle state does not allow the request yet; change that state first.");
+create_exception!(hyphos, ConflictError, HyphosError, "The node handle's state does not allow the request yet; change that state first.");
 
 create_exception!(hyphos, LeasedError, HyphosError, "Another host holds the node's lease; writes wait until it is released or expires.");
 
