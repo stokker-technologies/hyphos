@@ -130,7 +130,7 @@ impl Link for SimulatedLink {
             return Err(LinkError::Timeout);
         };
         Timer::at(at).await;
-        let bytes = self.air.borrow_mut().arrivals.pop_front().map(|arrival| arrival.bytes).unwrap_or_default();
+        let bytes = self.air.borrow_mut().arrivals.pop_front().map_or_default(|arrival| arrival.bytes);
         let length = bytes.len().min(buffer.len());
         buffer[..length].copy_from_slice(&bytes[..length]);
         Ok(length)

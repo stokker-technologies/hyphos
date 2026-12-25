@@ -82,7 +82,7 @@ pub(crate) fn run(args: &Args) -> Result<()> {
 /* === Private Functions === */
 
 fn names(path: &Path) -> Result<Names> {
-    let base = path.file_name().map(|name| name.to_string_lossy().to_lowercase()).unwrap_or_default();
+    let base = path.file_name().map_or_default(|name| name.to_string_lossy().to_lowercase());
     let mut name = String::new();
     for character in base.chars() {
         let character = if character.is_ascii_alphanumeric() { character } else { '-' };

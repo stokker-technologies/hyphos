@@ -366,7 +366,7 @@ impl Soak {
     /// Calls one leaf: a read on odd ticks, and on even ticks a write that blink nodes must echo back.
     async fn call_remote(&mut self, index: usize) -> Result<()> {
         let (id, node) = self.remotes[index].clone();
-        let identifier = self.health.get(&id.0).map(|health| health.identifier.clone()).unwrap_or_default();
+        let identifier = self.health.get(&id.0).map_or_default(|health| health.identifier.clone());
         let write = identifier == BLINK && self.ticks / self.remotes.len() as u64 % 2 == 1;
         if !write {
             let started = Instant::now();

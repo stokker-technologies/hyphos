@@ -7,7 +7,7 @@
 # === Tools === #
 
 [tools]
-rust = { version = "1.99.0", components = "clippy,rustfmt,llvm-tools", profile = "minimal", targets = "thumbv6m-none-eabi" }
+rust = { version = "1.101.0", components = "clippy,rustfmt,llvm-tools", profile = "minimal", targets = "thumbv6m-none-eabi" }
 
 [tools."github:stokker-technologies/hyphos"]
 version = "{{version}}"

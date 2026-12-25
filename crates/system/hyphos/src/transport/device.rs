@@ -88,8 +88,7 @@ fn device_from_port(port: &SerialPortInfo) -> Option<UsbDevice> {
         .product
         .as_deref()
         .and_then(|product| product.strip_prefix(PRODUCT_PREFIX))
-        .map(|label| label.trim_start().to_owned())
-        .unwrap_or_default();
+        .map_or_default(|label| label.trim_start().to_owned());
     Some(UsbDevice { id, label, port: port.port_name.clone() })
 }
 
