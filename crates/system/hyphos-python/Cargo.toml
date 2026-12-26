@@ -1,0 +1,84 @@
+# === Package === #
+
+[package]
+name = "hyphos-python"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+# === Package Targets === #
+
+[lib]
+name = "_native"
+crate-type = ["cdylib", "rlib"]
+test = false
+doctest = false
+
+# === Features === #
+
+# === Dependencies === #
+
+[dependencies]
+# Local
+hyphos = { workspace = true, features = ["log"] }
+
+# Git
+
+# Error Handling
+
+# Logging
+log = { workspace = true }
+pyo3-log = { workspace = true }
+
+# Utilities
+pyo3 = { workspace = true }
+
+# Serialization
+serde_json = { workspace = true }
+
+# Configuration
+
+# Filesystem
+
+# Parsing
+
+# Concurrency
+
+# Async
+pyo3-async-runtimes = { workspace = true, features = ["tokio-runtime"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "sync"] }
+
+# Networking
+
+# Storage
+
+# UI
+
+# Testing
+
+# === Build Dependencies === #
+
+# === Dev Dependencies === #
+
+# === Target Dependencies === #
+
+# === Test Targets === #
+
+# === Bench Targets === #
+
+# === Example Targets === #
+
+# === Workspace Lints === #
+
+# === Lints === #
+
+[lints]
+workspace = true
+
+# === Profiles === #
+
+# === Patches === #
+
+# === Other === #

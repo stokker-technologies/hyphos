@@ -1,0 +1,150 @@
+name: CI
+run-name: ${{ github.event_name == 'pull_request' && github.event.action == 'closed' && 'CI / Closed Review' || github.event_name == 'pull_request'
+  && github.event.pull_request.draft && 'CI / Draft Review' || 'CI / Validation' }}
+'on':
+  push:
+    branches:
+    - dev
+  pull_request:
+    types:
+    - opened
+    - synchronize
+    - reopened
+    - ready_for_review
+    - closed
+  workflow_dispatch: {}
+permissions:
+  contents: read
+env:
+  MISE_LOCKED: '1'
+  GIT_CONFIG_COUNT: '1'
+  GIT_CONFIG_KEY_0: core.longpaths
+  GIT_CONFIG_VALUE_0: 'true'
+# Only Reviews Cancel Superseded Runs; Each dev Validation Completes, Since Its Completion Drives Release.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && !(github.event.action == 'closed' && github.event.pull_request.merged && startsWith(github.head_ref,
+    'release/v')) }}
+jobs:
+  impact:
+    name: Check / CI / Impact
+    # A Closed Review Starts a Run Only to Cancel Its Unfinished Validation; It Takes No Runner.
+    if: github.event.action != 'closed'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        fetch-depth: 0
+        persist-credentials: false
+    - uses: ./.github/actions/setup
+    - id: impact
+      run: mise run ci:impact
+      env:
+        IMPACT_TARGET: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || github.event.before }}
+        IMPACT_SCOPE: ${{ github.event_name == 'push' && 'build' || '' }}
+    env:
+      MISE_ENABLE_TOOLS: python,uv
+    outputs:
+      jobs: ${{ steps.impact.outputs.jobs }}
+  check:
+    name: Check
+    uses: ./.github/workflows/validate-check.yml
+    needs:
+    - impact
+    with:
+      channel: ci
+      profile: ${{ startsWith(github.head_ref, 'release/v') && 'release' || 'dev' }}
+    if: 'needs.impact.result == ''success'' && !cancelled() && contains(fromJSON(needs.impact.outputs.jobs), ''check'')'
+  build_product:
+    name: Build
+    uses: ./.github/workflows/validate-build-product.yml
+    needs:
+    - impact
+    with:
+      channel: ci
+      profile: ${{ startsWith(github.head_ref, 'release/v') && 'release' || 'dev' }}
+    if: 'needs.impact.result == ''success'' && !cancelled() && contains(fromJSON(needs.impact.outputs.jobs), ''build_product'')'
+  build_tests:
+    name: Build
+    uses: ./.github/workflows/validate-build-tests.yml
+    needs:
+    - impact
+    with:
+      channel: ci
+      profile: ${{ startsWith(github.head_ref, 'release/v') && 'release' || 'dev' }}
+    if: 'needs.impact.result == ''success'' && !cancelled() && contains(fromJSON(needs.impact.outputs.jobs), ''build_tests'')'
+  package:
+    name: Package
+    uses: ./.github/workflows/validate-package.yml
+    needs:
+    - impact
+    - build_product
+    with:
+      channel: ci
+      profile: ${{ startsWith(github.head_ref, 'release/v') && 'release' || 'dev' }}
+    if: 'needs.impact.result == ''success'' && !cancelled() && contains(fromJSON(needs.impact.outputs.jobs), ''package'') && needs.build_product.result
+      == ''success'''
+  required:
+    name: Check / CI / Required
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    if: ${{ !cancelled() && github.event.action != 'closed' }}
+    needs:
+    - impact
+    - check
+    - build_product
+    - build_tests
+    - package
+    - rehearsal
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+    - uses: ./.github/actions/setup
+    - run: mise run ci:required
+      env:
+        RESULTS: ${{ toJSON(needs) }}
+    env:
+      MISE_ENABLE_TOOLS: python,uv
+  prune_caches:
+    # Keeps Only the Newest Cache of Each Family, So the Storage Budget Never Turns the Cache Read Only and Strands Every Job Cold.
+    name: Check / CI / Caches
+    needs:
+    - required
+    if: github.event_name == 'push' && github.ref == 'refs/heads/dev' && !cancelled()
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      actions: write
+      contents: read
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+    - uses: ./.github/actions/setup
+    - name: Prune Superseded Caches
+      continue-on-error: true
+      run: mise run ci:prune-caches
+      env:
+        GITHUB_TOKEN: ${{ github.token }}
+    env:
+      MISE_ENABLE_TOOLS: python,uv
+  rehearsal:
+    # Stages Exactly What Publication Uploads And Dry-Runs crates.io And PyPI On The Release Review, So Merging It Is The Release.
+    name: Release
+    uses: ./.github/workflows/publish.yml
+    needs:
+    - impact
+    - package
+    with:
+      channel: stable
+      profile: release
+      build-run: ${{ github.run_id }}
+      rehearse: true
+    if: 'needs.impact.result == ''success'' && !cancelled() && contains(fromJSON(needs.impact.outputs.jobs), ''rehearsal'') && needs.package.result
+      == ''success'''
+    permissions:
+      contents: write
+      actions: read
+      id-token: write

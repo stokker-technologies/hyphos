@@ -1,0 +1,356 @@
+# ***
+#
+# Hyphos
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+# ***
+
+# === Settings === #
+
+[settings]
+lockfile = true
+
+# === Tools === #
+
+[tools]
+# Languages and Runtimes
+go = "1.27.5"
+python = "3.15.3"
+rust = { version = "1.101.0", components = "clippy,rustfmt,llvm-tools", profile = "minimal", targets = "thumbv6m-none-eabi" }
+
+# Package Managers
+uv = "0.14.0"
+
+# Rust Toolchain
+"aqua:nextest-rs/nextest/cargo-nextest" = "0.9.154"
+"aqua:taiki-e/cargo-llvm-cov" = "0.9.4"
+"github:bnjbvr/cargo-machete" = "0.10.1"
+sccache = "0.23.0"
+
+# Formatting and Linting
+"aqua:koalaman/shellcheck" = "0.12.0"
+"go:github.com/rhysd/actionlint/cmd/actionlint" = "v1.7.13-0.20260417151945-fd33e9f582a0"
+taplo = "0.10.0"
+
+# Release and Signing
+git-cliff = "2.14.2"
+
+# Project Statistics
+"aqua:boyter/scc" = "4.1.0"
+
+# === Environment === #
+
+[env]
+PYTHONDONTWRITEBYTECODE = "1"
+
+# === Variables === #
+
+[vars]
+python = "uv run --no-sync --project tools/python"
+tools = "uv run --no-sync --project tools/python python -m"
+firmware_converter = "cargo:elf2uf2-rs@2.2.0"
+
+# === Entry Points === #
+
+[tasks.prepare]
+description = "Prepare Tools and Inputs"
+usage = 'flag "--refresh-lock" help="Refresh the Python Workspace Lock Before Synchronizing"'
+run = ["{% if usage.refresh_lock %}uv lock{% endif %}", "uv sync --locked --project tools/python --all-groups"]
+
+[tasks.format]
+description = "Format Every Language"
+run = "{{vars.tools}} hyphos_tools.ci.tasks format"
+
+[tasks.lint]
+description = "Lint Every Language"
+run = "{{vars.tools}} hyphos_tools.ci.tasks lint"
+
+[tasks.check]
+description = "Check Languages and Repository"
+run = "{{vars.tools}} hyphos_tools.ci.tasks check"
+
+[tasks.build]
+description = "Build Products, Wheels and Linux Firmware or the Tests Artifact"
+run = "{{vars.tools}} hyphos_tools.ci.tasks build"
+
+[tasks.test]
+description = "Test Languages and Layers"
+run = "{{vars.tools}} hyphos_tools.ci.tasks test"
+
+[tasks.package]
+description = "Package Built Artifacts"
+run = "{{vars.tools}} hyphos_tools.ci.tasks package"
+
+[tasks."release:prepare"]
+description = "Prepare the Next Release (--review Opens or Refreshes the Standing Release Review)"
+run = "{{vars.tools}} hyphos_tools.release.run prepare"
+
+[tasks."release:publish"]
+description = "Publish a Tagged GitHub Release"
+run = [{ task = "release:publish:assets" }, { task = "release:publish:finalize" }]
+
+[tasks."release:rehearse"]
+description = "Stage the Release Downloads and Dry-Run Every Registry Without Credentials"
+run = "{{vars.tools}} hyphos_tools.release.run rehearse"
+
+[tasks."release:tag"]
+description = "Tag the Merged Release Review and Fast-Forward Main"
+run = "{{vars.tools}} hyphos_tools.release.run tag"
+
+[tasks."release:verify"]
+description = "Verify Published Release Assets"
+run = "{{vars.tools}} hyphos_tools.release.run verify"
+
+# === Internal Steps === #
+
+[tasks."prepare:firmware"]
+hide = true
+description = "Install the Pinned Firmware Converter with Compiler Preflight"
+run = "{{vars.tools}} hyphos_tools.prepare.firmware {{vars.firmware_converter}}"
+
+[tasks."format:python"]
+hide = true
+description = "Format Python"
+usage = 'flag "--check"'
+run = '{{vars.python}} ruff format "tools/python" "crates/system/hyphos-python"{% if usage.check %} --check{% endif %}'
+
+[tasks."format:rust"]
+hide = true
+description = "Format Rust"
+usage = 'flag "--check"'
+run = "cargo fmt --all{% if usage.check %} --check{% endif %}"
+
+[tasks."format:toml"]
+hide = true
+description = "Format TOML"
+usage = 'flag "--check"'
+run = "git ls-files -z -- '*.toml' | xargs -0 taplo fmt --config tools/config/taplo.toml --option column_width=140{% if usage.check %} --check{% endif %}"
+run_windows = "powershell -NoProfile -Command \"$files = @(git ls-files -- '*.toml'); if ($files.Count -gt 0) { & taplo fmt --config tools/config/taplo.toml --option column_width=140{% if usage.check %} --check{% endif %} -- @files; exit $LASTEXITCODE }\""
+
+[tasks."lint:python"]
+hide = true
+description = "Lint Python"
+run = [
+  '{{vars.python}} ruff check "tools/python" "crates/system/hyphos-python"',
+  "{{vars.python}} ty check tools/python",
+  "{{vars.python}} basedpyright --project crates/system/hyphos-python/pyproject.toml",
+]
+
+[tasks."lint:rust"]
+hide = true
+description = "Lint Rust"
+run = "{{vars.tools}} hyphos_tools.lint.rust"
+
+[tasks."check:python"]
+hide = true
+description = "Check Python"
+run = [{ task = "format:python --check" }, { task = "lint:python" }]
+
+[tasks."check:python:generated"]
+hide = true
+description = "Verify Native Python Exports Against Stubs"
+usage = 'flag "--profile <profile>" default="dev"'
+run = "{{vars.tools}} hyphos_tools.check.python.generated --profile {{usage.profile}}"
+
+[tasks."check:repository"]
+hide = true
+description = "Check Repository Configuration and Conventions"
+run = [{ task = "format:toml --check" }, "shellcheck --version", "actionlint"]
+
+[tasks."check:rust"]
+hide = true
+description = "Check Rust"
+run = [{ task = "format:rust --check" }, "cargo-machete --skip-target-dir"]
+
+[tasks."build:product"]
+hide = true
+description = "Build Native Products, Wheels and Linux Firmware"
+usage = 'flag "--profile <profile>" default="dev"'
+run = "{{vars.tools}} hyphos_tools.build --profile {{usage.profile}}"
+
+[tasks."build:rust:compatibility"]
+hide = true
+description = "Check Noncanonical Rust Feature Combinations Locally"
+run = "{{vars.tools}} hyphos_tools.build.rust.compatibility"
+
+[tasks."build:rust:focused"]
+hide = true
+description = "Compile or Test a Focused Rust Selection"
+run = "{{vars.tools}} hyphos_tools.build.cargo focused"
+
+[tasks."build:rust:tests"]
+hide = true
+description = "Build the Shared Test Archive and Fixtures"
+usage = 'flag "--profile <profile>" default="dev"'
+run = "{{vars.tools}} hyphos_tools.build.rust.tests --profile {{usage.profile}}"
+
+[tasks."dev:cli"]
+hide = true
+description = "Run the Hyphos Command-Line Interface"
+run = "{{vars.tools}} hyphos_tools.build.develop cli"
+
+[tasks."dev:python"]
+hide = true
+description = "Install the Python Extension for Local Development"
+run = "{{vars.tools}} hyphos_tools.build.develop python"
+
+[tasks."test:python:integration"]
+hide = true
+description = "Test Project Automation"
+usage = 'flag "--profile <profile>" default="dev"'
+run = "{{vars.tools}} hyphos_tools.test.run test --profile {{usage.profile}} --category integration --language python --project tools/python"
+
+[tasks."test:python:acceptance"]
+hide = true
+description = "Test Installed Python Distribution"
+usage = 'flag "--profile <profile>" default="dev"'
+run = "{{vars.tools}} hyphos_tools.test.run test --profile {{usage.profile}} --category acceptance --language python --project crates/system/hyphos-python"
+
+[tasks."test:python:coverage"]
+hide = true
+description = "Measure Python Coverage over Instrumented Lanes"
+usage = 'flag "--profile <profile>" default="dev"'
+run = [
+  "{{vars.tools}} hyphos_tools.test.archive --profile {{usage.profile}} --install-wheels",
+  "{{vars.tools}} hyphos_tools.test.run coverage --language python --profile {{usage.profile}} --project crates/system/hyphos-python -- --cov-reset --cov=hyphos",
+]
+
+[tasks."test:rust:unit"]
+hide = true
+description = "Test Unit Rust"
+usage = 'flag "--profile <profile>" default="dev"'
+run = "{{vars.tools}} hyphos_tools.test.run test --profile {{usage.profile}} --category unit --language rust"
+
+[tasks."test:rust:integration"]
+hide = true
+description = "Test Integration Rust"
+usage = 'flag "--profile <profile>" default="dev"'
+run = "{{vars.tools}} hyphos_tools.test.run test --profile {{usage.profile}} --category integration --language rust"
+
+[tasks."test:rust:acceptance"]
+hide = true
+description = "Test CLI Acceptance"
+usage = 'flag "--profile <profile>" default="dev"'
+run = "{{vars.tools}} hyphos_tools.test.run test --profile {{usage.profile}} --category acceptance --language rust"
+
+[tasks."test:rust:coverage"]
+hide = true
+description = "Measure Rust Coverage over Instrumented Lanes"
+usage = 'flag "--profile <profile>" default="dev"'
+run = "{{vars.tools}} hyphos_tools.test.run coverage --language rust --profile {{usage.profile}} -- --exclude hyphos-python"
+
+[tasks."test:rust:extended"]
+hide = true
+description = "Build and Test Instrumented Rust Transport Locally"
+usage = 'flag "--profile <profile>" default="dev"'
+run = "{{vars.tools}} hyphos_tools.test.rust.extended --profile {{usage.profile}}"
+
+[tasks."package:python"]
+hide = true
+description = "Package Python"
+usage = 'flag "--profile <profile>" default="dev"'
+run = "{{vars.tools}} hyphos_tools.package.product --language python --profile {{usage.profile}}"
+
+[tasks."package:rust"]
+hide = true
+description = "Package Rust"
+depends = ["prepare:firmware"]
+usage = 'flag "--profile <profile>" default="dev"'
+run = "{{vars.tools}} hyphos_tools.package.product --language rust --profile {{usage.profile}} --firmware-converter {{vars.firmware_converter}}"
+run_windows = "{{vars.tools}} hyphos_tools.package.product --language rust --profile {{usage.profile}}"
+
+[tasks."ci:artifacts"]
+hide = true
+description = "Pack or Extract Declared CI Artifacts"
+run = "{{vars.tools}} hyphos_tools.ci.artifacts"
+
+[tasks."ci:build"]
+hide = true
+description = "Run a Command with the Compiler Cache"
+run = "{{vars.tools}} hyphos_tools.ci.build"
+
+[tasks."ci:green"]
+hide = true
+description = "Require Green CI for the Exact Release Commit"
+run = "{{vars.tools}} hyphos_tools.ci.green"
+
+[tasks."ci:impact"]
+hide = true
+description = "Plan CI Jobs from Complete Changed Paths"
+run = "{{vars.tools}} hyphos_tools.ci.impact"
+
+[tasks."ci:nightly-freshness"]
+hide = true
+description = "Skip Only a Complete Published Nightly of the Current Commit"
+run = "{{vars.tools}} hyphos_tools.ci.nightly_freshness"
+
+[tasks."ci:nightly-report"]
+hide = true
+description = "Append Nightly Suite Results"
+run = "{{vars.tools}} hyphos_tools.ci.nightly"
+
+[tasks."ci:prerequisites"]
+hide = true
+description = "Install Selected Native CI Prerequisites"
+run = "python tools/python/src/hyphos_tools/ci/bootstrap.py"
+
+[tasks."ci:prune-caches"]
+hide = true
+description = "Delete Superseded and Closed Review Caches"
+run = "{{vars.tools}} hyphos_tools.ci.cache_prune"
+
+[tasks."ci:release-mode"]
+hide = true
+description = "Decide Whether Release Tags, Refreshes the Standing Review, or Skips"
+run = "{{vars.tools}} hyphos_tools.ci.release_mode"
+
+[tasks."ci:required"]
+hide = true
+description = "Require Every Selected CI Job"
+run = "{{vars.tools}} hyphos_tools.ci.required"
+
+[tasks."ci:review"]
+hide = true
+description = "Find the Green Review of This Exact Tree"
+run = "{{vars.tools}} hyphos_tools.ci.review"
+
+[tasks."release:nightly"]
+hide = true
+description = "Publish the Mutable Nightly Prerelease"
+run = "{{vars.tools}} hyphos_tools.release.nightly"
+
+[tasks."release:publish:assets"]
+hide = true
+description = "Draft the Release with Its Assets"
+run = "{{vars.tools}} hyphos_tools.release.run publish"
+
+[tasks."release:publish:finalize"]
+hide = true
+description = "Publish the Drafted Release"
+run = "{{vars.tools}} hyphos_tools.release.run finalize"
+
+[tasks."release:publish:python"]
+hide = true
+description = "Publish Python Packages"
+run = "{{vars.tools}} hyphos_tools.release.run python"
+
+[tasks."release:publish:rust"]
+hide = true
+description = "Publish Rust Crates"
+run = "{{vars.tools}} hyphos_tools.release.run crates"
+
+[tasks."release:verify:nightly"]
+hide = true
+description = "Verify Published Nightly Assets"
+run = "{{vars.tools}} hyphos_tools.release.run verify-nightly"
+
+[tasks.housekeeping]
+hide = true
+description = "Clean Owned Build Outputs and State"
+run = "stkr project housekeeping"
+
+[tasks."housekeeping:stats"]
+hide = true
+description = "Count Source Lines"
+run = "scc"

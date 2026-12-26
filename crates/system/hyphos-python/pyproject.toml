@@ -1,0 +1,47 @@
+[build-system]
+requires = ["maturin>=1.9,<2.0"]
+build-backend = "maturin"
+
+[project]
+name = "hyphos"
+description = "Typed Python bindings for Hyphos."
+requires-python = ">=3.10"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+dynamic = ["version"]
+dependencies = []
+
+[dependency-groups]
+dev = ["basedpyright==1.39.10", "maturin>=1.9,<2.0", "mypy==1.20.2", "pytest>=9.0,<10.0", "ruff>=0.14,<1.0"]
+
+[tool.maturin]
+exclude = ["**/__pycache__/**", "**/*.pyc"]
+python-source = "python"
+module-name = "hyphos._native"
+features = ["pyo3/extension-module"]
+# Refuse Native Linux Tags When The Extension Cannot Pass The Manylinux Audit.
+compatibility = "pypi"
+
+[tool.uv]
+cache-keys = [{ file = "pyproject.toml" }, { file = "Cargo.toml" }, { file = "src/**/*.rs" }]
+
+[tool.ruff]
+line-length = 140
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "C4", "SIM", "RUF"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["hyphos"]
+
+[tool.basedpyright]
+include = ["python/hyphos", "tests"]
+extraPaths = ["python"]
+pythonVersion = "3.10"
+typeCheckingMode = "strict"
+reportUnusedCallResult = "error"
+reportMissingModuleSource = false
+venv = ".venv"
+# Share The Repository Environment With Tooling And Native Binding Checks.
+venvPath = "../../.."

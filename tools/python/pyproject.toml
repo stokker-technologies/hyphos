@@ -1,0 +1,35 @@
+# ***
+#
+# Hyphos
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+# ***
+
+[project]
+name = "hyphos-tools"
+version = "0.0.0"
+description = "Repository automation for Hyphos"
+requires-python = ">=3.14"
+license = "Apache-2.0"
+dependencies = []
+
+[dependency-groups]
+dev = ["ruff==0.17.0", "ty==0.0.86", "basedpyright==1.39.10", "mypy==1.20.2", "maturin>=1.9,<2"]
+test = ["pytest>=9,<10", "pytest-cov>=7,<8", "pytest-timeout>=2,<3"]
+
+[build-system]
+requires = ["hatchling==1.32.3"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/hyphos_tools"]
+
+[tool.ruff]
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "UP", "B"]
+
+[tool.ty.environment]
+python-version = "3.14"

@@ -1,0 +1,29 @@
+# === Package === #
+
+[package]
+name = "hyphos-build"
+version.workspace = true
+description = "Build-script helper that links Hyphos RP2040 firmware binaries."
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+# === Package Targets === #
+
+# === Features === #
+
+# === Dependencies === #
+
+[dependencies]
+
+# === Build Dependencies === #
+
+# === Dev Dependencies === #
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+# === Lints === #
+
+[lints]
+workspace = true

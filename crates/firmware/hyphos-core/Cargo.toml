@@ -1,0 +1,136 @@
+# === Package === #
+
+[package]
+name = "hyphos-core"
+version.workspace = true
+description = "Node chassis shared by every Hyphos firmware image."
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+# === Package Targets === #
+
+# === Features === #
+
+[features]
+default = []
+std = ["hyphos-protocol/std"]
+# Runs a node on the host behind a pseudo-terminal (Linux and macOS); see `simulator`.
+simulator = [
+  "std",
+  "postcard/alloc",
+  "critical-section/std",
+  "defmt/unstable-test",
+  "embassy-time/mock-driver",
+  "embassy-time/generic-queue-8",
+  "dep:critical-section",
+  "dep:nix",
+]
+
+# === Dependencies === #
+
+[dependencies]
+# Local
+hyphos-protocol = { workspace = true }
+
+# Git
+
+# Error Handling
+thiserror = { workspace = true }
+
+# Logging
+defmt = { workspace = true }
+
+# Utilities
+heapless = { workspace = true }
+
+# Serialization
+postcard = { workspace = true }
+serde = { workspace = true }
+
+# Configuration
+
+# Filesystem
+
+# Parsing
+
+# Concurrency
+critical-section = { workspace = true, optional = true }
+
+# Async
+embassy-futures = { workspace = true }
+embassy-sync = { workspace = true }
+embassy-time = { workspace = true }
+
+# Networking
+lora-phy = { workspace = true }
+
+# Storage
+embedded-storage = { workspace = true }
+
+# UI
+
+# Testing
+
+# === Build Dependencies === #
+
+# === Dev Dependencies === #
+
+[dev-dependencies]
+# Local
+hyphos-protocol = { workspace = true, features = ["testing"] }
+
+# Git
+
+# Error Handling
+
+# Logging
+defmt = { workspace = true, features = ["unstable-test"] }
+
+# Utilities
+
+# Serialization
+
+# Configuration
+
+# Filesystem
+
+# Parsing
+
+# Concurrency
+critical-section = { workspace = true, features = ["std"] }
+
+# Async
+embassy-time = { workspace = true, features = ["generic-queue-8", "mock-driver"] }
+
+# Networking
+
+# Storage
+
+# UI
+
+# Testing
+
+# === Target Dependencies === #
+
+[target.'cfg(unix)'.dependencies]
+nix = { workspace = true, optional = true, features = ["fs", "term"] }
+
+# === Test Targets === #
+
+# === Bench Targets === #
+
+# === Example Targets === #
+
+# === Workspace Lints === #
+
+# === Lints === #
+
+[lints]
+workspace = true
+
+# === Profiles === #
+
+# === Patches === #
+
+# === Other === #

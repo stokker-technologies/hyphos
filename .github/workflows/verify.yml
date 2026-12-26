@@ -1,0 +1,85 @@
+name: Release / Verify
+'on':
+  workflow_call:
+    inputs:
+      channel:
+        description: ci, stable or nightly
+        type: string
+        required: true
+      profile:
+        description: Build Profile
+        type: string
+        default: dev
+      build-run:
+        description: Run Containing Packages
+        type: string
+        default: ''
+permissions:
+  contents: read
+  actions: read
+env:
+  GIT_CONFIG_COUNT: '1'
+  GIT_CONFIG_KEY_0: core.longpaths
+  GIT_CONFIG_VALUE_0: 'true'
+  PROFILE: ${{ inputs.profile }}
+  MISE_LOCKED: '1'
+  MISE_EXPERIMENTAL: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_HOME: ${{ github.workspace }}/.cache/cargo
+  UV_CACHE_DIR: ${{ github.workspace }}/.cache/uv
+  CARGO_BUILD_JOBS: '6'
+jobs:
+  verify:
+    name: Verify (${{ matrix.platform }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    env:
+      MISE_ENABLE_TOOLS: python,rust,uv
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        fetch-depth: 0
+    - id: setup
+      uses: ./.github/actions/setup
+      with:
+        caches: true
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: package-${{ env.PROFILE }}-rust-${{ matrix.platform }}
+        path: target/ci
+        run-id: ${{ inputs.build-run || github.run_id }}
+        github-token: ${{ github.token }}
+    - name: Extract Output
+      run: mise run ci:artifacts -- extract --archive target/ci/package-${{
+        env.PROFILE }}-rust-${{ matrix.platform }}.tar.zst --profile ${{ env.PROFILE }}
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: package-${{ env.PROFILE }}-python-${{ matrix.platform }}
+        path: target/ci
+        run-id: ${{ inputs.build-run || github.run_id }}
+        github-token: ${{ github.token }}
+    - name: Extract Output
+      run: mise run ci:artifacts -- extract --archive target/ci/package-${{
+        env.PROFILE }}-python-${{ matrix.platform }}.tar.zst --profile ${{ env.PROFILE }}
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: release-manifest
+        path: target/release-assets
+    - run: mise run ${{ inputs.channel == 'stable' && 'release:verify' || 'release:verify:nightly' }}
+      env:
+        GH_TOKEN: ${{ github.token }}
+    - uses: ./.github/actions/save-caches
+      with:
+        setup: ${{ steps.setup.outputs.steps }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+        - platform: unix
+          runner: ubuntu-26.04
+        - platform: windows
+          runner: windows-2025-vs2026
+    environment: release
+    permissions:
+      contents: read
+      actions: read

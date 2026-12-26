@@ -1,0 +1,213 @@
+name: Nightly
+run-name: Nightly / Validation
+'on':
+  schedule:
+  - cron: 0 */4 * * *
+  workflow_dispatch: {}
+permissions:
+  contents: read
+env:
+  GIT_CONFIG_COUNT: '1'
+  GIT_CONFIG_KEY_0: core.longpaths
+  GIT_CONFIG_VALUE_0: 'true'
+  PROFILE: release
+  MISE_LOCKED: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_HOME: ${{ github.workspace }}/.cache/cargo
+  UV_CACHE_DIR: ${{ github.workspace }}/.cache/uv
+  CARGO_BUILD_JOBS: '6'
+concurrency:
+  group: nightly
+  cancel-in-progress: false
+jobs:
+  freshness:
+    name: Check / Nightly / Freshness
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+    outputs:
+      build: ${{ steps.freshness.outputs.build }}
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+    - uses: ./.github/actions/setup
+    - id: freshness
+      name: Check the Published Nightly
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: mise run ci:nightly-freshness
+    if: github.ref == 'refs/heads/dev'
+    env:
+      MISE_ENABLE_TOOLS: python,uv
+  check:
+    name: Check
+    uses: ./.github/workflows/validate-check.yml
+    needs:
+    - freshness
+    with:
+      channel: nightly
+      profile: release
+    if: needs.freshness.outputs.build == 'true'
+  build_product:
+    name: Build
+    uses: ./.github/workflows/validate-build-product.yml
+    needs:
+    - freshness
+    with:
+      channel: nightly
+      profile: release
+    if: needs.freshness.outputs.build == 'true'
+  build_tests:
+    name: Build
+    uses: ./.github/workflows/validate-build-tests.yml
+    needs:
+    - freshness
+    with:
+      channel: nightly
+      profile: release
+    if: needs.freshness.outputs.build == 'true'
+  package:
+    name: Package
+    uses: ./.github/workflows/validate-package.yml
+    needs:
+    - freshness
+    - build_product
+    with:
+      channel: nightly
+      profile: release
+    if: needs.freshness.outputs.build == 'true'
+  coverage_rust:
+    needs:
+    - freshness
+    - build_product
+    - build_tests
+    if: needs.freshness.outputs.build == 'true'
+    name: Test / Library / Coverage (unix)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 120
+    env:
+      MISE_ENABLE_TOOLS: python,rust,sccache,uv,aqua:nextest-rs/nextest/cargo-nextest,aqua:taiki-e/cargo-llvm-cov
+      COMPILER_CACHE_KIND: coverage
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        fetch-depth: 0
+    - id: setup
+      uses: ./.github/actions/setup
+      with:
+        caches: true
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: build-${{ env.PROFILE }}-product-unix
+        path: target/ci
+    - name: Extract Output
+      run: mise run ci:artifacts -- extract --archive target/ci/build-${{
+        env.PROFILE }}-product-unix.tar.zst --profile ${{ env.PROFILE }}
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: build-${{ env.PROFILE }}-tests-unix
+        path: target/ci
+    - name: Extract Output
+      run: mise run ci:artifacts -- extract --archive target/ci/build-${{
+        env.PROFILE }}-tests-unix.tar.zst --profile ${{ env.PROFILE }}
+    - run: mise run ci:build -- mise run test:rust:coverage --profile release
+    - uses: ./.github/actions/save-caches
+      with:
+        setup: ${{ steps.setup.outputs.steps }}
+    concurrency:
+      group: nightly-coverage_rust-${{ github.run_id }}
+      cancel-in-progress: false
+  coverage_python:
+    needs:
+    - freshness
+    - build_product
+    if: needs.freshness.outputs.build == 'true'
+    name: Test / Bindings / Python / Coverage (unix)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 120
+    env:
+      MISE_ENABLE_TOOLS: python,uv
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        fetch-depth: 0
+    - id: setup
+      uses: ./.github/actions/setup
+      with:
+        caches: true
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: build-${{ env.PROFILE }}-product-unix
+        path: target/ci
+    - name: Extract Output
+      run: mise run ci:artifacts -- extract --archive target/ci/build-${{
+        env.PROFILE }}-product-unix.tar.zst --profile ${{ env.PROFILE }}
+    - run: mise run test:python:coverage --profile release
+    - uses: ./.github/actions/save-caches
+      with:
+        setup: ${{ steps.setup.outputs.steps }}
+    concurrency:
+      group: nightly-coverage_python-${{ github.run_id }}
+      cancel-in-progress: false
+  publish:
+    name: Release
+    uses: ./.github/workflows/publish.yml
+    needs:
+    - build_product
+    - package
+    with:
+      channel: nightly
+      profile: release
+    permissions:
+      contents: write
+      actions: read
+      id-token: write
+  verify:
+    name: Release
+    uses: ./.github/workflows/verify.yml
+    needs:
+    - publish
+    with:
+      channel: nightly
+      profile: release
+    permissions:
+      contents: read
+      actions: read
+  rehearsal:
+    # Advisory: Nightly Publication Never Needs This Job.
+    name: Release
+    uses: ./.github/workflows/publish.yml
+    needs:
+    - package
+    with:
+      channel: nightly
+      profile: release
+      rehearse: true
+    permissions:
+      contents: write
+      actions: read
+      id-token: write
+    secrets: inherit
+  report:
+    name: Release
+    uses: ./.github/workflows/publish.yml
+    needs:
+    - freshness
+    - check
+    - build_product
+    - build_tests
+    - package
+    - coverage_rust
+    - coverage_python
+    - rehearsal
+    - publish
+    - verify
+    with:
+      channel: nightly
+      profile: release
+      report: true
+      results: ${{ toJSON(needs) }}
+    if: needs.publish.result == 'success' && !cancelled()
+    permissions:
+      contents: write
+      actions: read
+      id-token: write

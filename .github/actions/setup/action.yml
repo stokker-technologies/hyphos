@@ -1,0 +1,102 @@
+name: Setup
+description: Install the Job's Tools and Prepare the Project, Restoring Its Caches
+inputs:
+  caches:
+    description: Restore the Mise, Cargo, UV and Compiler Caches
+    required: false
+    default: "false"
+outputs:
+  steps:
+    description: Cache Paths, Keys and Restore Results for the Save Action
+    value: ${{ toJSON(steps) }}
+runs:
+  using: composite
+  steps:
+  - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+    with:
+      python-version: '3.15.3'
+  - id: native
+    shell: python
+    run: import runpy; runpy.run_path('tools/python/src/hyphos_tools/ci/native.py', run_name='__main__')
+    env:
+      RESTORE_CACHES: ${{ inputs.caches }}
+      # native.py Resolves the <NAMES>, Derives the Restore Prefixes and Drops Caches the Job's Tools Never Fill.
+      CACHE_PLAN: |
+        {
+          "mise": {
+            "key": "hyphos-v1-mise-${{ runner.os }}-${{ runner.arch }}-<RUNNER_IMAGE_ID>-<MISE_TOOLS_ID>-<MISE_ROOT_ID>-${{ hashFiles('mise.lock') }}",
+            "path": "<MISE_DATA_DIR>"
+          },
+          "cargo_downloads": {
+            "key": "hyphos-v1-cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock') }}",
+            "path": ".cache/cargo/registry/\n.cache/cargo/git/"
+          },
+          "uv": {
+            "key": "hyphos-v1-uv-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('uv.lock', 'mise.lock') }}",
+            "path": ".cache/uv/"
+          },
+          "sccache": {
+            "key": "hyphos-v1-sccache-${{ runner.os }}-${{ runner.arch }}-${{ env.PROFILE }}-${{ hashFiles('Cargo.lock', 'mise.lock') }}",
+            "path": ".cache/sccache/"
+          }
+        }
+  - id: mise
+    name: Cache / Mise
+    if: steps.native.outputs.mise-path != ''
+    uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+    with:
+      path: ${{ steps.native.outputs.mise-path }}
+      key: ${{ steps.native.outputs.mise-key }}
+      restore-keys: ${{ steps.native.outputs.mise-restore-keys }}
+  - id: cargo_downloads
+    name: Cache / Cargo
+    if: steps.native.outputs.cargo_downloads-path != ''
+    uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+    with:
+      path: ${{ steps.native.outputs.cargo_downloads-path }}
+      key: ${{ steps.native.outputs.cargo_downloads-key }}
+      restore-keys: ${{ steps.native.outputs.cargo_downloads-restore-keys }}
+  - id: uv
+    name: Cache / UV
+    if: steps.native.outputs.uv-path != ''
+    uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+    with:
+      path: ${{ steps.native.outputs.uv-path }}
+      key: ${{ steps.native.outputs.uv-key }}
+      restore-keys: ${{ steps.native.outputs.uv-restore-keys }}
+  - id: sccache
+    name: Cache / Compiler
+    if: steps.native.outputs.sccache-path != ''
+    uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+    with:
+      path: ${{ steps.native.outputs.sccache-path }}
+      key: ${{ steps.native.outputs.sccache-key }}
+      restore-keys: ${{ steps.native.outputs.sccache-restore-keys }}
+  - id: install
+    name: Install Tools
+    continue-on-error: true
+    uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
+    env:
+      RUSTC_WRAPPER: ""
+    with:
+      install: true
+      cache: false
+      mise_dir: ${{ env.MISE_DATA_DIR }}
+  # GitHub's Release CDN Intermittently Answers 618 jwt:expired, Which mise Before 2026.12.0 Saves as the Download; Wait, Then Reinstall Only the Missing Tools and Export the Environment the First Run Skipped.
+  - name: Wait Before Retrying
+    if: steps.install.outcome == 'failure'
+    shell: bash
+    run: sleep 60
+  - name: Retry Tool Installation
+    if: steps.install.outcome == 'failure'
+    uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
+    env:
+      RUSTC_WRAPPER: ""
+      MISE_LOG_LEVEL: debug
+    with:
+      install: true
+      cache: false
+      mise_dir: ${{ env.MISE_DATA_DIR }}
+  - name: Prepare Project
+    shell: bash
+    run: mise run prepare

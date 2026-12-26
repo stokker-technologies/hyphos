@@ -1,0 +1,79 @@
+name: Validation / Build Product
+'on':
+  workflow_call:
+    inputs:
+      channel:
+        description: ci, stable or nightly
+        type: string
+        required: true
+      profile:
+        description: Build Profile
+        type: string
+        default: dev
+permissions:
+  contents: read
+env:
+  GIT_CONFIG_COUNT: '1'
+  GIT_CONFIG_KEY_0: core.longpaths
+  GIT_CONFIG_VALUE_0: 'true'
+  PROFILE: ${{ inputs.profile }}
+  MISE_LOCKED: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_HOME: ${{ github.workspace }}/.cache/cargo
+  UV_CACHE_DIR: ${{ github.workspace }}/.cache/uv
+  CARGO_BUILD_JOBS: '6'
+jobs:
+  build:
+    name: Product (${{ matrix.platform }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    env:
+      MISE_ENABLE_TOOLS: python,rust,sccache,uv
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        fetch-depth: 0
+    - id: setup
+      uses: ./.github/actions/setup
+      with:
+        caches: true
+    - run: mise run ci:build -- mise run build:product --profile ${{ env.PROFILE }}
+    - name: Archive Output
+      run: mise run ci:artifacts -- pack --archive target/ci/build-${{
+        env.PROFILE }}-product-${{ matrix.platform }}.tar.zst --profile ${{ env.PROFILE }} --paths 5b227461726765742f6275696c642f7b70726f66696c657d2f7b7461726765747d2f62696e222c20227461726765742f6275696c642f7b70726f66696c657d2f7b7461726765747d2f707974686f6e222c20227461726765742f6275696c642f7b70726f66696c657d2f7b7461726765747d2f70726f64756374225d
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: build-${{ env.PROFILE }}-product-${{ matrix.platform }}
+        path: target/ci/build-${{ env.PROFILE }}-product-${{ matrix.platform }}.tar.zst
+        if-no-files-found: error
+        retention-days: 7
+        compression-level: 0
+    - name: Archive Firmware
+      if: runner.os == 'Linux'
+      run: mise run ci:artifacts -- pack --archive target/ci/firmware.tar.zst
+        --profile ${{ env.PROFILE }} --paths 5b227461726765742f6275696c642f7b70726f66696c657d2f7b7461726765747d2f6669726d77617265225d
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      if: runner.os == 'Linux'
+      with:
+        name: build-${{ env.PROFILE }}-firmware
+        path: target/ci/firmware.tar.zst
+        if-no-files-found: error
+    - uses: ./.github/actions/save-caches
+      with:
+        setup: ${{ steps.setup.outputs.steps }}
+    - run: mise run check:python:generated --profile ${{ env.PROFILE }}
+    - run: mise run test --language python --profile ${{ env.PROFILE }}
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      if: always()
+      with:
+        name: junit-python-${{ matrix.platform }}
+        path: target/tests/
+        if-no-files-found: ignore
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+        - platform: unix
+          runner: ubuntu-26.04
+        - platform: windows
+          runner: windows-2025-vs2026

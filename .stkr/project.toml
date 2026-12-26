@@ -1,0 +1,28 @@
+# Project Policy
+# Native manifests own package metadata; mise owns executable recipes.
+# Defaults stay implicit. Commented sections do not declare configuration.
+
+# === === Project === === #
+
+[project]
+visibility = "public"
+
+# === === Repository === === #
+
+[housekeeping.branches]
+exclude = ["main", "master", "dev", "develop", "release/**"]
+
+# === === Hooks === === #
+
+[hooks]
+step_timeout_seconds = 1200
+
+# === === Conventions === === #
+
+[conventions.rust]
+# The PyO3 Adapter Emits An rlib For Rust Checks And Has No Independent Rust Error API.
+bindings = ["hyphos-python"]
+
+[barrels]
+# The Public Prelude Intentionally Collects Imports For Library Consumers.
+exclude = ["crates/system/hyphos/src/prelude.rs"]

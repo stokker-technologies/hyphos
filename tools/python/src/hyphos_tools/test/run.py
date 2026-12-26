@@ -1,0 +1,346 @@
+# ***
+#
+# Hyphos
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+# ***
+"""Run Archived Test Lanes And Keep Native JUnit Reports Under Target."""
+
+# === Imports === #
+
+# Standard Library Imports
+import argparse
+import os
+import shutil
+import subprocess
+import sys
+from collections.abc import Generator, Sequence
+from contextlib import contextmanager
+from pathlib import Path
+
+# Third Party Imports
+# Local Imports
+from .. import temporary
+from ..build import paths, storage
+from ..process import spawn_flags
+from . import archive, nextest, policy, pytest, report
+
+# Type Checking Imports
+
+# === Public Exports === #
+
+# === Constants === #
+
+COVERAGE_VARIABLE = "COVERAGE"
+
+# === Types === #
+
+# === Classes === #
+
+# === Public Functions === #
+
+
+def test(
+    directory: Path,
+    category: str,
+    language: str,
+    project: str,
+    profile: str,
+    extra: Sequence[str],
+) -> int:
+    """Run One Lane And Retain Its Native Report; Nonzero When Any Story Failed."""
+    rules = policy.load(directory)
+    key = f"{category}-{language}"
+    _preflight(directory, category, language, profile)
+    if language == "python" and project != "tools/python":
+        archive.install_wheels(directory, profile)
+    with _scratch(directory, key, profile) as scratch:
+        deadline = rules.deadline(category)
+
+        # Native Command
+        environment = dict(os.environ)
+        cwd = directory / project
+        if language == "rust":
+            path = archive.require(directory, profile)
+            binaries = archive.binaries(directory, profile)
+            names = sorted(set(binaries.values()))
+            expression, rest = nextest.selection(category, extra, names)
+            measured = nextest.overrides(rules, category, coverage=False, binaries=binaries)
+            configuration = scratch / "nextest.toml"
+            store = str(scratch / "store")
+            configuration.write_text(nextest.config(store, deadline, measured), encoding="utf-8")
+            junit = scratch / "store" / nextest.PROFILE / "junit.xml"
+            command = nextest.run(path, directory, configuration, scratch / "extract", expression, rest)
+            cwd = directory
+        else:
+            junit = scratch / "junit.xml"
+            command = pytest.run(cwd, f"tests/{category}", deadline, junit, extra)
+            environment = pytest.environment(directory)
+
+        passed = _lane(
+            directory,
+            rules,
+            key,
+            category,
+            language,
+            project,
+            profile,
+            command,
+            cwd,
+            environment,
+            junit,
+            scratch,
+        )
+        return 0 if passed else 1
+
+
+def coverage(
+    directory: Path,
+    language: str,
+    category: str | None,
+    project: str,
+    profile: str,
+    extra: Sequence[str],
+) -> int:
+    """Instrumented lane over one layer, or every layer when no category is given."""
+    rules = policy.load(directory)
+    key = f"coverage-{category}-{language}" if category else f"coverage-{language}"
+    _preflight(directory, category, language, profile)
+    with _scratch(directory, key, profile) as scratch:
+        categories = [category] if category else list(policy.CATEGORIES)
+        deadline = max(rules.deadline(name, coverage=True) for name in categories)
+        cobertura = scratch / "coverage.xml"
+        environment: dict[str, str] = {**os.environ, COVERAGE_VARIABLE: "1"}
+
+        # Instrumented Run
+        if language == "rust":
+            storage.preflight(directory)
+            binaries = archive.binaries(directory, profile)
+            names = sorted(set(binaries.values()))
+            expression, rest = nextest.selection(category, extra, names)
+            measured = nextest.overrides(rules, category, coverage=True, binaries=binaries)
+            configuration = scratch / "nextest.toml"
+            store = str(scratch / "store")
+            configuration.write_text(nextest.config(store, deadline, measured), encoding="utf-8")
+            junit = scratch / "store" / nextest.PROFILE / "junit.xml"
+            command = nextest.coverage(profile, configuration, expression, rest)
+            cwd = directory
+        else:
+            cwd = directory / project
+            junit = scratch / "junit.xml"
+            suite = f"tests/{category}" if category else "tests"
+            command = pytest.run(cwd, suite, deadline, junit, [*pytest.coverage(cwd, cobertura), *extra])
+            environment = pytest.environment(directory)
+            environment[COVERAGE_VARIABLE] = "1"
+
+        environment.pop("TEST_REPORT_DIR", None)
+        passed = _lane(
+            directory,
+            rules,
+            key,
+            category or "coverage",
+            language,
+            project,
+            profile,
+            command,
+            cwd,
+            environment,
+            junit,
+            scratch,
+            coverage=True,
+        )
+        if language == "rust" and _execute(nextest.report(profile, cobertura), directory, environment) != 0:
+            passed = False
+        if not cobertura.is_file():
+            raise policy.TestError(f"{key}: no coverage report was written")
+        report.write(
+            report.location(directory, profile, key) / "coverage.xml",
+            cobertura.read_text(encoding="utf-8"),
+        )
+        return 0 if passed else 1
+
+
+def main(arguments: Sequence[str] | None = None) -> int:
+    values = list(sys.argv[1:] if arguments is None else arguments)
+    extra: list[str] = []
+    if "--" in values:
+        split = values.index("--")
+        values, extra = values[:split], values[split + 1 :]
+
+    parser = argparse.ArgumentParser(description="Test Lanes And Evidence")
+    commands = parser.add_subparsers(dest="command", required=True)
+    lane = commands.add_parser("test", help="run one test lane")
+    lane.add_argument("--category", choices=policy.CATEGORIES, required=True)
+    lane.add_argument("--language", choices=policy.LANGUAGES, required=True)
+    lane.add_argument("--coverage", action="store_true")
+    measured = commands.add_parser("coverage", help="instrumented run of every layer")
+    measured.add_argument("--language", choices=policy.LANGUAGES, required=True)
+    for command in (lane, measured):
+        command.add_argument("--project", default=".")
+        command.add_argument("--profile", choices=paths.PROFILES, default="dev")
+    options = parser.parse_args(values)
+
+    try:
+        directory = policy.root()
+        if options.command == "test" and options.coverage:
+            return coverage(
+                directory,
+                options.language,
+                options.category,
+                options.project,
+                options.profile,
+                extra,
+            )
+        if options.command == "test":
+            return test(
+                directory,
+                options.category,
+                options.language,
+                options.project,
+                options.profile,
+                extra,
+            )
+        return coverage(
+            directory,
+            options.language,
+            None,
+            options.project,
+            options.profile,
+            extra,
+        )
+    except (policy.TestError, OSError, ValueError, KeyError) as error:
+        print(f"test: {error}", file=sys.stderr)
+        return 1
+
+
+# === Private Functions === #
+
+
+def _preflight(directory: Path, category: str | None, language: str, profile: str) -> None:
+    """Refuse a stale fixture stamp before any Rust test runs."""
+    if language == "rust" and category != "unit":
+        archive.fixtures(directory, profile)
+
+
+@contextmanager
+def _scratch(directory: Path, key: str, profile: str) -> Generator[Path]:
+    output = report.location(directory, profile, key)
+    if output.is_symlink() or not output.resolve().is_relative_to(directory.resolve()):
+        raise policy.TestError("lane output escapes the repository")
+    shutil.rmtree(output, ignore_errors=True)
+    with temporary.directory() as scratch:
+        yield scratch
+
+
+def _lane(
+    directory: Path,
+    rules: policy.Policy,
+    key: str,
+    category: str,
+    language: str,
+    project: str,
+    profile: str,
+    command: Sequence[str],
+    cwd: Path,
+    environment: dict[str, str] | None,
+    junit: Path,
+    scratch: Path,
+    *,
+    coverage: bool = False,
+) -> bool:
+    """Execute a lane command, keep its JUnit report and tell whether every story passed."""
+    junit.parent.mkdir(parents=True, exist_ok=True)
+    status = _execute(command, cwd, environment, output=junit.parent / "runner.log")
+    destination = report.location(directory, profile, key)
+    if (
+        not junit.resolve().is_relative_to(scratch.resolve())
+        or any(path.is_symlink() for path in (junit, *junit.parents) if path.is_relative_to(scratch))
+        or destination.is_symlink()
+        or not destination.resolve().is_relative_to(directory.resolve())
+    ):
+        raise policy.TestError(f"{key}: native evidence escapes its owned report paths")
+    for evidence in junit.parent.rglob("*"):
+        if evidence.is_symlink() or not evidence.resolve().is_relative_to(junit.parent.resolve()):
+            raise policy.TestError(f"{key}: native evidence escapes its report directory")
+        if evidence == junit or not evidence.is_file():
+            continue
+        target = destination / evidence.relative_to(junit.parent)
+        if target.is_symlink() or not target.resolve().is_relative_to(destination.resolve()):
+            raise policy.TestError(f"{key}: native evidence destination escapes its lane")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(evidence, target)
+    if not junit.is_file():
+        raise policy.TestError(f"{key}: the runner exited {status} without a JUnit report; see {destination / 'runner.log'}")
+
+    # Stories, Deadlines And Liveness Overruns
+    text = junit.read_text(encoding="utf-8")
+    package = Path(project).name if project != "." else directory.name
+    found = report.cases(text, category, language, package)
+    deadlines = {(case.suite, case.name): _deadline(rules, language, case, coverage=coverage) for case in found}
+    overruns = [
+        f"{case.file}::{case.story}"
+        for case in found
+        if language != "rust" and case.outcome == "passed" and case.seconds > deadlines[(case.suite, case.name)]
+    ]
+    failed = sum(case.outcome == "failed" for case in found) + len(overruns)
+    passed = sum(case.outcome == "passed" for case in found) - len(overruns)
+    for story in overruns:
+        print(f"{key}: {story} exceeded its liveness deadline", file=sys.stderr)
+
+    report.write(destination / "junit.xml", text)
+    print(f"{key}: {passed} passed, {failed} failed, {len(found) - passed - failed} skipped")
+    return status == 0 and passed > 0 and not failed
+
+
+def _deadline(rules: policy.Policy, language: str, case: report.Case, *, coverage: bool = False) -> int:
+    if language != "rust":
+        entry = rules.matched(case.category, language, f"{case.file}::{case.story}")
+        if entry is not None:
+            return entry.timeout_seconds * (policy.COVERAGE_FACTOR if coverage else 1)
+    if case.category not in policy.CATEGORIES:
+        return max(rules.deadline(category, coverage=True) for category in policy.CATEGORIES) if coverage else 0
+    return rules.deadline(case.category, coverage=coverage)
+
+
+def _console() -> dict:
+    """Keep Native Console Signaling Available Without A Visible Window."""
+    if os.name != "nt":
+        return {}
+    startup = subprocess.STARTUPINFO()
+    startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+    startup.wShowWindow = subprocess.SW_HIDE
+    return {
+        "startupinfo": startup,
+        "creationflags": spawn_flags(subprocess.CREATE_NEW_CONSOLE),
+        "stdin": sys.stdin,
+        "stdout": sys.stdout,
+        "stderr": sys.stderr,
+    }
+
+
+def _execute(command: Sequence[str], cwd: Path, environment: dict[str, str] | None, *, output: Path | None = None) -> int:
+    try:
+        if output is not None:
+            console = _console()
+            console.update(stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+            with (
+                output.open("w", encoding="utf-8") as transcript,
+                subprocess.Popen(
+                    list(command), cwd=cwd, env=environment, text=True, encoding="utf-8", errors="replace", **console
+                ) as process,
+            ):
+                assert process.stdout is not None
+                for line in process.stdout:
+                    transcript.write(line)
+                    print(line, end="", flush=True)
+                return process.wait()
+        return subprocess.run(list(command), cwd=cwd, env=environment, check=False, **_console()).returncode
+    except OSError as error:
+        raise policy.TestError(f"{command[0]} is unavailable: {error}") from error
+
+
+# === Entry Point === #
+
+if __name__ == "__main__":
+    raise SystemExit(main())

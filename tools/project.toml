@@ -1,0 +1,74 @@
+# ***
+#
+# Hyphos
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+# ***
+
+[languages.python]
+generated = ["crates/system/hyphos-python"]
+roots = ["tools/python", "crates/system/hyphos-python"]
+
+[languages.rust]
+roots = ["crates"]
+targets = ["thumbv6m-none-eabi"]
+
+[project]
+name = "Hyphos"
+platforms = ["linux", "windows"]
+visibility = "public"
+
+[release]
+nightly = true
+crates_bootstrap_secret = "CARGO_REGISTRY_TOKEN"
+lock_commands = [
+  [
+    "cargo",
+    "update",
+    "--workspace",
+  ],
+  [
+    "uv",
+    "lock",
+    "--offline",
+    "--project",
+    "tools/python",
+  ],
+  [
+    "uv",
+    "lock",
+    "--offline",
+    "--project",
+    "crates/system/hyphos-python",
+  ],
+]
+product = "hyphos"
+provider = "github"
+repository = "stokker-technologies/hyphos"
+targets = ["linux-x86_64", "windows-x86_64"]
+tests = ["unit-rust", "integration-rust", "acceptance-rust", "acceptance-python"]
+
+[[release.assets]]
+name = "{product}-firmware-{version}-thumbv6m-none-eabi.zip"
+path = "target/package/{profile}/{target}/rust/firmware/hyphos-firmware-feather-rp2040.zip"
+target = "linux-x86_64"
+
+[[package.executables]]
+command = "hyphos"
+name = "hyphos-cli"
+release = true
+verify = ["--version"]
+
+[package.executables.targets]
+linux-x86_64 = "x86_64-unknown-linux-gnu"
+windows-x86_64 = "x86_64-pc-windows-msvc"
+
+[version]
+files = ["Cargo.toml"]
+value = "0.1.9"
+
+[conventions.testing.deadlines]
+unit = 60
+integration = 240
+acceptance = 1800

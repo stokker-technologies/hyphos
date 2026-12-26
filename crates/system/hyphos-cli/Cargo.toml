@@ -1,0 +1,122 @@
+# === Package === #
+
+[package]
+name = "hyphos-cli"
+version.workspace = true
+description = "Command-line tool that builds, flashes, and controls Hyphos nodes."
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+# === Package Targets === #
+
+[[bin]]
+name = "hyphos"
+path = "src/main.rs"
+
+# === Features === #
+
+# === Dependencies === #
+
+[dependencies]
+# Local
+hyphos = { workspace = true, features = ["host"] }
+
+# Git
+
+# Error Handling
+thiserror = { workspace = true }
+
+# Logging
+tracing-subscriber = { workspace = true }
+
+# Utilities
+
+# Serialization
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+# Configuration
+dotenvy = { workspace = true }
+
+# Filesystem
+
+# Parsing
+
+# Concurrency
+
+# Async
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "signal", "time"] }
+
+# Networking
+
+# Storage
+
+# UI
+clap = { workspace = true, features = ["derive"] }
+
+# Testing
+
+# === Build Dependencies === #
+
+# === Dev Dependencies === #
+
+[dev-dependencies]
+# Local
+
+# Git
+
+# Error Handling
+
+# Logging
+
+# Utilities
+
+# Serialization
+
+# Configuration
+
+# Filesystem
+
+# Parsing
+
+# Concurrency
+
+# Async
+
+# Networking
+
+# Storage
+
+# UI
+
+# Testing
+tempfile.workspace = true
+
+# === Target Dependencies === #
+
+[target.'cfg(unix)'.dev-dependencies]
+embassy-sync = { workspace = true }
+hyphos = { workspace = true, features = ["firmware"] }
+hyphos-core = { workspace = true, features = ["simulator"] }
+postcard-schema = { workspace = true, features = ["derive"] }
+
+# === Test Targets === #
+
+# === Bench Targets === #
+
+# === Example Targets === #
+
+# === Workspace Lints === #
+
+# === Lints === #
+
+[lints]
+workspace = true
+
+# === Profiles === #
+
+# === Patches === #
+
+# === Other === #

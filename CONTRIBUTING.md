@@ -1,0 +1,121 @@
+# Contributing
+
+## Development Setup
+
+Start with the [Quick Start](README.md#quick-start), the pinned mise toolchain,
+and the native prerequisites it lists.
+
+After [Quick Start](README.md#quick-start), run `mise run prepare` once to
+synchronize the tooling environment, then choose a repository task. `mise tasks`
+lists the public entry points; selections follow `--`:
+
+| Command | Purpose |
+| --- | --- |
+| `mise run check` | Check repository configuration, formatting, dependency hygiene, Python lints and types, and workflow syntax |
+| `mise run check -- --language rust` | Check one language, or `--language repository` for configuration only |
+| `mise run build -- --profile dev` | Build shipping binaries, wheels, and Linux firmware |
+| `mise run build -- --artifact tests` | Build the independent Rust test archive |
+| `mise run test` | Run every Rust and Python test lane over the two builds above, then name the lanes that failed |
+| `mise run test -- --language rust --layer unit` | Run one language and layer |
+| `mise run package -- --profile dev` | Assemble existing CLI, wheel, and firmware artifacts |
+
+Hidden steps stay runnable by name, such as `mise run check:python:generated --profile dev`
+to verify the built wheel against Python stubs.
+
+Build outputs live under `target/build/<profile>/<target>/`, package outputs under
+`target/package/<profile>/<target>/<language>/`, and reports under
+`target/tests/<profile>/<target>/`; the examples use `linux-x86_64`, and Windows
+uses `windows-x86_64`. Tests consume the matching test archive from
+`mise run build -- --artifact tests` and the installed native wheel. The root
+`.venv` is shared by local tasks, which run sequentially; native CI jobs use
+isolated workspaces. The root uv workspace includes `tools/python` and owns
+`uv.lock`; the Python distribution keeps its independent manifest and lockfile.
+Required public CI uses repository-native tooling.
+
+
+## Development Workflow
+
+Use a Conventional Commit task branch from `dev` and keep the complete change in one integration branch.
+Close the agreed source inventory before running the final candidate validation.
+Prose-only changes select lightweight repository checks through the declared impact policy;
+executable examples and mixed source changes retain their affected proof.
+
+Provider CI runs the native graph on every configured platform.
+Background validation keeps Windows child consoles hidden while preserving
+command output and exit status. Interactive product commands keep their normal
+console behavior.
+
+Every GitHub CI job uses a platform-matching GitHub-hosted runner. Separate
+Product and Tests Build jobs run in parallel, with independent canonical feature
+sets. Build, test and focused tasks only compile; Clippy runs only in
+`mise run lint:rust`, which Check / Rust calls. Each Build job then tests what it
+built: Tests runs the Rust lanes, and Product runs the Python lanes and the stub
+check. Package consumes Product independently of Tests. Linux Product also
+cross-compiles all four shipped RP2040 firmware images.
+
+Product uses Cargo's default `dev` or `release` profile, and Tests use
+default unoptimized `test` in both graph profiles. The requested graph profile still names the artifacts
+and reports. Workspace and package compiler-profile overrides are absent.
+
+Ordinary CI and local validation use shipping features. The optional local
+`mise run build -- --compatibility` checks six additional feature combinations,
+including all-features and no-default-features SDK variants. On either native
+platform, `mise run test -- --extended` builds and runs the instrumented
+transport tests with the `testing` feature, writing Nextest JUnit under
+`target/tests/<profile>/<target>/extended-rust/store/stkr/`. The extended task accepts `--profile release` to select the report namespace;
+neither runs automatically in CI or ordinary validation.
+The compatibility task also cross-checks ARM binaries and needs the declared
+`thumbv6m-none-eabi` Rust target. These opt-in tasks add compilation cost and
+reuse the workspace Cargo directory without replacing the canonical archive.
+CI jobs allow 120 minutes. Correctness-test hang guards use doubled hosted-runner budgets; operation deadlines remain unchanged. Pull requests restore compatible caches without saving them. New PR and ordinary `dev` commits cancel superseded validation while
+release tagging and publication retain their required handoff.
+CI uses the compilers and archive tools of the hosted images; mise installs the
+rest. Builds run through sccache with `mise run ci:build -- <command>`. Lane artifacts retain native diagnostics beside
+JUnit reports, including on failure, for seven days.
+
+Linux and Windows native checks are both required. Hardware tests and
+firmware flashing require an explicit decision and suitable physical setup.
+
+## Tests and Checks
+
+After source closure, run `mise run check` and targeted deterministic checks of changed paths.
+`mise run test -- --language python --layer integration` checks repository automation. Use `mise run build:rust:focused -- test <Cargo arguments> -- <test filter>` for focused Rust proof.
+Run targeted tasks locally; hosted CI and Nightly provide full validation on Linux and Windows.
+Compile and test tasks may run concurrently; the workstation's global configuration owns any compiler cache, and each checkout retains its own `target/`. No workstation build lock is held.
+
+- [Host Contracts](crates/system/hyphos/README.md) — discovery, typed Rust/Python APIs, transport, and operation ownership.
+- [Board And Firmware Guide](examples/feather/board/README.md) — wiring, safety, node authoring, and field diagnostics.
+- [Rotator Sweep](examples/feather/nodes/rotator/sweep.py) — calling a node's own operations by name from Python.
+- [Public Rust Facade](crates/system/hyphos/src/lib.rs) — the host and firmware API exports.
+- [Wire Contract](crates/common/hyphos-protocol/src/lib.rs) — the shared versioned protocol.
+
+## Pull Requests
+
+Task changes target `dev`. After each green `CI / Validation` of `dev`,
+`Release / Prepare` refreshes one standing `release/v<version>` review into
+`dev` (a manual dispatch of `Release` refreshes it on demand); when nothing
+since the last tag warrants a release it leaves the review as it is, and a
+newer version closes the review of an older one. The review's CI runs the full
+gate and `Release / Rehearsal`, which stages every download and dry-runs
+crates.io and PyPI without credentials. Merging the review is the release: once
+`dev`'s validation of the merge is green, `Release / Tag` creates the stable
+tag, publishes crates, and fast-forwards `main` to that commit. The tag
+workflow publishes and verifies the native packages and the wheels. git-cliff
+(`tools/config/cliff.toml`) plans the version; release notes come from
+Conventional Commits at tag time. Downloads follow the Dokime and Harmos layout
+(see the README): `hyphos-cli-<version>-<triple>` archives that mise
+installs, the `thumbv6m-none-eabi` firmware ZIP, wheels, the compliance ZIP,
+`release.json` and `SHA256SUMS`. Release verification installs the published
+CLI through mise. The CLI crate does not publish to crates.io.
+
+Use one pull request into `dev` and squash immediately when provider protections permit it. Ordinary dev pushes run the checks and the Product and Tests builds with their tests, and save the caches reviews restore; reviews also run packaging. Only dev saves caches, and Check / CI / Caches keeps the newest cache of each family. Release reviews run the full release gate and rehearsal on the exact tree that is tagged. Never bypass existing protections. Nightly publication waits for Product, whose Python tests must pass, and for packaging, while the Rust tests and coverage run independently; a started publisher is never cancelled.
+
+Examples, tests and documentation use made-up names (`example`, `lab`, `margaret`), never a real
+company, customer or person.
+
+## Reporting Issues
+
+Bug reports, focused fixes, hardware observations, and examples are welcome.
+[Open an issue](https://github.com/stokker-technologies/hyphos/issues)
+to discuss a change. Include the revision, host platform, node role, attached
+hardware, and relevant diagnostics when reporting a device problem.

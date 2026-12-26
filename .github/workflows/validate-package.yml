@@ -1,0 +1,121 @@
+name: Validation / Package
+'on':
+  workflow_call:
+    inputs:
+      channel:
+        description: ci, stable or nightly
+        type: string
+        required: true
+      profile:
+        description: Build Profile
+        type: string
+        default: dev
+permissions:
+  contents: read
+env:
+  GIT_CONFIG_COUNT: '1'
+  GIT_CONFIG_KEY_0: core.longpaths
+  GIT_CONFIG_VALUE_0: 'true'
+  PROFILE: ${{ inputs.profile }}
+  MISE_LOCKED: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_HOME: ${{ github.workspace }}/.cache/cargo
+  UV_CACHE_DIR: ${{ github.workspace }}/.cache/uv
+  CARGO_BUILD_JOBS: '6'
+jobs:
+  package_rust:
+    name: Product (${{ matrix.platform }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    env:
+      MISE_ENABLE_TOOLS: ${{ matrix.platform == 'unix' && 'python,rust,uv,git-cliff' || 'python,uv,git-cliff' }}
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        fetch-depth: 0
+    - id: setup
+      uses: ./.github/actions/setup
+      with:
+        caches: true
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: build-${{ env.PROFILE }}-product-${{ matrix.platform }}
+        path: target/ci
+    - name: Extract Output
+      run: mise run ci:artifacts -- extract --archive target/ci/build-${{
+        env.PROFILE }}-product-${{ matrix.platform }}.tar.zst --profile ${{ env.PROFILE }}
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      if: runner.os == 'Linux'
+      with:
+        name: build-${{ env.PROFILE }}-firmware
+        path: target/ci
+    - if: runner.os == 'Linux'
+      run: mise run ci:artifacts -- extract --archive target/ci/firmware.tar.zst
+        --profile ${{ env.PROFILE }}
+    - if: runner.os == 'Linux'
+      run: mise run ci:prerequisites -- --firmware
+    - run: mise run package:rust --profile ${{ env.PROFILE }}
+    - name: Archive Output
+      run: mise run ci:artifacts -- pack --archive target/ci/package-${{
+        env.PROFILE }}-rust-${{ matrix.platform }}.tar.zst --profile ${{ env.PROFILE }} --paths 5b227461726765742f7061636b6167652f7b70726f66696c657d2f7b7461726765747d2f72757374225d
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: package-${{ env.PROFILE }}-rust-${{ matrix.platform }}
+        path: target/ci/package-${{ env.PROFILE }}-rust-${{ matrix.platform }}.tar.zst
+        if-no-files-found: error
+        retention-days: 7
+        compression-level: 0
+    - uses: ./.github/actions/save-caches
+      with:
+        setup: ${{ steps.setup.outputs.steps }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+        - platform: unix
+          runner: ubuntu-26.04
+        - platform: windows
+          runner: windows-2025-vs2026
+  package_python:
+    name: Bindings / Python (${{ matrix.platform }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    env:
+      MISE_ENABLE_TOOLS: python,uv
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        fetch-depth: 0
+    - id: setup
+      uses: ./.github/actions/setup
+      with:
+        caches: true
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: build-${{ env.PROFILE }}-product-${{ matrix.platform }}
+        path: target/ci
+    - name: Extract Output
+      run: mise run ci:artifacts -- extract --archive target/ci/build-${{
+        env.PROFILE }}-product-${{ matrix.platform }}.tar.zst --profile ${{ env.PROFILE }}
+    - run: mise run package:python --profile ${{ env.PROFILE }}
+    - name: Archive Output
+      run: mise run ci:artifacts -- pack --archive target/ci/package-${{
+        env.PROFILE }}-python-${{ matrix.platform }}.tar.zst --profile ${{ env.PROFILE }} --paths 5b227461726765742f7061636b6167652f7b70726f66696c657d2f7b7461726765747d2f707974686f6e225d
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: package-${{ env.PROFILE }}-python-${{ matrix.platform }}
+        path: target/ci/package-${{ env.PROFILE }}-python-${{ matrix.platform }}.tar.zst
+        if-no-files-found: error
+        retention-days: 7
+        compression-level: 0
+    - uses: ./.github/actions/save-caches
+      with:
+        setup: ${{ steps.setup.outputs.steps }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+        - platform: unix
+          runner: ubuntu-26.04
+        - platform: windows
+          runner: windows-2025-vs2026

@@ -1,0 +1,3 @@
+# Hyphos source is LF in the repository and LF in every working tree; Windows
+# checkouts otherwise land CRLF under `core.autocrlf`.
+* text=auto eol=lf

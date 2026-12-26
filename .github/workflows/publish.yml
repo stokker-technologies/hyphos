@@ -1,0 +1,141 @@
+name: Release / Publish
+'on':
+  workflow_call:
+    inputs:
+      channel:
+        description: ci, stable or nightly
+        type: string
+        required: true
+      profile:
+        description: Build Profile
+        type: string
+        default: dev
+      build-run:
+        description: Run Containing Packages
+        type: string
+        default: ''
+      report:
+        description: Append Nightly Suite Results
+        type: boolean
+        default: false
+      results:
+        description: Suite Results JSON
+        type: string
+        default: '{}'
+      rehearse:
+        description: Stage and Dry-Run Every Publication Without Credentials or Uploads
+        type: boolean
+        default: false
+permissions:
+  contents: write
+  actions: read
+  id-token: write
+env:
+  GIT_CONFIG_COUNT: '1'
+  GIT_CONFIG_KEY_0: core.longpaths
+  GIT_CONFIG_VALUE_0: 'true'
+  PROFILE: ${{ inputs.profile }}
+  MISE_LOCKED: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_HOME: ${{ github.workspace }}/.cache/cargo
+  UV_CACHE_DIR: ${{ github.workspace }}/.cache/uv
+  CARGO_BUILD_JOBS: '6'
+jobs:
+  publish:
+    name: ${{ inputs.report && 'Report / Nightly' || inputs.rehearse && 'Rehearsal' || 'Publish / GitHub' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 120
+    env:
+      MISE_ENABLE_TOOLS: python,rust,uv,git-cliff
+      PROFILE: ${{ inputs.profile }}
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        fetch-depth: 0
+    - id: setup
+      uses: ./.github/actions/setup
+      with:
+        caches: true
+    - name: Verify Exact Commit CI
+      if: inputs.channel == 'stable' && !inputs.report && !inputs.rehearse
+      run: mise run ci:green
+      env:
+        GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+        RELEASE_TARGET_SHA: ${{ github.sha }}
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: package-${{ env.PROFILE }}-rust-unix
+        path: target/ci
+        run-id: ${{ inputs.build-run || github.run_id }}
+        github-token: ${{ github.token }}
+      if: '!inputs.report'
+    - name: Extract Output
+      run: mise run ci:artifacts -- extract --archive target/ci/package-${{
+        env.PROFILE }}-rust-unix.tar.zst --profile ${{ env.PROFILE }}
+      if: '!inputs.report'
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: package-${{ env.PROFILE }}-rust-windows
+        path: target/ci
+        run-id: ${{ inputs.build-run || github.run_id }}
+        github-token: ${{ github.token }}
+      if: '!inputs.report'
+    - name: Extract Output
+      run: mise run ci:artifacts -- extract --archive target/ci/package-${{
+        env.PROFILE }}-rust-windows.tar.zst --profile ${{ env.PROFILE }}
+      if: '!inputs.report'
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: package-${{ env.PROFILE }}-python-unix
+        path: target/ci
+        run-id: ${{ inputs.build-run || github.run_id }}
+        github-token: ${{ github.token }}
+      if: '!inputs.report'
+    - name: Extract Output
+      run: mise run ci:artifacts -- extract --archive target/ci/package-${{
+        env.PROFILE }}-python-unix.tar.zst --profile ${{ env.PROFILE }}
+      if: '!inputs.report'
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: package-${{ env.PROFILE }}-python-windows
+        path: target/ci
+        run-id: ${{ inputs.build-run || github.run_id }}
+        github-token: ${{ github.token }}
+      if: '!inputs.report'
+    - name: Extract Output
+      run: mise run ci:artifacts -- extract --archive target/ci/package-${{
+        env.PROFILE }}-python-windows.tar.zst --profile ${{ env.PROFILE }}
+      if: '!inputs.report'
+    - name: Publish GitHub Release
+      run: mise run ${{ inputs.channel == 'stable' && 'release:publish' || 'release:nightly' }}
+      env:
+        GH_TOKEN: ${{ github.token }}
+      if: '!inputs.report && !inputs.rehearse'
+    # Credential-Free: Stage Every Target, Run The Native Download And Dry-Run crates.io And PyPI.
+    - name: Rehearse Publication
+      run: mise run release:rehearse -- --channel ${{ inputs.channel }} --profile release --target all
+      if: inputs.rehearse
+    - uses: ./.github/actions/save-caches
+      with:
+        setup: ${{ steps.setup.outputs.steps }}
+    - name: Append Suite Results
+      if: inputs.report
+      run: mise run ci:nightly-report
+      env:
+        GH_TOKEN: ${{ github.token }}
+        RESULTS: ${{ inputs.results }}
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      if: '!inputs.report && !inputs.rehearse'
+      with:
+        name: release-manifest
+        path: target/release-assets/upload.json
+        if-no-files-found: error
+    permissions:
+      contents: write
+      actions: read
+      id-token: write
+    concurrency:
+      group: ${{ inputs.channel }}-${{ inputs.rehearse && 'rehearse' || 'publish' }}
+      cancel-in-progress: false
+    # The Rehearsal Holds No Publishing Credentials, So It Runs On The Release Review Outside Any Environment.
+    environment: ${{ !inputs.rehearse && (inputs.channel == 'stable' && 'release' || 'nightly') || '' }}

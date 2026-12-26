@@ -1,0 +1,87 @@
+# === Package === #
+
+[package]
+name = "hyphos-protocol"
+version.workspace = true
+description = "Versioned wire protocol shared by Hyphos firmware and host software."
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+# === Package Targets === #
+
+# === Features === #
+
+[features]
+default = []
+std = ["postcard/use-std", "postcard-schema/use-std", "serde/std"]
+# Fixture contracts for the library's own tests.
+testing = []
+
+# === Dependencies === #
+
+[dependencies]
+# Local
+
+# Git
+
+# Error Handling
+thiserror.workspace = true
+
+# Logging
+
+# Utilities
+heapless = { workspace = true }
+
+# Serialization
+cobs = { workspace = true }
+postcard = { workspace = true }
+postcard-schema = { workspace = true, features = ["derive", "heapless-v0_9"] }
+serde = { workspace = true }
+
+# Configuration
+
+# Filesystem
+
+# Parsing
+
+# Concurrency
+
+# Async
+
+# Networking
+
+# Storage
+
+# UI
+
+# Testing
+
+# === Build Dependencies === #
+
+# === Dev Dependencies === #
+
+[dev-dependencies]
+# Serialization
+serde_json = { workspace = true }
+
+# === Target Dependencies === #
+
+# === Test Targets === #
+
+# === Bench Targets === #
+
+# === Example Targets === #
+
+# === Workspace Lints === #
+
+# === Lints === #
+
+[lints]
+workspace = true
+
+# === Profiles === #
+
+# === Patches === #
+
+# === Other === #

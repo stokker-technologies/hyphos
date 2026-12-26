@@ -1,0 +1,180 @@
+# === Package === #
+
+[package]
+name = "hyphos"
+version.workspace = true
+description = "Rust facade for discovering and controlling Hyphos LoRa nodes from hosts and firmware."
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+# === Package Targets === #
+
+# === Features === #
+
+[features]
+default = ["host"]
+host = [
+  "hyphos-protocol/std",
+  "dep:postcard",
+  "dep:postcard-dyn",
+  "dep:serde_json",
+  "dep:thiserror",
+  "dep:tokio",
+  "dep:tokio-serial",
+  "dep:tracing",
+]
+# Hands host events to the `log` crate when no `tracing` subscriber is set.
+log = ["host", "tracing/log"]
+testing = ["host"]
+firmware = ["dep:hyphos-core"]
+
+# === Dependencies === #
+
+[dependencies]
+# Local
+hyphos-core = { workspace = true, optional = true }
+hyphos-protocol = { workspace = true }
+
+# Git
+
+# Error Handling
+thiserror = { workspace = true, optional = true }
+
+# Logging
+tracing = { workspace = true, optional = true }
+
+# Utilities
+heapless = { workspace = true }
+
+# Serialization
+postcard = { workspace = true, optional = true, features = ["use-std"] }
+postcard-dyn = { workspace = true, optional = true }
+serde = { workspace = true }
+serde_json = { workspace = true, optional = true }
+
+# Configuration
+
+# Filesystem
+
+# Parsing
+
+# Concurrency
+
+# Async
+tokio = { workspace = true, optional = true, features = ["io-util", "macros", "rt", "sync", "time"] }
+
+# Networking
+tokio-serial = { workspace = true, optional = true }
+
+# Storage
+
+# UI
+
+# Testing
+
+# === Build Dependencies === #
+
+# === Dev Dependencies === #
+
+[dev-dependencies]
+# Local
+hyphos-protocol = { workspace = true, features = ["testing"] }
+
+# Git
+
+# Error Handling
+
+# Logging
+
+# Utilities
+
+# Serialization
+
+# Configuration
+
+# Filesystem
+
+# Parsing
+
+# Concurrency
+
+# Async
+tokio = { workspace = true, features = ["test-util"] }
+
+# Networking
+
+# Storage
+
+# UI
+
+# Testing
+
+# === Target Dependencies === #
+
+[target.'cfg(unix)'.dev-dependencies]
+embassy-sync = { workspace = true }
+hyphos-core = { workspace = true, features = ["simulator"] }
+postcard-schema = { workspace = true, features = ["derive"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+[target.'cfg(target_arch = "arm")'.dependencies]
+# Local
+
+# Git
+
+# Error Handling
+
+# Logging
+
+# Utilities
+
+# Serialization
+
+# Configuration
+
+# Filesystem
+
+# Parsing
+
+# Concurrency
+
+# Async
+
+# Networking
+
+# Storage
+
+# UI
+
+# Testing
+
+# === Test Targets === #
+
+[[test]]
+name = "transport"
+path = "tests/transport/main.rs"
+required-features = ["testing"]
+
+[[test]]
+name = "simulator"
+path = "tests/simulator/main.rs"
+required-features = ["host"]
+
+# === Bench Targets === #
+
+# === Example Targets === #
+
+# === Workspace Lints === #
+
+# === Lints === #
+
+[lints]
+workspace = true
+
+# === Profiles === #
+
+# === Patches === #
+
+# === Other === #
