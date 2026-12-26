@@ -106,10 +106,19 @@ jobs:
       run: mise run ci:artifacts -- extract --archive target/ci/package-${{
         env.PROFILE }}-python-windows.tar.zst --profile ${{ env.PROFILE }}
       if: '!inputs.report'
+    # The Organization's App Publishes Releases, So No Personal Account Shows as Publisher.
+    - name: Create the App Token
+      id: app
+      uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+      with:
+        client-id: ${{ vars.STKR_BOT_CLIENT_ID }}
+        private-key: ${{ secrets.STKR_BOT_PRIVATE_KEY }}
+        permission-contents: write
+      if: '!inputs.report && !inputs.rehearse'
     - name: Publish GitHub Release
       run: mise run ${{ inputs.channel == 'stable' && 'release:publish' || 'release:nightly' }}
       env:
-        GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+        GH_TOKEN: ${{ steps.app.outputs.token }}
         GITHUB_TOKEN: ${{ github.token }}
       if: '!inputs.report && !inputs.rehearse'
     # Credential-Free: Stage Every Target, Run The Native Download And Dry-Run crates.io And PyPI.
