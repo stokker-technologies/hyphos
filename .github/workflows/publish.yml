@@ -109,7 +109,8 @@ jobs:
     - name: Publish GitHub Release
       run: mise run ${{ inputs.channel == 'stable' && 'release:publish' || 'release:nightly' }}
       env:
-        GH_TOKEN: ${{ github.token }}
+        GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+        GITHUB_TOKEN: ${{ github.token }}
       if: '!inputs.report && !inputs.rehearse'
     # Credential-Free: Stage Every Target, Run The Native Download And Dry-Run crates.io And PyPI.
     - name: Rehearse Publication
