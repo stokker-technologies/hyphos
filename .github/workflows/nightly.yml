@@ -161,6 +161,7 @@ jobs:
       contents: write
       actions: read
       id-token: write
+    secrets: inherit
   verify:
     name: Release
     uses: ./.github/workflows/verify.yml
@@ -186,7 +187,6 @@ jobs:
       contents: write
       actions: read
       id-token: write
-    secrets: inherit
   report:
     name: Release
     uses: ./.github/workflows/publish.yml
