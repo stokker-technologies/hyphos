@@ -1,40 +1,46 @@
-{
-  "screenshots": [
-    {
-      "file": "gateway-dark.png",
-      "scene": "gateway",
-      "theme": "dark",
+[
+  {
+    "scene": "gateway",
+    "theme": "dark",
+    "image": "gateway-dark.png",
+    "size": {
       "width": 1280,
-      "height": 960,
-      "revision": "6a1a283799ac0cf785ca42ff39536578865d5ed5",
-      "captured": "2026-12-27T09:09:56Z"
+      "height": 960
     },
-    {
-      "file": "gateway-nearby-dark.png",
-      "scene": "gateway-nearby",
-      "theme": "dark",
+    "revision": "6a1a283799ac0cf785ca42ff39536578865d5ed5",
+    "captured_at": "2026-12-27T09:09:56Z"
+  },
+  {
+    "scene": "gateway-nearby",
+    "theme": "dark",
+    "image": "gateway-nearby-dark.png",
+    "size": {
       "width": 1280,
-      "height": 960,
-      "revision": "6a1a283799ac0cf785ca42ff39536578865d5ed5",
-      "captured": "2026-12-27T09:09:56Z"
+      "height": 960
     },
-    {
-      "file": "sidecar-dark.png",
-      "scene": "sidecar",
-      "theme": "dark",
+    "revision": "6a1a283799ac0cf785ca42ff39536578865d5ed5",
+    "captured_at": "2026-12-27T09:09:56Z"
+  },
+  {
+    "scene": "sidecar",
+    "theme": "dark",
+    "image": "sidecar-dark.png",
+    "size": {
       "width": 1024,
-      "height": 512,
-      "revision": "6a1a283799ac0cf785ca42ff39536578865d5ed5",
-      "captured": "2026-12-27T09:09:56Z"
+      "height": 512
     },
-    {
-      "file": "sidecar-nearby-dark.png",
-      "scene": "sidecar-nearby",
-      "theme": "dark",
+    "revision": "6a1a283799ac0cf785ca42ff39536578865d5ed5",
+    "captured_at": "2026-12-27T09:09:56Z"
+  },
+  {
+    "scene": "sidecar-nearby",
+    "theme": "dark",
+    "image": "sidecar-nearby-dark.png",
+    "size": {
       "width": 1024,
-      "height": 512,
-      "revision": "6a1a283799ac0cf785ca42ff39536578865d5ed5",
-      "captured": "2026-12-27T09:09:56Z"
-    }
-  ]
-}
+      "height": 512
+    },
+    "revision": "6a1a283799ac0cf785ca42ff39536578865d5ed5",
+    "captured_at": "2026-12-27T09:09:56Z"
+  }
+]
