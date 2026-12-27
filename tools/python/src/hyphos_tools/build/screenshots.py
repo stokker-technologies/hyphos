@@ -12,6 +12,7 @@
 # Standard Library Imports
 import argparse
 import json
+import re
 import struct
 import sys
 from datetime import UTC, datetime
@@ -48,10 +49,10 @@ def draw(directory: Path) -> None:
         if status:
             raise policy.ToolError(f"drawing the screenshots failed with exit code {status}")
         captured = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
-        entries = [{**entry, "revision": revision, "captured": captured} for entry in pictures(staging)]
+        entries = [{**entry, "revision": revision, "captured_at": captured} for entry in pictures(staging)]
         if not entries:
             raise policy.ToolError("no screenshots were drawn")
-        policy.write_json(staging / MANIFEST, {"screenshots": entries})
+        policy.write_json(staging / MANIFEST, entries)
         paths.replace(directory, staging, directory / OUTPUT, origin=staging)
 
 
@@ -64,17 +65,20 @@ def pictures(folder: Path) -> list[dict]:
         if not scene or theme not in THEMES or len(header) < 24 or not header.startswith(b"\x89PNG\r\n\x1a\n"):
             raise policy.ToolError(f"not a <scene>-<light|dark>.png picture: {path.name}")
         width, height = struct.unpack(">II", header[16:24])
-        result.append({"file": path.name, "scene": scene, "theme": theme, "width": width, "height": height})
+        result.append({"scene": scene, "theme": theme, "image": path.name, "width": width, "height": height})
     return result
 
 
 def check(directory: Path) -> None:
     """Require The Committed Pictures And Their Manifest To Describe The Same Set."""
     folder = directory / OUTPUT
-    entries = json.loads((folder / MANIFEST).read_text(encoding="utf-8"))["screenshots"]
-    if any(not entry.get("revision") or not entry.get("captured") for entry in entries):
-        raise policy.ToolError(f"{OUTPUT}/{MANIFEST} lacks a revision or capture time")
-    listed = [{key: value for key, value in entry.items() if key not in {"revision", "captured"}} for entry in entries]
+    entries = json.loads((folder / MANIFEST).read_text(encoding="utf-8"))
+    listed = []
+    for entry in entries:
+        revision, captured = entry.pop("revision"), datetime.fromisoformat(entry.pop("captured_at"))
+        if re.fullmatch(r"[0-9a-f]{40}", revision) is None or captured.tzinfo is None:
+            raise policy.ToolError(f"{OUTPUT}/{MANIFEST} needs full revisions and capture times with a time zone")
+        listed.append(entry)
     if not listed or listed != pictures(folder):
         raise policy.ToolError(f"{OUTPUT} differs from its {MANIFEST}; run mise run screenshots")
 
@@ -85,7 +89,7 @@ def main(arguments: list[str] | None = None) -> int:
     options = parser.parse_args(arguments)
     try:
         (check if options.check else draw)(ROOT)
-    except (policy.ToolError, OSError, ValueError, KeyError) as error:
+    except (policy.ToolError, OSError, ValueError, KeyError, TypeError) as error:
         print(f"screenshots: {error}", file=sys.stderr)
         return 1
     return 0

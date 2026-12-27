@@ -18,10 +18,11 @@ lists the public entry points; selections follow `--`:
 | `mise run test` | Run every Rust and Python test lane over the two builds above, then name the lanes that failed |
 | `mise run test -- --language rust --layer unit` | Run one language and layer |
 | `mise run package -- --profile dev` | Assemble existing CLI, wheel, and firmware artifacts |
-| `mise run screenshots` | Draw the example nodes' screens into `docs/screenshots`; `--check` checks the committed set against its `manifest.json` |
 
 Hidden steps stay runnable by name, such as `mise run check:python:generated --profile dev`
-to verify the built wheel against Python stubs.
+to verify the built wheel against Python stubs, or `mise run screenshots` to draw
+the example nodes' screens into `docs/screenshots`; `--check` checks the committed
+set against its `manifest.json`.
 
 Build outputs live under `target/build/<profile>/<target>/`, package outputs under
 `target/package/<profile>/<target>/<language>/`, and reports under

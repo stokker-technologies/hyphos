@@ -82,11 +82,6 @@ run = "{{vars.tools}} hyphos_tools.ci.tasks test"
 description = "Package Built Artifacts"
 run = "{{vars.tools}} hyphos_tools.ci.tasks package"
 
-[tasks.screenshots]
-description = "Draw the Node Screens into docs/screenshots"
-usage = 'flag "--check" help="Check the Committed Set Against Its Manifest Instead"'
-run = "{{vars.tools}} hyphos_tools.build.screenshots{% if usage.check %} --check{% endif %}"
-
 [tasks."release:prepare"]
 description = "Prepare the Next Release (--review Opens or Refreshes the Standing Release Review)"
 run = "{{vars.tools}} hyphos_tools.release.run prepare"
@@ -264,6 +259,12 @@ depends = ["prepare:firmware"]
 usage = 'flag "--profile <profile>" default="dev"'
 run = "{{vars.tools}} hyphos_tools.package.product --language rust --profile {{usage.profile}} --firmware-converter {{vars.firmware_converter}}"
 run_windows = "{{vars.tools}} hyphos_tools.package.product --language rust --profile {{usage.profile}}"
+
+[tasks.screenshots]
+hide = true
+description = "Draw the Node Screens into docs/screenshots"
+usage = 'flag "--check" help="Check the Committed Set Against Its Manifest Instead"'
+run = "{{vars.tools}} hyphos_tools.build.screenshots{% if usage.check %} --check{% endif %}"
 
 [tasks."ci:artifacts"]
 hide = true
