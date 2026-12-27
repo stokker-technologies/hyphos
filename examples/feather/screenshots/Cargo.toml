@@ -3,7 +3,7 @@
 [package]
 name = "hyphos-screenshots"
 version.workspace = true
-description = "Draws the status screens of the Hyphos example nodes for the documentation."
+description = "Draws the example nodes' status screens and the hyphos command for the documentation."
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
@@ -65,6 +65,11 @@ embedded-graphics-simulator = { workspace = true }
 # === Dev Dependencies === #
 
 # === Target Dependencies === #
+
+[target.'cfg(unix)'.dependencies]
+embedded-hal = { workspace = true }
+hyphos-node-blink = { path = "../nodes/blink" }
+nix = { workspace = true, features = ["fs", "term"] }
 
 # === Test Targets === #
 

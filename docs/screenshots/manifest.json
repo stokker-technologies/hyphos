@@ -1,5 +1,93 @@
 [
   {
+    "scene": "command-call",
+    "theme": "dark",
+    "image": "command-call-dark.png",
+    "size": {
+      "width": 2168,
+      "height": 440
+    },
+    "revision": "abcaa25cc4db3ff9ca93abec627e3ce01db7faf6",
+    "captured_at": "2026-12-27T14:17:51Z"
+  },
+  {
+    "scene": "command-describe",
+    "theme": "dark",
+    "image": "command-describe-dark.png",
+    "size": {
+      "width": 2168,
+      "height": 240
+    },
+    "revision": "abcaa25cc4db3ff9ca93abec627e3ce01db7faf6",
+    "captured_at": "2026-12-27T14:17:51Z"
+  },
+  {
+    "scene": "command-diagnostics",
+    "theme": "dark",
+    "image": "command-diagnostics-dark.png",
+    "size": {
+      "width": 2168,
+      "height": 240
+    },
+    "revision": "abcaa25cc4db3ff9ca93abec627e3ce01db7faf6",
+    "captured_at": "2026-12-27T14:17:51Z"
+  },
+  {
+    "scene": "command-events",
+    "theme": "dark",
+    "image": "command-events-dark.png",
+    "size": {
+      "width": 2168,
+      "height": 1000
+    },
+    "revision": "abcaa25cc4db3ff9ca93abec627e3ce01db7faf6",
+    "captured_at": "2026-12-27T14:17:51Z"
+  },
+  {
+    "scene": "command-gpio",
+    "theme": "dark",
+    "image": "command-gpio-dark.png",
+    "size": {
+      "width": 2168,
+      "height": 280
+    },
+    "revision": "abcaa25cc4db3ff9ca93abec627e3ce01db7faf6",
+    "captured_at": "2026-12-27T14:17:51Z"
+  },
+  {
+    "scene": "command-help",
+    "theme": "dark",
+    "image": "command-help-dark.png",
+    "size": {
+      "width": 2168,
+      "height": 1320
+    },
+    "revision": "abcaa25cc4db3ff9ca93abec627e3ce01db7faf6",
+    "captured_at": "2026-12-27T14:17:51Z"
+  },
+  {
+    "scene": "command-nodes",
+    "theme": "dark",
+    "image": "command-nodes-dark.png",
+    "size": {
+      "width": 2168,
+      "height": 440
+    },
+    "revision": "abcaa25cc4db3ff9ca93abec627e3ce01db7faf6",
+    "captured_at": "2026-12-27T14:17:51Z"
+  },
+  {
+    "scene": "command-status",
+    "theme": "dark",
+    "image": "command-status-dark.png",
+    "size": {
+      "width": 2168,
+      "height": 320
+    },
+    "revision": "abcaa25cc4db3ff9ca93abec627e3ce01db7faf6",
+    "captured_at": "2026-12-27T14:17:51Z"
+  },
+  {
     "scene": "gateway",
     "theme": "dark",
     "image": "gateway-dark.png",
@@ -7,8 +95,30 @@
       "width": 1280,
       "height": 960
     },
-    "revision": "6a1a283799ac0cf785ca42ff39536578865d5ed5",
-    "captured_at": "2026-12-27T09:09:56Z"
+    "revision": "abcaa25cc4db3ff9ca93abec627e3ce01db7faf6",
+    "captured_at": "2026-12-27T14:17:51Z"
+  },
+  {
+    "scene": "gateway-failed",
+    "theme": "dark",
+    "image": "gateway-failed-dark.png",
+    "size": {
+      "width": 1280,
+      "height": 960
+    },
+    "revision": "abcaa25cc4db3ff9ca93abec627e3ce01db7faf6",
+    "captured_at": "2026-12-27T14:17:51Z"
+  },
+  {
+    "scene": "gateway-idle",
+    "theme": "dark",
+    "image": "gateway-idle-dark.png",
+    "size": {
+      "width": 1280,
+      "height": 960
+    },
+    "revision": "abcaa25cc4db3ff9ca93abec627e3ce01db7faf6",
+    "captured_at": "2026-12-27T14:17:51Z"
   },
   {
     "scene": "gateway-nearby",
@@ -18,8 +128,19 @@
       "width": 1280,
       "height": 960
     },
-    "revision": "6a1a283799ac0cf785ca42ff39536578865d5ed5",
-    "captured_at": "2026-12-27T09:09:56Z"
+    "revision": "abcaa25cc4db3ff9ca93abec627e3ce01db7faf6",
+    "captured_at": "2026-12-27T14:17:51Z"
+  },
+  {
+    "scene": "gateway-pending",
+    "theme": "dark",
+    "image": "gateway-pending-dark.png",
+    "size": {
+      "width": 1280,
+      "height": 960
+    },
+    "revision": "abcaa25cc4db3ff9ca93abec627e3ce01db7faf6",
+    "captured_at": "2026-12-27T14:17:51Z"
   },
   {
     "scene": "sidecar",
@@ -29,8 +150,19 @@
       "width": 1024,
       "height": 512
     },
-    "revision": "6a1a283799ac0cf785ca42ff39536578865d5ed5",
-    "captured_at": "2026-12-27T09:09:56Z"
+    "revision": "abcaa25cc4db3ff9ca93abec627e3ce01db7faf6",
+    "captured_at": "2026-12-27T14:17:51Z"
+  },
+  {
+    "scene": "sidecar-failed",
+    "theme": "dark",
+    "image": "sidecar-failed-dark.png",
+    "size": {
+      "width": 1024,
+      "height": 512
+    },
+    "revision": "abcaa25cc4db3ff9ca93abec627e3ce01db7faf6",
+    "captured_at": "2026-12-27T14:17:51Z"
   },
   {
     "scene": "sidecar-nearby",
@@ -40,7 +172,7 @@
       "width": 1024,
       "height": 512
     },
-    "revision": "6a1a283799ac0cf785ca42ff39536578865d5ed5",
-    "captured_at": "2026-12-27T09:09:56Z"
+    "revision": "abcaa25cc4db3ff9ca93abec627e3ce01db7faf6",
+    "captured_at": "2026-12-27T14:17:51Z"
   }
 ]

@@ -5,7 +5,7 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # ***
-"""Draw The Example Nodes' Screens Into docs/screenshots."""
+"""Draw The Example Nodes' Screens And The hyphos Command Into docs/screenshots."""
 
 # === Imports === #
 
@@ -45,7 +45,10 @@ def draw(directory: Path) -> None:
     """Replace The Pictures With What The Current Code Draws; A Failure Leaves The Committed Set Alone."""
     revision = policy.execute(directory, ["git", "rev-parse", "HEAD"], capture=True).strip()
     with temporary.directory() as staging:
-        status = cargo.focused(directory, "run", ["--locked", "--package", "hyphos-screenshots", "--", str(staging)])
+        # The drawing runs the `hyphos` command built beside it, and `cargo run` builds only its own package.
+        status = cargo.focused(directory, "build", ["--locked", "--package", "hyphos-cli"]) or cargo.focused(
+            directory, "run", ["--locked", "--package", "hyphos-screenshots", "--", str(staging)]
+        )
         if status:
             raise policy.ToolError(f"drawing the screenshots failed with exit code {status}")
         captured = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")

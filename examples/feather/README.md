@@ -8,7 +8,7 @@ takes its UF2 images from here.
 | --- | --- |
 | `board/` | Feather RP2040 RFM95 board, one file per physical board: the Feather (pins, USB, flash, pad plan), its radio, and each FeatherWing with its driver |
 | `nodes/<node>/` | One crate per node: the node and its operations in `src/lib.rs` (tested on the host), its RP2040 image in `src/main.rs` |
-| `screenshots/` | Draws the nodes' screens into `docs/screenshots` on the host (`mise run screenshots`) |
+| `screenshots/` | Draws the nodes' screens and the `hyphos` command into `docs/screenshots` on the host (`mise run screenshots`) |
 
 The nodes are `blink` and `gateway`, the starters `hyphos new` copies into a
 new workspace, and `rotator` and `sidecar`.

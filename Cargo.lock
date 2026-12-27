@@ -1293,12 +1293,15 @@ dependencies = [
  "embassy-time",
  "embedded-graphics",
  "embedded-graphics-simulator",
+ "embedded-hal 1.0.0",
  "hyphos-board-feather-rp2040",
  "hyphos-core",
+ "hyphos-node-blink",
  "hyphos-node-gateway",
  "hyphos-node-rotator",
  "hyphos-node-sidecar",
  "hyphos-protocol",
+ "nix 0.32.0",
 ]
 
 [[package]]
