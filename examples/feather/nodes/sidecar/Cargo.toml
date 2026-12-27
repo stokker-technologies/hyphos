@@ -28,6 +28,7 @@ firmware = []
 
 [dependencies]
 # Local
+hyphos-protocol = { workspace = true }
 
 # Git
 
@@ -71,7 +72,6 @@ hyphos-build = { workspace = true }
 hyphos = { workspace = true, features = ["firmware"] }
 hyphos-board-feather-rp2040 = { workspace = true }
 hyphos-core = { workspace = true }
-hyphos-protocol = { workspace = true }
 
 # Git
 

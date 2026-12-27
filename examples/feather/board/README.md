@@ -146,6 +146,15 @@ page is titled `Node`.
   to five rows. Description and tags do not fit and are left out; a failed
   call shows inverted. Buttons A and C page.
 
+| Screen | The node itself | A nearby node |
+| --- | --- | --- |
+| Gateway, TFT | ![Gateway page](../../../docs/screenshots/gateway.png) | ![Rotator page on the gateway](../../../docs/screenshots/gateway-nearby.png) |
+| Sidecar, OLED | ![Sidecar page](../../../docs/screenshots/sidecar.png) | ![Gateway page on the sidecar](../../../docs/screenshots/sidecar-nearby.png) |
+
+`mise run screenshots` draws these pictures with the code above, from a
+gateway, a rotator and a sidecar in a simulated mesh with made-up ids; each
+release refreshes them.
+
 ### Controlling Sidecar Through Gateway
 
 With the gateway connected over USB:

@@ -26,7 +26,7 @@ from pathlib import Path
 # Third Party Imports
 # Local Imports
 from .. import policy, temporary
-from ..build import paths
+from ..build import paths, screenshots
 from ..package import product
 from ..package.changelog import notes
 from ..process import spawn_flags
@@ -211,6 +211,9 @@ def prepare(directory: Path, settings: dict) -> None:
     # tools/project.toml declares every lock file's refresh; nothing is guessed from tracked files.
     for command in settings.get("lock_commands", []):
         policy.execute(directory, policy.command(command, "release.lock_commands"))
+    # Drawing Compiles Third-Party Crates, So They Never See The Release Token.
+    with policy.credential_free(settings):
+        screenshots.draw(directory)
     print(f"Prepared v{planned}; review the changes, or let Release / Prepare refresh the standing release review")
 
 

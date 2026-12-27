@@ -9,12 +9,13 @@
 
 // The sidecar: the `hyphos.gpio` operations over two auxiliary pins, one lane each.
 
-// The sidecar drives the board's auxiliary pins, so it only exists on the RP2040.
-#![cfg(target_arch = "arm")]
+// The sidecar drives the board's auxiliary pins, so the node only exists on the RP2040; hosts see its metadata.
+
 #![no_std]
 
 /* === Modules === */
 
+#[cfg(target_arch = "arm")]
 mod operations;
 
 /* === Re-Exports === */
@@ -24,13 +25,20 @@ mod operations;
 // Standard Library Imports
 
 // Third Party Imports
+#[cfg(target_arch = "arm")]
 use embassy_sync::{blocking_mutex::raw::NoopRawMutex, mutex::Mutex};
 
 // Local Imports
-use hyphos::{AuxGpioId, FirmwareVersion, Lane, LaneId, LaneSet, Metadata, Node, RequestError, gpio};
+#[cfg(target_arch = "arm")]
+use hyphos::{AuxGpioId, FirmwareVersion, Lane, LaneId, LaneSet, Node, RequestError, gpio};
+#[cfg(target_arch = "arm")]
 use hyphos_board_feather_rp2040::{AuxiliaryPin, Board};
+use hyphos_protocol::contract::Metadata;
 
 /* === Constants === */
+
+/// Who the sidecar is, on its status screen and to hosts.
+pub const METADATA: Metadata = Metadata::new("hyphos.sidecar", "Sidecar").description("Two auxiliary GPIOs.").tags(&["gpio"]);
 
 /* === Macros === */
 
@@ -38,6 +46,7 @@ use hyphos_board_feather_rp2040::{AuxiliaryPin, Board};
 
 /* === Structs === */
 
+#[cfg(target_arch = "arm")]
 pub struct Sidecar {
     pins: [Mutex<NoopRawMutex, Option<AuxiliaryPin>>; 2],
 }
@@ -48,6 +57,7 @@ pub struct Sidecar {
 
 /* === Implementations === */
 
+#[cfg(target_arch = "arm")]
 impl Sidecar {
     pub fn initialize(board: &mut Board) -> Self {
         Self {
@@ -69,6 +79,7 @@ impl Sidecar {
     }
 }
 
+#[cfg(target_arch = "arm")]
 impl Node for Sidecar {
     type Config = ();
 
@@ -76,7 +87,7 @@ impl Node for Sidecar {
 
     type Events = ();
 
-    const METADATA: Metadata = Metadata::new("hyphos.sidecar", "Sidecar").description("Two auxiliary GPIOs.").tags(&["gpio"]);
+    const METADATA: Metadata = METADATA;
 
     const VERSION: FirmwareVersion = FirmwareVersion::parse(env!("CARGO_PKG_VERSION"));
 

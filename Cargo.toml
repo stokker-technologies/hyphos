@@ -14,6 +14,7 @@ members = [
   "examples/feather/nodes/gateway",
   "examples/feather/nodes/rotator",
   "examples/feather/nodes/sidecar",
+  "examples/feather/screenshots",
 ]
 default-members = [
   "crates/common/hyphos-protocol",
@@ -108,6 +109,7 @@ embedded-storage = "0.3"
 
 # UI
 clap = { version = "4.5" }
+embedded-graphics-simulator = { version = "0.8", default-features = false }
 sky-ili9341 = { version = "0.1.1", default-features = false }
 smart-leds = "0.4"
 
