@@ -65,7 +65,7 @@ def pictures(folder: Path) -> list[dict]:
         if not scene or theme not in THEMES or len(header) < 24 or not header.startswith(b"\x89PNG\r\n\x1a\n"):
             raise policy.ToolError(f"not a <scene>-<light|dark>.png picture: {path.name}")
         width, height = struct.unpack(">II", header[16:24])
-        result.append({"scene": scene, "theme": theme, "image": path.name, "width": width, "height": height})
+        result.append({"scene": scene, "theme": theme, "image": path.name, "size": {"width": width, "height": height}})
     return result
 
 
