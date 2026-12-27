@@ -237,3 +237,31 @@ jobs:
     permissions:
       contents: read
       actions: read
+  screenshots:
+    # Runs Once the Release Is Out and Nothing Waits for It: a Failure Leaves dev the Previous Pictures.
+    name: Release / Screenshots
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    needs:
+    - validated
+    - publish
+    - publish_pypi
+    if: needs.publish.result == 'success' && !cancelled() && needs.publish_pypi.result == 'success'
+    environment: release
+    permissions:
+      contents: read
+    env:
+      MISE_ENABLE_TOOLS: python,rust,uv
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        fetch-depth: 0
+        persist-credentials: false
+    - uses: ./.github/actions/setup
+      with:
+        caches: true
+    # Drawing Compiles Third-Party Crates, So It Runs Without the Release Token.
+    - run: mise run screenshots
+    - run: mise run release:screenshots
+      env:
+        RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}

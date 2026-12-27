@@ -208,11 +208,16 @@ def pages(settings: dict, endpoint: str, key: str | None = None) -> list:
 
 def open_releases(settings: dict) -> list[dict]:
     """The Open Release Pull Requests Into dev From This Repository."""
+    return open_reviews(settings, RELEASE_BRANCH + "v")
+
+
+def open_reviews(settings: dict, prefix: str) -> list[dict]:
+    """The Open Pull Requests Into dev From This Repository's Branches With The Prefix."""
     repository = settings.get("repository", os.environ.get("GITHUB_REPOSITORY", ""))
     return [
         review
         for review in pages(settings, "pulls?state=open&base=dev")
-        if review.get("head", {}).get("ref", "").startswith(RELEASE_BRANCH + "v")
+        if review.get("head", {}).get("ref", "").startswith(prefix)
         and review.get("head", {}).get("repo", {}).get("full_name") == repository
     ]
 

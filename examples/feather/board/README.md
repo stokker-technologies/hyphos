@@ -152,8 +152,8 @@ page is titled `Node`.
 | Sidecar, OLED | ![Sidecar page](../../../docs/screenshots/sidecar-dark.png) | ![Gateway page on the sidecar](../../../docs/screenshots/sidecar-nearby-dark.png) |
 
 `mise run screenshots` draws these pictures with the code above, from a
-gateway, a rotator and a sidecar in a simulated mesh with made-up ids; each
-release refreshes them. Both panels have only a dark theme.
+gateway, a rotator and a sidecar in a simulated mesh with made-up ids; a
+review after each release refreshes them. Both panels have only a dark theme.
 
 ### Controlling Sidecar Through Gateway
 

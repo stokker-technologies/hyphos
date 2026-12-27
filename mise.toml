@@ -346,6 +346,11 @@ hide = true
 description = "Publish Rust Crates"
 run = "{{vars.tools}} hyphos_tools.release.run crates"
 
+[tasks."release:screenshots"]
+hide = true
+description = "Bring the Published Release's Screenshots to dev in a Review"
+run = "{{vars.tools}} hyphos_tools.release.run show"
+
 [tasks."release:verify:nightly"]
 hide = true
 description = "Verify Published Nightly Assets"

@@ -97,14 +97,15 @@ Task changes target `dev`. After each green `CI / Validation` of `dev`,
 `Release / Prepare` refreshes one standing `release/v<version>` review into
 `dev` (a manual dispatch of `Release` refreshes it on demand); when nothing
 since the last tag warrants a release it leaves the review as it is, and a
-newer version closes the review of an older one. Preparing also redraws
-`docs/screenshots`, so every release carries the screens its code draws; if
-drawing fails, the release keeps the previous pictures. The review's CI runs the full
+newer version closes the review of an older one. The review's CI runs the full
 gate and `Release / Rehearsal`, which stages every download and dry-runs
 crates.io and PyPI without credentials. Merging the review is the release: once
 `dev`'s validation of the merge is green, `Release / Tag` creates the stable
 tag, publishes crates, and fast-forwards `main` to that commit. The tag
-workflow publishes and verifies the native packages and the wheels. git-cliff
+workflow publishes and verifies the native packages and the wheels. Once they
+are out, `Release / Screenshots` draws `docs/screenshots` from the tag and opens
+or refreshes a small review into `dev`; if it fails, `dev` keeps the previous
+pictures. git-cliff
 (`tools/config/cliff.toml`) plans the version; release notes come from
 Conventional Commits at tag time. Downloads follow the Dokime and Harmos layout
 (see the README): `hyphos-cli-<version>-<triple>` archives that mise
