@@ -36,8 +36,8 @@ tests need a board.
 
 Hidden steps stay runnable by name, such as `mise run check:python:generated --profile dev`
 to verify the built wheel against Python stubs, or `mise run screenshots` to draw
-the example nodes' screens into `docs/screenshots`; `--check` checks the committed
-set against its `manifest.json`.
+the example nodes' screens and the `hyphos` command into `docs/screenshots` (on Linux
+or macOS); `--check` checks the committed set against its `manifest.json`.
 
 Build outputs live under `target/build/<profile>/<target>/`, package outputs under
 `target/package/<profile>/<target>/<language>/`, and reports under

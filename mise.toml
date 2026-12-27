@@ -262,7 +262,7 @@ run_windows = "{{vars.tools}} hyphos_tools.package.product --language rust --pro
 
 [tasks.screenshots]
 hide = true
-description = "Draw the Node Screens into docs/screenshots"
+description = "Draw the Node Screens and the hyphos Command into docs/screenshots"
 usage = 'flag "--check" help="Check the Committed Set Against Its Manifest Instead"'
 run = "{{vars.tools}} hyphos_tools.build.screenshots{% if usage.check %} --check{% endif %}"
 

@@ -256,7 +256,7 @@ def show(directory: Path, settings: dict) -> None:
     current = next(iter(registry.open_reviews(settings, SCREENSHOTS_BRANCH)), None)
     policy.execute(directory, ["git", "add", "--all", "--", screenshots.OUTPUT])
     _commit_review(directory, settings, SCREENSHOTS_BRANCH, title)
-    body = f"The node screens as {tag} draws them, taken by Release / Screenshots after its publication.\n"
+    body = f"The node screens and command output as {tag} draws them, taken by Release / Screenshots after its publication.\n"
     _open_review(directory, settings, current, SCREENSHOTS_BRANCH, title, body)
 
 

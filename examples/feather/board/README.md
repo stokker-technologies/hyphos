@@ -151,9 +151,15 @@ page is titled `Node`.
 | Gateway, TFT | ![Gateway page](../../../docs/screenshots/gateway-dark.png) | ![Rotator page on the gateway](../../../docs/screenshots/gateway-nearby-dark.png) |
 | Sidecar, OLED | ![Sidecar page](../../../docs/screenshots/sidecar-dark.png) | ![Gateway page on the sidecar](../../../docs/screenshots/sidecar-nearby-dark.png) |
 
+| Last call | Pending | Failed |
+| --- | --- | --- |
+| Gateway, TFT | ![Gateway page with a pending call](../../../docs/screenshots/gateway-pending-dark.png) | ![Gateway page with a failed call](../../../docs/screenshots/gateway-failed-dark.png) |
+| Sidecar, OLED | | ![Sidecar page with a failed call](../../../docs/screenshots/sidecar-failed-dark.png) |
+
 `mise run screenshots` draws these pictures with the code above, from a
-gateway, a rotator and a sidecar in a simulated mesh with made-up ids; a
-review after each release refreshes them. Both panels have only a dark theme.
+gateway, a rotator and a sidecar in a simulated mesh with made-up ids, and
+the `hyphos` command's output from the same nodes; a review after each release
+refreshes them. Both panels have only a dark theme.
 
 ### Controlling Sidecar Through Gateway
 
