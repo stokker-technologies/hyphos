@@ -50,9 +50,11 @@ ASSETS = "target/release-assets"
 SHARED = "any"
 # Both Registry Identities Belong To The Protected Native Release Workflow.
 RELEASE_WORKFLOW = "release.yml"
+SCREENSHOTS_BRANCH = "chore/release-screenshots"
 VERBS = [
     "prepare",
     "review",
+    "show",
     "rehearse",
     "tag",
     "crates",
@@ -211,13 +213,6 @@ def prepare(directory: Path, settings: dict) -> None:
     # tools/project.toml declares every lock file's refresh; nothing is guessed from tracked files.
     for command in settings.get("lock_commands", []):
         policy.execute(directory, policy.command(command, "release.lock_commands"))
-    # Drawing Compiles Third-Party Crates, So They Never See The Release Token.
-    try:
-        with policy.credential_free(settings):
-            screenshots.draw(directory)
-    except (policy.ToolError, OSError, ValueError, subprocess.SubprocessError) as error:
-        # Pictures Never Block A Release; It Keeps The Previous Ones.
-        print(f"::warning::keeping the previous screenshots: {error}", flush=True)
     print(f"Prepared v{planned}; review the changes, or let Release / Prepare refresh the standing release review")
 
 
@@ -244,26 +239,25 @@ def review(directory: Path, settings: dict) -> None:
         registry.delete_branch(settings, open_review["head"]["ref"])
     policy.execute(directory, ["git", "add", "--all"])
     _commit_review(directory, settings, branch, title)
-    body = policy.inside(directory, "target/release-notes.md")
-    body.parent.mkdir(parents=True, exist_ok=True)
-    body.write_text(notes(directory, tag, tagged=False), encoding="utf-8")
-    if current is not None:
-        registry.update_review(settings, current, title, body.read_text(encoding="utf-8"))
-        print(f"{branch}: refreshed the standing release review")
-        return
-    command = ["gh", "pr", "create", "--base", "dev", "--head", branch, "--title", title, "--body-file", str(body)]
-    environment = {**os.environ, "GH_TOKEN": token}
-    if subprocess.run(
-        command,
-        stdin=sys.stdin,
-        stdout=sys.stdout,
-        stderr=sys.stderr,
-        creationflags=spawn_flags(),
-        cwd=directory,
-        env=environment,
-        check=False,
-    ).returncode:
-        raise policy.ToolError(f"opening the release review failed; {branch} is pushed and can be reviewed by hand")
+    _open_review(directory, settings, current, branch, title, notes(directory, tag, tagged=False))
+
+
+def show(directory: Path, settings: dict) -> None:
+    """Bring The Published Release's Freshly Drawn Screenshots To dev In Their Own Small Review."""
+    token = os.environ.get("RELEASE_TOKEN", "")
+    if not continuous_integration() or not token:
+        raise policy.ToolError("the screenshots review opens from Release / Screenshots with the RELEASE_TOKEN secret")
+    tag = release_tag(directory)
+    registry.require_tag(directory, tag)
+    screenshots.check(directory)
+    os.environ["GH_TOKEN"] = token
+    title = f"chore(release): show {tag} in the screenshots"
+    # One Branch Serves Every Release, So An Unmerged Review Of An Older One Is Refreshed In Place.
+    current = next(iter(registry.open_reviews(settings, SCREENSHOTS_BRANCH)), None)
+    policy.execute(directory, ["git", "add", "--all", "--", screenshots.OUTPUT])
+    _commit_review(directory, settings, SCREENSHOTS_BRANCH, title)
+    body = f"The node screens as {tag} draws them, taken by Release / Screenshots after its publication.\n"
+    _open_review(directory, settings, current, SCREENSHOTS_BRANCH, title, body)
 
 
 def stage_packages(
@@ -464,6 +458,7 @@ def run(directory: Path, verb: str, *, target: str | None = None, profile: str |
     operations = {
         "prepare": prepare,
         "review": review,
+        "show": show,
         "rehearse": lambda directory, settings: rehearse(directory, settings, target=target, profile=profile or "release", channel=channel),
         "tag": tag,
         "crates": crates,
@@ -477,6 +472,29 @@ def run(directory: Path, verb: str, *, target: str | None = None, profile: str |
 
 
 # === Private Functions === #
+
+
+def _open_review(directory: Path, settings: dict, current: dict | None, branch: str, title: str, content: str) -> None:
+    """Open The Pushed Branch's Review Into dev, Or Refresh The One Already Open."""
+    if current is not None:
+        registry.update_review(settings, current, title, content)
+        print(f"{branch}: refreshed the open review")
+        return
+    body = policy.inside(directory, "target/release-notes.md")
+    body.parent.mkdir(parents=True, exist_ok=True)
+    body.write_text(content, encoding="utf-8")
+    command = ["gh", "pr", "create", "--base", "dev", "--head", branch, "--title", title, "--body-file", str(body)]
+    if subprocess.run(
+        command,
+        stdin=sys.stdin,
+        stdout=sys.stdout,
+        stderr=sys.stderr,
+        creationflags=spawn_flags(),
+        cwd=directory,
+        env={**os.environ, "GH_TOKEN": os.environ["RELEASE_TOKEN"]},
+        check=False,
+    ).returncode:
+        raise policy.ToolError(f"opening the review failed; {branch} is pushed and can be reviewed by hand")
 
 
 def _checksums(path: Path, inventory: dict) -> None:

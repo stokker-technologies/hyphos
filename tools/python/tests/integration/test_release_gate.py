@@ -116,31 +116,6 @@ class ReleaseGateTests(unittest.TestCase):
                 self.assertEqual(pins.call_args.kwargs["warn"], channel == "nightly")
                 python.assert_called_with(ROOT, dry_run=True)
 
-    def test_prepare_redraws_the_screenshots_without_credentials(self) -> None:
-        settings = {"lock_commands": [["cargo", "update", "--workspace"]]}
-        self.enterContext(patch.dict(os.environ, {"RELEASE_TOKEN": "example"}))
-        execute = self.enterContext(patch.object(release_run.policy, "execute", return_value=""))
-        for name in ("_require_publication", "_policy_version"):
-            self.enterContext(patch.object(release_run, name))
-        self.enterContext(patch.object(release_run, "release_tag", return_value="v0.1.6"))
-        self.enterContext(patch.object(release_run, "planned_version", return_value="0.1.7"))
-        self.enterContext(patch.object(release_run.version, "run"))
-
-        def draw(directory: Path) -> None:
-            self.assertEqual(directory, ROOT)
-            self.assertNotIn("RELEASE_TOKEN", os.environ)
-            # The Locked Build Needs The Refreshed Lock File.
-            execute.assert_called_with(ROOT, ["cargo", "update", "--workspace"])
-
-        drawn = self.enterContext(patch.object(release_run.screenshots, "draw", side_effect=draw))
-        release_run.prepare(ROOT, settings)
-        drawn.assert_called_once()
-        self.assertEqual(os.environ["RELEASE_TOKEN"], "example")
-        # A Failed Drawing Never Blocks The Release.
-        drawn.side_effect = policy.ToolError("example")
-        release_run.prepare(ROOT, settings)
-        self.assertEqual(os.environ["RELEASE_TOKEN"], "example")
-
     def test_screenshot_check_compares_the_set_with_its_manifest(self) -> None:
         screenshots = release_run.screenshots
         screenshots.check(ROOT)
@@ -410,6 +385,23 @@ class ReleaseReviewTests(unittest.TestCase):
         self.update.assert_not_called()
         command = self.create.call_args.args[0]
         self.assertEqual(command[:3], ["gh", "pr", "create"])
+
+    def test_screenshots_open_one_review_and_refresh_it(self) -> None:
+        self.enterContext(patch.object(registry, "require_tag"))
+        self.enterContext(patch.object(release_run.screenshots, "check"))
+        title = "chore(release): show v0.1.7 in the screenshots"
+        with patch.object(registry, "pages", return_value=[]):
+            release_run.show(self.directory, self.settings)
+        self.commit.assert_called_once_with(self.directory, self.settings, release_run.SCREENSHOTS_BRANCH, title)
+        command = self.create.call_args.args[0]
+        self.assertEqual(command[command.index("--title") + 1], title)
+        self.create.reset_mock()
+        repository = self.settings["repository"]
+        current = {"number": 82, "head": {"ref": release_run.SCREENSHOTS_BRANCH, "repo": {"full_name": repository}}}
+        with patch.object(registry, "pages", return_value=[self.review(81, "v0.1.8"), current]):
+            release_run.show(self.directory, self.settings)
+        self.create.assert_not_called()
+        self.assertEqual(self.update.call_args.args[1:3], (current, title))
 
     def test_nothing_to_release_leaves_the_review_when_refreshing(self) -> None:
         nothing = release_run.NothingToRelease("v0.1.6 is released and no Conventional Commit since warrants a new version")
