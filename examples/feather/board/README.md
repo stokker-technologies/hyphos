@@ -103,8 +103,8 @@ feature flags. A different physical stack requires changing the image's
 peripheral list.
 
 ```sh
-mise run build --profile release
-mise run package --profile release
+mise run build -- --profile release
+mise run package -- --profile release
 ```
 
 Flash an existing image explicitly through
@@ -183,18 +183,16 @@ local timer, then releases to high impedance with a pulled-up high idle. With
 `Pull::None` or `Pull::Down`, it drives high then low. A cancelled pulse's
 cleanup returns the pin to the same idle level. Admission
 returns an invocation handle; `completed()` waits through cleanup. Losing the
-host or radio communication does not cancel the pulse; releasing the lease
-does.
+radio does not cancel the pulse. Ending the lease does: releasing it, or
+unplugging USB when USB holds it.
 
 ```rust
-use hyphos::{AuxGpioId, ConnectedNode, DeviceSelector, GatewayNode, NodeId};
+use hyphos::prelude::*;
 use std::time::Duration;
 
 let gateway = GatewayNode::connect(DeviceSelector::Only).await?;
-let ConnectedNode::Sidecar(sidecar) = gateway.connect_node(NodeId(123_456)).await? else {
-    return Err(hyphos::Error::Unsupported);
-};
-let invocation = sidecar.pulse_gpio(AuxGpioId(1), Duration::from_secs(1)).await?;
+let sidecar = gateway.remote(NodeId(123_456));
+let invocation = sidecar.pulse_aux_gpio(AuxGpioId(1), Duration::from_secs(1)).await?;
 let result = invocation.completed().await?;
 assert!(result.cleanup_error.is_none());
 ```
@@ -270,10 +268,9 @@ before powering radio firmware.
 
 ## Firmware Packages And Flashing
 
-Linux Build produces matching-profile ELF fixtures under
-`target/fixtures/firmware/`. Package converts those bytes to UF2 and assembles
-`target/package/firmware/hyphos-firmware-feather-rp2040.zip` without
-recompiling. The archive contains:
+On Linux, `mise run build` compiles the images and `mise run package` converts them to UF2 without
+recompiling. The images and their archive, `hyphos-firmware-feather-rp2040.zip`, land in
+`target/package/<profile>/linux-x86_64/rust/firmware/`. The archive contains:
 
 ```text
 LICENSE
@@ -291,9 +288,8 @@ debug/
 
 The README identifies the profile, role hardware, and flashing procedure. ELF
 files retain the exact build's symbols for diagnostics; UF2s are the flashable
-images. Individual UF2s remain beside the ZIP for local flashing. Release asset
-names include the version and Linux native target, identifying the build host;
-the actual firmware target is Feather RP2040. Host CLI downloads and Python
+images. Individual UF2s remain beside the ZIP for local flashing. A release publishes the archive as
+`hyphos-firmware-<version>-thumbv6m-none-eabi.zip`. Host CLI downloads and Python
 wheels remain separate. Release-level `SHA256SUMS` and `release.json` cover the
 firmware archive with the other assets.
 
@@ -303,7 +299,7 @@ while connecting USB. A compatible running node can enter the same mode with
 role's UF2 to the mounted `RPI-RP2` volume, or run:
 
 ```sh
-mise run dev:cli -- flash target/package/firmware/hyphos-node-sidecar.uf2
+mise run dev:cli -- flash target/package/dev/linux-x86_64/rust/firmware/hyphos-node-sidecar.uf2
 ```
 
 `hyphos build` builds a firmware package's node binaries itself: it
@@ -312,9 +308,8 @@ cross-compiles each binary for `thumbv6m-none-eabi` in release and writes
 binary's name in place of a path, for example
 `mise run dev:cli -- build -p 'hyphos-node-*' -F firmware` followed by
 `mise run dev:cli -- flash hyphos-node-sidecar`. Outside this repository,
-install the same tool with mise from the GitHub release (the
-`[tools."github:stokker-technologies/hyphos"]` entry in the root
-README) and run `hyphos build` in the firmware workspace.
+install the same tool with mise from the GitHub release (see
+[Installing Hyphos](../../../docs/install.md)) and run `hyphos build` in the firmware workspace.
 
 `hyphos call <operation> '<json>'` invokes any operation a node serves,
 custom ones included, with a JSON request shaped by its schema
@@ -399,10 +394,23 @@ invocation record. Firmware authors depend on `hyphos` with
 
 ### Sidecar
 
-The Sidecar holds one lock per GPIO and declares one lane per GPIO:
+The Sidecar holds one lock per GPIO and declares one lane per GPIO, in
+[`src/lib.rs`](../nodes/sidecar/src/lib.rs):
 
 ```rust
---8<-- "examples/feather/nodes/sidecar/src/lib.rs"
+pub struct Sidecar {
+    pins: [Mutex<NoopRawMutex, Option<AuxiliaryPin>>; 2],
+}
+
+impl Node for Sidecar {
+    type Config = ();
+    type Operations = (gpio::Configure, gpio::Pulse);
+    type Events = ();
+
+    const METADATA: Metadata = METADATA;
+    const VERSION: FirmwareVersion = FirmwareVersion::parse(env!("CARGO_PKG_VERSION"));
+    const LANES: &'static [Lane] = &[Lane::new("hyphos.sidecar.gpio_1", "GPIO 1"), Lane::new("hyphos.sidecar.gpio_2", "GPIO 2")];
+}
 ```
 
 Its image, `examples/feather/nodes/sidecar/src/main.rs`, declares the
@@ -444,10 +452,30 @@ time, in priority order and then arrival order.
 
 ### Operation Handlers
 
-One file per operation lives in the node's `operations/` module:
+One file per operation lives in the node's `operations/` module, such as the Sidecar's
+[`pulse.rs`](../nodes/sidecar/src/operations/pulse.rs):
 
 ```rust
---8<-- "examples/feather/nodes/sidecar/src/operations/pulse.rs"
+impl Handle<gpio::Pulse> for Sidecar {
+    fn lanes(&self, request: &gpio::Pulse) -> Result<LaneSet, RequestError> {
+        if !(1..=60_000).contains(&request.duration_ms) {
+            return Err(RequestError::InvalidInput);
+        }
+        Self::lane(request.gpio)
+    }
+
+    async fn call(&self, _cx: &Context<'_, Self>, request: gpio::Pulse) -> Result<(), RequestError> {
+        let mut pin = self.pin(request.gpio)?.lock().await;
+        let pin = pin.as_mut().ok_or(RequestError::Unavailable)?;
+        let (active, idle) = pin.allocation().pulse_modes();
+        pin.set(active)?;
+        Timer::after(Duration::from_millis(u64::from(request.duration_ms))).await;
+        pin.set(idle)?;
+        Ok(())
+    }
+
+    // `cleanup` returns a pulse that was cut short to its idle level.
+}
 ```
 
 `lanes(&request)` runs at admission and names the lanes the call holds;
@@ -564,15 +592,15 @@ See [Request Pipeline](#request-pipeline) for ordering.
    `METADATA` to a new dotted identifier, list its operations in `Operations`,
    and declare its `LANES`. Hold its hardware as normal Rust fields behind
    locks.
-3. In its `src/main.rs`, declare the complete hardware assembly and
-   takes each resource once, composes the runtime and the link manager into
-   statics, and ends in `Firmware::new(runtime, links).run().await`. Add the crate to the
+3. In its `src/main.rs`, declare the complete hardware assembly,
+   take each resource once, compose the runtime and the link manager into
+   statics, and end in `Firmware::new(runtime, links).run().await`. Add the crate to the
    workspace members and its name to the firmware packaging. Its `build.rs` calls
    `hyphos_build::configure()`, which writes the RP2040 `memory.x` and
    links the image with `cortex-m-rt` and `defmt`.
 4. Hosts need no rebuild to reach the node: it connects as
    `ConnectedNode::Generic`, and `NodeHandle::call` (Rust) or
-   `operation` with a registered descriptor (Rust, Python) drives its
+   `operation` by name (Rust, Python) drives its
    operations. The Gateway forwards operations without changes. A typed host
    wrapper in `hyphos` and Python is optional.
 
@@ -684,8 +712,8 @@ failures are separately visible. `Invocation::status` exposes the full
 snapshot; `completed` and `settled` provide the host wait policies.
 
 The common cancellation request is available as `invocation.cancel()` in Rust
-and Python. Losing the host connection does not cancel admitted work, but
-every lease end does, a clean release included. Firmware reboot
+and Python. Every lease end cancels running work: a release, an expiry, a
+takeover, or unplugging USB when USB holds the lease. Firmware reboot
 loses queues and retained history, which are boot-local.
 
 ### Responses And Backpressure
@@ -868,7 +896,7 @@ resets -- there is no persistent journal to reconstruct after the fact.
 
 ### Multi-Node Bench
 
-Use matching wire-v15 firmware and distinct node IDs. Start with one Gateway and
+Use firmware of one wire version and distinct node IDs. Start with one Gateway and
 one leaf, then repeat with two and three leaves, powering leaves together and
 adding one while traffic is active. First repeat the application's immediate
 `connect` / `remote` / typed-handle conversion, recording elapsed time, destination,
@@ -947,7 +975,7 @@ the malformed-packet signature. Follow with the existing ten-minute soak below.
 
 ### Flashing Across A Protocol Bump
 
-`mise run build --profile release` produces ELFs; `mise run package --profile release`
+`mise run build -- --profile release` produces ELFs; `mise run package -- --profile release`
 is the one that produces flashable UF2 images. `hyphos flash <uf2> --device
 <id>` (or `hyphos --device <id> flash <uf2>`) schedules the bootloader restart
 and copies the image.

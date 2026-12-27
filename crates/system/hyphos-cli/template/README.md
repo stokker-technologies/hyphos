@@ -34,10 +34,12 @@ mise run flash <id>                                    # 1200-baud touch into BO
 mise x -- hyphos --device <id> call {{crate}}.blink.set '{"on": true}'
 ```
 
-From a Python project, add the package with `uv add hyphos` (the same `{{version}}` release) and the command
+From a Python project, add the package with `uv add hyphos=={{version}}` and the command
 with the same `[tools."github:stokker-technologies/hyphos"]` entry in that project's `mise.toml`. Connect with
 `await NodeHandle.connect(DeviceSelector.only())`, list operations with `await node.operations()`, and call one with
 `await node.operation("{{crate}}.blink.toggle", {})`.
 
-The board guide in the Hyphos repository (`examples/feather/board/README.md`) covers wiring, hardware safety,
-flashing and node authoring; the host contracts are in `crates/system/hyphos/README.md`.
+The [board guide](https://github.com/stokker-technologies/hyphos/blob/dev/examples/feather/board/README.md) covers
+wiring, hardware safety, flashing and node authoring; the
+[host contracts](https://github.com/stokker-technologies/hyphos/blob/dev/crates/system/hyphos/README.md) cover the
+Rust and Python APIs.

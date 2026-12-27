@@ -2,12 +2,27 @@
 
 ## Development Setup
 
-Start with the [Quick Start](README.md#quick-start), the pinned mise toolchain,
-and the native prerequisites it lists.
+[mise](https://mise.jdx.dev) installs the pinned tools. Linux also needs `pkg-config` and the libudev headers;
+on Debian or Ubuntu:
 
-After [Quick Start](README.md#quick-start), run `mise run prepare` once to
-synchronize the tooling environment, then choose a repository task. `mise tasks`
-lists the public entry points; selections follow `--`:
+```sh
+sudo apt-get install pkg-config libudev-dev
+```
+
+Then prepare the checkout once:
+
+```sh
+git clone https://github.com/stokker-technologies/hyphos.git
+cd hyphos
+mise trust && mise install
+mise run prepare
+```
+
+`mise run dev:cli -- <arguments>` runs the `hyphos` command from this checkout, and `mise run dev:python`
+installs the Python extension into the shared environment. Neither `mise run dev:cli -- --help` nor the
+tests need a board.
+
+`mise tasks` lists the public entry points; selections follow `--`:
 
 | Command | Purpose |
 | --- | --- |
@@ -107,7 +122,7 @@ tag, publishes crates, and fast-forwards `main` to that commit. The tag
 workflow publishes and verifies the native packages and the wheels. git-cliff
 (`tools/config/cliff.toml`) plans the version; release notes come from
 Conventional Commits at tag time. Downloads follow the Dokime and Harmos layout
-(see the README): `hyphos-cli-<version>-<triple>` archives that mise
+(see [Downloads](docs/install.md#downloads)): `hyphos-cli-<version>-<triple>` archives that mise
 installs, the `thumbv6m-none-eabi` firmware ZIP, wheels, the compliance ZIP,
 `release.json` and `SHA256SUMS`. Release verification installs the published
 CLI through mise. The CLI crate does not publish to crates.io.

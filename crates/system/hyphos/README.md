@@ -1,6 +1,10 @@
 # Hyphos Host Contracts
 
-Hyphos has one public Rust facade, `hyphos`, used by host applications and firmware
+Hyphos calls operations on RP2040 boards by name, over USB or LoRa. New here? Start with the
+[Hyphos README](https://github.com/stokker-technologies/hyphos#readme); this page is the reference for the host
+API and the wire rules.
+
+`hyphos` is the one public Rust facade, used by host applications and firmware
 authors. Host support is the default feature. Firmware uses
 `default-features = false, features = ["firmware"]`. The Python adapter mirrors
 the typed host API through PyO3.
@@ -77,7 +81,6 @@ The Rust catalog locations are:
 Hyphos follows the Harmos vocabulary. An operation is what a host calls: a
 dotted identifier such as `node.status` or `hyphos.gpio.pulse`, its USB,
 mesh, write, and priority rules, and its typed request and response. An
-invocation is one call whose work outlives its response, such as a move or a
 invocation is one run of an operation, identified by its `InvocationId`: every
 call is one invocation, whether it completes at once or keeps running, such as
 a move or a pulse. The node's `Handle<O>::call` is the work itself; there is no
@@ -371,7 +374,7 @@ family systems commonly use `sudo usermod -aG dialout $USER`, followed by a new
 login. Windows exposes the node as a COM port without an additional driver.
 
 The Python distribution is named `hyphos` and imports as `hyphos`.
-Build with `mise run build --profile dev`; `mise run dev:python` installs the
+Build with `mise run build -- --profile dev`; `mise run dev:python` installs the
 extension for local development. Wheels are ABI3 packages for each native host.
 Stable releases publish Rust libraries to crates.io, ABI3 wheels to PyPI, and CLI archives, firmware, wheels, compliance notices, `release.json` and `SHA256SUMS` to GitHub. The CLI (binary `hyphos`) is not on crates.io; consumers install it with mise from the GitHub release (`github:stokker-technologies/hyphos`, asset `hyphos-cli-*-<target>`).
 Protected `ci.yml` jobs use trusted publishing in the `release` environment.
@@ -383,8 +386,9 @@ Source builds do not require a published package.
 calls any other operation by name or typed. Python invocations are native awaitables, so calls on
 independent lanes can run with `asyncio.gather`. `invocation.cancel()` requests cleanup without
 terminating the worker and returns the snapshot cancellation left; await
-`settled()` for the final state. Losing the connection does not cancel admitted
-work; releasing the lease does (see [Leases](#leases)).
+`settled()` for the final state. Unplugging
+USB ends a lease that USB holds, which cancels its work; work started through a
+gateway goes on while the host is away (see [Leases](#leases)).
 Execution and cleanup failures remain distinct in invocation snapshots.
 
 Universal requests live on `NodeHandle`; `GatewayNode` reaches its own through
