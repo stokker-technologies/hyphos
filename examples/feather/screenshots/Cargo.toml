@@ -1,0 +1,86 @@
+# === Package === #
+
+[package]
+name = "hyphos-screenshots"
+version.workspace = true
+description = "Draws the status screens of the Hyphos example nodes for the documentation."
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+# === Package Targets === #
+
+# === Features === #
+
+# === Dependencies === #
+
+[dependencies]
+# Local
+hyphos-board-feather-rp2040 = { workspace = true }
+hyphos-core = { workspace = true, features = ["std"] }
+hyphos-node-gateway = { path = "../nodes/gateway" }
+hyphos-node-rotator = { path = "../nodes/rotator" }
+hyphos-node-sidecar = { path = "../nodes/sidecar" }
+hyphos-protocol = { workspace = true }
+
+# Git
+
+# Error Handling
+
+# Logging
+# Hosts link defmt's test logger, which MSVC needs resolved even where nothing logs.
+defmt = { workspace = true, features = ["unstable-test"] }
+
+# Utilities
+
+# Serialization
+
+# Configuration
+
+# Filesystem
+
+# Parsing
+
+# Concurrency
+critical-section = { workspace = true, features = ["std"] }
+
+# Async
+embassy-futures = { workspace = true }
+# The mock driver steps the clock by hand, so every run draws the same pictures.
+embassy-time = { workspace = true, features = ["generic-queue-8", "mock-driver"] }
+
+# Networking
+
+# Storage
+
+# UI
+embedded-graphics = { workspace = true }
+embedded-graphics-simulator = { workspace = true }
+
+# Testing
+
+# === Build Dependencies === #
+
+# === Dev Dependencies === #
+
+# === Target Dependencies === #
+
+# === Test Targets === #
+
+# === Bench Targets === #
+
+# === Example Targets === #
+
+# === Workspace Lints === #
+
+# === Lints === #
+
+[lints]
+workspace = true
+
+# === Profiles === #
+
+# === Patches === #
+
+# === Other === #

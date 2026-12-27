@@ -82,6 +82,10 @@ run = "{{vars.tools}} hyphos_tools.ci.tasks test"
 description = "Package Built Artifacts"
 run = "{{vars.tools}} hyphos_tools.ci.tasks package"
 
+[tasks.screenshots]
+description = "Draw the Node Screens into docs/screenshots"
+run = "{{vars.tools}} hyphos_tools.build.screenshots"
+
 [tasks."release:prepare"]
 description = "Prepare the Next Release (--review Opens or Refreshes the Standing Release Review)"
 run = "{{vars.tools}} hyphos_tools.release.run prepare"

@@ -18,6 +18,7 @@ lists the public entry points; selections follow `--`:
 | `mise run test` | Run every Rust and Python test lane over the two builds above, then name the lanes that failed |
 | `mise run test -- --language rust --layer unit` | Run one language and layer |
 | `mise run package -- --profile dev` | Assemble existing CLI, wheel, and firmware artifacts |
+| `mise run screenshots` | Draw the example nodes' screens into `docs/screenshots` |
 
 Hidden steps stay runnable by name, such as `mise run check:python:generated --profile dev`
 to verify the built wheel against Python stubs.
@@ -95,7 +96,8 @@ Task changes target `dev`. After each green `CI / Validation` of `dev`,
 `Release / Prepare` refreshes one standing `release/v<version>` review into
 `dev` (a manual dispatch of `Release` refreshes it on demand); when nothing
 since the last tag warrants a release it leaves the review as it is, and a
-newer version closes the review of an older one. The review's CI runs the full
+newer version closes the review of an older one. Preparing also redraws
+`docs/screenshots`, so every release carries the screens its code draws. The review's CI runs the full
 gate and `Release / Rehearsal`, which stages every download and dry-runs
 crates.io and PyPI without credentials. Merging the review is the release: once
 `dev`'s validation of the merge is green, `Release / Tag` creates the stable

@@ -276,9 +276,9 @@ pub async fn detect<I: I2c>(i2c: &mut I) -> bool {
     tsc_command(i2c, 0, 0).await.is_some()
 }
 
-/* === Private Functions === */
-
-fn metrics() -> Metrics<Rgb565> {
+/// What the panel draws: its size, layout and colors.
+#[must_use]
+pub const fn metrics() -> Metrics<Rgb565> {
     Metrics {
         width: WIDTH,
         height: HEIGHT,
@@ -288,6 +288,8 @@ fn metrics() -> Metrics<Rgb565> {
         refresh_interval: Duration::from_secs(1),
     }
 }
+
+/* === Private Functions === */
 
 const fn rgb(red: u8, green: u8, blue: u8) -> Rgb565 {
     Rgb565::new(red >> 3, green >> 2, blue >> 3)

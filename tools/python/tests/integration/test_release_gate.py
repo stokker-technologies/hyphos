@@ -115,6 +115,27 @@ class ReleaseGateTests(unittest.TestCase):
                 self.assertEqual(pins.call_args.kwargs["warn"], channel == "nightly")
                 python.assert_called_with(ROOT, dry_run=True)
 
+    def test_prepare_redraws_the_screenshots_without_credentials(self) -> None:
+        settings = {"lock_commands": [["cargo", "update", "--workspace"]]}
+        self.enterContext(patch.dict(os.environ, {"RELEASE_TOKEN": "example"}))
+        execute = self.enterContext(patch.object(release_run.policy, "execute", return_value=""))
+        for name in ("_require_publication", "_policy_version"):
+            self.enterContext(patch.object(release_run, name))
+        self.enterContext(patch.object(release_run, "release_tag", return_value="v0.1.6"))
+        self.enterContext(patch.object(release_run, "planned_version", return_value="0.1.7"))
+        self.enterContext(patch.object(release_run.version, "run"))
+
+        def draw(directory: Path) -> None:
+            self.assertEqual(directory, ROOT)
+            self.assertNotIn("RELEASE_TOKEN", os.environ)
+            # The Locked Build Needs The Refreshed Lock File.
+            execute.assert_called_with(ROOT, ["cargo", "update", "--workspace"])
+
+        drawn = self.enterContext(patch.object(release_run.screenshots, "draw", side_effect=draw))
+        release_run.prepare(ROOT, settings)
+        drawn.assert_called_once()
+        self.assertEqual(os.environ["RELEASE_TOKEN"], "example")
+
     def test_exact_gate(self) -> None:
         guard = vars(green)
         sha = "a" * 40

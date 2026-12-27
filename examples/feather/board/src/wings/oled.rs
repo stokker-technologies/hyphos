@@ -179,14 +179,7 @@ where
     type Error = I2C::Error;
 
     fn metrics(&self) -> Metrics<BinaryColor> {
-        Metrics {
-            width: WIDTH,
-            height: HEIGHT,
-            band_height: HEIGHT,
-            layout: Layout::Compact,
-            theme: Theme::monochrome(BinaryColor::Off, BinaryColor::On),
-            refresh_interval: Duration::from_millis(0),
-        }
+        metrics()
     }
 
     fn begin_band(&mut self, _y: usize) -> &mut Frame {
@@ -212,6 +205,19 @@ where
 
 pub async fn detect<I: I2c>(i2c: &mut I) -> bool {
     i2c.write(ADDRESS, &[0x00, 0xAE]).await.is_ok()
+}
+
+/// What the panel draws: its size, layout and colors.
+#[must_use]
+pub const fn metrics() -> Metrics<BinaryColor> {
+    Metrics {
+        width: WIDTH,
+        height: HEIGHT,
+        band_height: HEIGHT,
+        layout: Layout::Compact,
+        theme: Theme::monochrome(BinaryColor::Off, BinaryColor::On),
+        refresh_interval: Duration::from_millis(0),
+    }
 }
 
 /* === Private Functions === */

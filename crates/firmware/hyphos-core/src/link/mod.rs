@@ -25,7 +25,7 @@ pub mod usb;
 
 /* === Re-Exports === */
 
-pub use lora::{Band, LoraConfig, LoraLink, MAX_POWER_DBM};
+pub use lora::{Band, LoraConfig, LoraLink, MAX_POWER_DBM, time_on_air};
 pub use manager::LinkManager;
 
 /* === Imports === */
