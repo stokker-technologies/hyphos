@@ -15,6 +15,7 @@ import contextlib
 import copy
 import json
 import os
+import shutil
 import subprocess
 import tempfile
 import tomllib
@@ -135,6 +136,21 @@ class ReleaseGateTests(unittest.TestCase):
         release_run.prepare(ROOT, settings)
         drawn.assert_called_once()
         self.assertEqual(os.environ["RELEASE_TOKEN"], "example")
+        # A Failed Drawing Never Blocks The Release.
+        drawn.side_effect = policy.ToolError("example")
+        release_run.prepare(ROOT, settings)
+        self.assertEqual(os.environ["RELEASE_TOKEN"], "example")
+
+    def test_screenshot_check_compares_the_set_with_its_manifest(self) -> None:
+        screenshots = release_run.screenshots
+        screenshots.check(ROOT)
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        folder = root / screenshots.OUTPUT
+        shutil.copytree(ROOT / screenshots.OUTPUT, folder)
+        screenshots.check(root)
+        next(folder.glob("*.png")).unlink()
+        with self.assertRaises(policy.ToolError):
+            screenshots.check(root)
 
     def test_exact_gate(self) -> None:
         guard = vars(green)

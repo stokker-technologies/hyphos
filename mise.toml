@@ -84,7 +84,8 @@ run = "{{vars.tools}} hyphos_tools.ci.tasks package"
 
 [tasks.screenshots]
 description = "Draw the Node Screens into docs/screenshots"
-run = "{{vars.tools}} hyphos_tools.build.screenshots"
+usage = 'flag "--check" help="Check the Committed Set Against Its Manifest Instead"'
+run = "{{vars.tools}} hyphos_tools.build.screenshots{% if usage.check %} --check{% endif %}"
 
 [tasks."release:prepare"]
 description = "Prepare the Next Release (--review Opens or Refreshes the Standing Release Review)"
@@ -160,7 +161,7 @@ run = "{{vars.tools}} hyphos_tools.check.python.generated --profile {{usage.prof
 [tasks."check:repository"]
 hide = true
 description = "Check Repository Configuration and Conventions"
-run = [{ task = "format:toml --check" }, "shellcheck --version", "actionlint"]
+run = [{ task = "format:toml --check" }, { task = "screenshots --check" }, "shellcheck --version", "actionlint"]
 
 [tasks."check:rust"]
 hide = true

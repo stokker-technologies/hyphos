@@ -1,0 +1,40 @@
+{
+  "screenshots": [
+    {
+      "file": "gateway-dark.png",
+      "scene": "gateway",
+      "theme": "dark",
+      "width": 1280,
+      "height": 960,
+      "revision": "6a1a283799ac0cf785ca42ff39536578865d5ed5",
+      "captured": "2026-12-27T09:09:56Z"
+    },
+    {
+      "file": "gateway-nearby-dark.png",
+      "scene": "gateway-nearby",
+      "theme": "dark",
+      "width": 1280,
+      "height": 960,
+      "revision": "6a1a283799ac0cf785ca42ff39536578865d5ed5",
+      "captured": "2026-12-27T09:09:56Z"
+    },
+    {
+      "file": "sidecar-dark.png",
+      "scene": "sidecar",
+      "theme": "dark",
+      "width": 1024,
+      "height": 512,
+      "revision": "6a1a283799ac0cf785ca42ff39536578865d5ed5",
+      "captured": "2026-12-27T09:09:56Z"
+    },
+    {
+      "file": "sidecar-nearby-dark.png",
+      "scene": "sidecar-nearby",
+      "theme": "dark",
+      "width": 1024,
+      "height": 512,
+      "revision": "6a1a283799ac0cf785ca42ff39536578865d5ed5",
+      "captured": "2026-12-27T09:09:56Z"
+    }
+  ]
+}
