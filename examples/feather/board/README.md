@@ -148,12 +148,12 @@ page is titled `Node`.
 
 | Screen | The node itself | A nearby node |
 | --- | --- | --- |
-| Gateway, TFT | ![Gateway page](../../../docs/screenshots/gateway.png) | ![Rotator page on the gateway](../../../docs/screenshots/gateway-nearby.png) |
-| Sidecar, OLED | ![Sidecar page](../../../docs/screenshots/sidecar.png) | ![Gateway page on the sidecar](../../../docs/screenshots/sidecar-nearby.png) |
+| Gateway, TFT | ![Gateway page](../../../docs/screenshots/gateway-dark.png) | ![Rotator page on the gateway](../../../docs/screenshots/gateway-nearby-dark.png) |
+| Sidecar, OLED | ![Sidecar page](../../../docs/screenshots/sidecar-dark.png) | ![Gateway page on the sidecar](../../../docs/screenshots/sidecar-nearby-dark.png) |
 
 `mise run screenshots` draws these pictures with the code above, from a
 gateway, a rotator and a sidecar in a simulated mesh with made-up ids; each
-release refreshes them.
+release refreshes them. Both panels have only a dark theme.
 
 ### Controlling Sidecar Through Gateway
 

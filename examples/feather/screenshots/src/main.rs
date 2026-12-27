@@ -334,12 +334,13 @@ fn main() {
             call(&host, 2, ROTATOR).await;
             Timer::after(REDRAW).await;
 
-            tft_camera.save(&output.join("gateway.png"));
-            oled_camera.save(&output.join("sidecar.png"));
+            // Files are named `<scene>-<theme>.png`; both panels have only a dark theme.
+            tft_camera.save(&output.join("gateway-dark.png"));
+            oled_camera.save(&output.join("sidecar-dark.png"));
             tft_camera.turn().await;
-            tft_camera.save(&output.join("gateway-nearby.png"));
+            tft_camera.save(&output.join("gateway-nearby-dark.png"));
             oled_camera.turn().await;
-            oled_camera.save(&output.join("sidecar-nearby.png"));
+            oled_camera.save(&output.join("sidecar-nearby-dark.png"));
         };
         let nodes = join4(gateway, rotator, sidecar, screens);
         assert!(matches!(Box::pin(select(nodes, scene)).await, Either::Second(())));

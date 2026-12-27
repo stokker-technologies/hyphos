@@ -212,8 +212,12 @@ def prepare(directory: Path, settings: dict) -> None:
     for command in settings.get("lock_commands", []):
         policy.execute(directory, policy.command(command, "release.lock_commands"))
     # Drawing Compiles Third-Party Crates, So They Never See The Release Token.
-    with policy.credential_free(settings):
-        screenshots.draw(directory)
+    try:
+        with policy.credential_free(settings):
+            screenshots.draw(directory)
+    except (policy.ToolError, OSError, ValueError, subprocess.SubprocessError) as error:
+        # Pictures Never Block A Release; It Keeps The Previous Ones.
+        print(f"::warning::keeping the previous screenshots: {error}", flush=True)
     print(f"Prepared v{planned}; review the changes, or let Release / Prepare refresh the standing release review")
 
 
