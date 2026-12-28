@@ -1,12 +1,12 @@
 [build-system]
-requires = ["maturin>=1.9,<2.0"]
+requires = ["maturin>=1.17.1,<2.0"]
 build-backend = "maturin"
 
 [project]
 name = "hyphos"
 description = "Typed Python bindings for Hyphos."
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.15.3"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
 dynamic = ["version"]
@@ -16,7 +16,7 @@ dependencies = []
 Homepage = "https://github.com/stokker-technologies/hyphos"
 
 [dependency-groups]
-dev = ["basedpyright==1.39.10", "maturin>=1.9,<2.0", "mypy==1.20.2", "pytest>=9.0,<10.0", "ruff>=0.14,<1.0"]
+dev = ["basedpyright==1.40.3", "maturin>=1.17.1,<2.0", "mypy==2.5.0", "pytest>=9.2.0,<10.0", "ruff>=0.17.8,<1.0"]
 
 [tool.maturin]
 exclude = ["**/__pycache__/**", "**/*.pyc"]
