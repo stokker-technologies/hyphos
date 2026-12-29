@@ -39,7 +39,6 @@ with the same `[tools."github:stokker-technologies/hyphos"]` entry in that proje
 `await NodeHandle.connect(DeviceSelector.only())`, list operations with `await node.operations()`, and call one with
 `await node.operation("{{crate}}.blink.toggle", {})`.
 
-The [board guide](https://github.com/stokker-technologies/hyphos/blob/dev/examples/feather/board/README.md) covers
-wiring, hardware safety, flashing and node authoring; the
-[host contracts](https://github.com/stokker-technologies/hyphos/blob/dev/crates/system/hyphos/README.md) cover the
-Rust and Python APIs.
+The [documentation](https://github.com/stokker-technologies/hyphos/blob/dev/docs/index.md) covers
+[writing operations](https://github.com/stokker-technologies/hyphos/blob/dev/docs/guides/nodes/operations.md),
+[wiring and hardware safety](https://github.com/stokker-technologies/hyphos/blob/dev/docs/reference/board.md) and the Rust and Python APIs.

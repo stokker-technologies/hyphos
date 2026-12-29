@@ -11,7 +11,7 @@
 //
 // An operation is a type implementing `Operation` with a dotted identifier, explicit request and response types, and
 // its rules as constants. The node lists the operations it serves in `Node::Operations` and implements `Handle` for
-// each. Copy this folder to start a node of your own; see "Authoring A Node" in the board guide.
+// each. Copy this folder to start a node of your own; see docs/guides/nodes/operations.md.
 
 #![no_std]
 

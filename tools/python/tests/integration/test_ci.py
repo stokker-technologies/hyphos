@@ -43,8 +43,8 @@ ROOT = Path(__file__).resolve().parents[4]
 class ImpactTests(unittest.TestCase):
     def test_dev_pushes_build_every_cache_reviews_restore(self):
         action = vars(impact)
-        selected = {"check", "build_product", "build_tests", "package"}
-        self.assertEqual(action["scope"](selected, "build"), {"check", "build_product", "build_tests"})
+        selected = {"check", "docs", "build_product", "build_tests", "package"}
+        self.assertEqual(action["scope"](selected, "build"), {"check", "docs", "build_product", "build_tests"})
         self.assertEqual(action["scope"](selected), selected)
 
     def test_release_reviews_rehearse_and_draft_reviews_run_nothing(self):
@@ -129,7 +129,8 @@ class TaskSelectionTests(unittest.TestCase):
 
     def test_selections_reach_hidden_steps(self):
         self.assertEqual(
-            self.select("format", "--check"), [["format:toml", "--check"], ["format:rust", "--check"], ["format:python", "--check"]]
+            self.select("format", "--check"),
+            [["format:toml", "--check"], ["format:rust", "--check"], ["format:python", "--check"], ["format:docs", "--check"]],
         )
         self.assertEqual(self.select("build", "--profile=release", "--artifact=tests"), [["build:rust:tests", "--profile", "release"]])
         self.assertEqual(self.select("check", "--language=repository"), [["check:repository"]])

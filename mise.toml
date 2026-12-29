@@ -16,10 +16,12 @@ lockfile = true
 [tools]
 # Languages and Runtimes
 go = "1.27.5"
+node = "26.15.1"
 python = "3.15.3"
 rust = { version = "1.101.0", components = "clippy,rustfmt,llvm-tools", profile = "minimal", targets = "thumbv6m-none-eabi" }
 
 # Package Managers
+pnpm = "12.30.1"
 uv = "0.14.0"
 
 # Rust Toolchain
@@ -32,6 +34,9 @@ sccache = "0.23.0"
 "aqua:koalaman/shellcheck" = "0.12.0"
 "go:github.com/rhysd/actionlint/cmd/actionlint" = "v1.7.13-0.20260417151945-fd33e9f582a0"
 taplo = "0.10.0"
+
+# Documentation
+"aqua:d2lang/d2" = "0.12.0"
 
 # Release and Signing
 git-cliff = "2.14.2"
@@ -82,6 +87,20 @@ run = "{{vars.tools}} hyphos_tools.ci.tasks test"
 description = "Package Built Artifacts"
 run = "{{vars.tools}} hyphos_tools.ci.tasks package"
 
+[tasks."docs:build"]
+description = "Build the Documentation Site and Check Its Links"
+depends = ["prepare:docs"]
+run = "{{vars.tools}} hyphos_tools.docs.site build"
+
+[tasks."docs:serve"]
+description = "Preview the Documentation Site"
+depends = ["prepare:docs"]
+run = "{{vars.tools}} hyphos_tools.docs.site serve"
+
+[tasks."docs:image"]
+description = "Unpack the Built Documentation into the Site Image's Content"
+run = "{{vars.tools}} hyphos_tools.docs.image"
+
 [tasks."release:prepare"]
 description = "Prepare the Next Release (--review Opens or Refreshes the Standing Release Review)"
 run = "{{vars.tools}} hyphos_tools.release.run prepare"
@@ -109,6 +128,18 @@ hide = true
 description = "Install the Pinned Firmware Converter with Compiler Preflight"
 run = "{{vars.tools}} hyphos_tools.prepare.firmware {{vars.firmware_converter}}"
 
+[tasks."prepare:docs"]
+hide = true
+description = "Install the Locked Documentation Dependencies"
+run = "pnpm --dir sites/docs install --frozen-lockfile"
+
+[tasks."format:docs"]
+hide = true
+description = "Format the Documentation Site"
+depends = ["prepare:docs"]
+usage = 'flag "--check"'
+run = "pnpm --dir sites/docs exec biome format{% if usage.check %}{% else %} --write{% endif %} ."
+
 [tasks."format:python"]
 hide = true
 description = "Format Python"
@@ -128,6 +159,12 @@ usage = 'flag "--check"'
 run = "git ls-files -z -- '*.toml' | xargs -0 taplo fmt --config tools/config/taplo.toml --option column_width=140{% if usage.check %} --check{% endif %}"
 run_windows = "powershell -NoProfile -Command \"$files = @(git ls-files -- '*.toml'); if ($files.Count -gt 0) { & taplo fmt --config tools/config/taplo.toml --option column_width=140{% if usage.check %} --check{% endif %} -- @files; exit $LASTEXITCODE }\""
 
+[tasks."lint:docs"]
+hide = true
+description = "Lint and Type Check the Documentation Site"
+depends = ["prepare:docs"]
+run = ["pnpm --dir sites/docs exec biome lint .", "pnpm --dir sites/docs typecheck"]
+
 [tasks."lint:python"]
 hide = true
 description = "Lint Python"
@@ -141,6 +178,11 @@ run = [
 hide = true
 description = "Lint Rust"
 run = "{{vars.tools}} hyphos_tools.lint.rust"
+
+[tasks."check:docs"]
+hide = true
+description = "Check and Test the Documentation Site"
+run = [{ task = "format:docs --check" }, { task = "lint:docs" }, "pnpm --dir sites/docs test"]
 
 [tasks."check:python"]
 hide = true

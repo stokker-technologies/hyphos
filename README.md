@@ -19,8 +19,7 @@
   <a href="#write-a-node"><b>Write a node</b></a> ·
   <a href="#python">Python</a> ·
   <a href="#rust">Rust</a> ·
-  <a href="examples/feather/board/README.md">Board guide</a> ·
-  <a href="crates/system/hyphos/README.md">Host API</a>
+  <a href="docs/index.md">Documentation</a>
 </p>
 
 <table>
@@ -40,7 +39,7 @@ hyphos nodes                                                # who the gateway ca
 hyphos --node 100004 call hyphos.blink.set '{"on": true}'   # a board across the field
 ```
 
-Every board has a six-digit ID of its own. [Choosing a device →](crates/system/hyphos/README.md#device-selection)
+Every board has a six-digit ID of its own. [Choosing a device →](docs/guides/hosts/connect.md)
 
 ## Python
 
@@ -63,7 +62,7 @@ asyncio.run(main())
 ```
 
 Nodes describe their own operations, so there is nothing to generate or register.
-[Python API →](crates/system/hyphos/README.md#python-host-api)
+[Python API →](docs/reference/python.md)
 
 ## Rust
 
@@ -80,7 +79,7 @@ blink.operation("hyphos.blink.set", &serde_json::json!({ "on": true })).await?;
 let state = blink.call::<Set>(&Set { on: false }).await?;
 ```
 
-[Rust API →](crates/system/hyphos/README.md#rust-host-api)
+[Rust API →](docs/reference/rust.md)
 
 ## Write a Node
 
@@ -113,7 +112,7 @@ mise run build
 ```
 
 The gateway forwards calls unread, so a new operation never needs a new gateway.
-[Authoring a node →](examples/feather/board/README.md#authoring-a-node)
+[Build your first node →](docs/tutorials/first-node.md)
 
 ## Long Work
 
@@ -125,7 +124,7 @@ await pulse.cancel()  # the pin returns to its idle level
 ```
 
 Work on separate lanes, such as two motor axes, runs in parallel.
-[Invocations →](crates/system/hyphos/README.md#operations-and-invocations)
+[Long work →](docs/guides/hosts/long-work.md)
 
 ## One Writer at a Time
 
@@ -136,7 +135,7 @@ async with node.lease():
     await node.operation("hyphos.blink.toggle", {})
 ```
 
-[Leases →](crates/system/hyphos/README.md#leases)
+[Leases →](docs/guides/hosts/leases.md)
 
 ## Flash
 
@@ -159,9 +158,9 @@ Feather RP2040 with RFM95 radio, in `hyphos-firmware-<version>-thumbv6m-none-eab
 
 > [!IMPORTANT]
 > Fit an antenna before you power a radio board. The images transmit in the European 869.4–869.65 MHz band;
-> elsewhere, [choose a band](examples/feather/board/README.md#identity-indicators-and-radio) that local rules allow.
+> elsewhere, [choose a band](docs/guides/nodes/radio.md) that local rules allow.
 
-Read [wiring and GPIO safety](examples/feather/board/README.md#hardware-and-gpio-safety) before you connect a load.
+Read [hardware safety](docs/explanation/hardware-safety.md) before you connect a load.
 
 ## Install
 
@@ -175,11 +174,11 @@ For Linux and Windows on x86_64. The command comes through [mise](https://mise.j
 [latest release](https://github.com/stokker-technologies/hyphos/releases/latest).
 
 Hyphos is young: the API still changes, and your computer and every board must run the same wire version, so
-update them together. [Versions, downloads and nightlies →](docs/install.md)
+update them together. [Versions, downloads and nightlies →](docs/getting-started/installation.md)
 
 ## Build
 
-With mise and your [platform's build tools](CONTRIBUTING.md#development-setup):
+With mise and your [platform's build tools](docs/guides/contributing.md#development-setup):
 
 ```sh
 mise trust && mise install
@@ -188,6 +187,6 @@ mise run build -- --profile dev
 mise run dev:cli -- --help
 ```
 
-[Contributing](CONTRIBUTING.md) · [Feather example](examples/feather/README.md) · [Security](.github/SECURITY.md)
+[Documentation](docs/index.md) · [Contributing](CONTRIBUTING.md) · [Feather example](examples/feather/README.md) · [Security](.github/SECURITY.md)
 
 <sub>Built from scratch by [Stokker Technologies](https://stokkertechnologies.ch), [Apache-2.0](LICENSE); see [NOTICE](NOTICE) for trademarks.</sub>

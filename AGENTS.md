@@ -4,10 +4,6 @@ Hyphos is a Rust library, gateway, and Python package for controlling
 RP2040 LoRa mesh nodes (Feather RP2040 RFM95). Read
 [CONTRIBUTING.md](CONTRIBUTING.md) for the full task and CI reference.
 
-Contracts live in `crates/system/hyphos/README.md` (host API, wire rules)
-and `examples/feather/board/README.md` (hardware,
-wiring, flashing). Update them in the same change as the behavior.
-
 ## Vocabulary
 
 Follow Harmos. The node runtime is the host; modules are compile-time plugins

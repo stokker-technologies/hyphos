@@ -56,6 +56,15 @@ jobs:
       channel: ci
       profile: ${{ startsWith(github.head_ref, 'release/v') && 'release' || 'dev' }}
     if: 'needs.impact.result == ''success'' && !cancelled() && contains(fromJSON(needs.impact.outputs.jobs), ''check'')'
+  docs:
+    name: Build
+    uses: ./.github/workflows/validate-build-docs.yml
+    needs:
+    - impact
+    with:
+      channel: ci
+      profile: ${{ startsWith(github.head_ref, 'release/v') && 'release' || 'dev' }}
+    if: 'needs.impact.result == ''success'' && !cancelled() && contains(fromJSON(needs.impact.outputs.jobs), ''docs'')'
   build_product:
     name: Build
     uses: ./.github/workflows/validate-build-product.yml
@@ -93,6 +102,7 @@ jobs:
     needs:
     - impact
     - check
+    - docs
     - build_product
     - build_tests
     - package

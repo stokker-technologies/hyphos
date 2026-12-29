@@ -1,0 +1,25 @@
+{
+  "name": "@hyphos/site",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "astro build",
+    "dev": "astro dev --host 127.0.0.1",
+    "format": "biome format --write .",
+    "lint": "biome lint .",
+    "test": "node --test tests/*.test.ts",
+    "typecheck": "astro sync && tsc --noEmit"
+  },
+  "dependencies": {
+    "@astrojs/markdown-remark": "7.4.0",
+    "@astrojs/starlight": "0.43.3",
+    "astro": "7.5.2",
+    "unist-util-visit": "5.2.0"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.11",
+    "@types/mdast": "4.0.4",
+    "@types/node": "^26.6.12",
+    "typescript": "^7.0.2"
+  }
+}
