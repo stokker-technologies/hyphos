@@ -1,0 +1,47 @@
+name: Validation / Build Documentation
+'on':
+  workflow_call:
+    inputs:
+      channel:
+        description: ci, stable or nightly
+        type: string
+        required: true
+      profile:
+        description: Build Profile
+        type: string
+        default: dev
+permissions:
+  contents: read
+env:
+  PROFILE: ${{ inputs.profile }}
+  MISE_LOCKED: '1'
+  UV_CACHE_DIR: ${{ github.workspace }}/.cache/uv
+jobs:
+  build_docs:
+    name: Docs
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    env:
+      MISE_ENABLE_TOOLS: node,pnpm,python,uv,aqua:d2lang/d2
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+    - id: setup
+      uses: ./.github/actions/setup
+      with:
+        caches: true
+    - run: mise run check:docs
+    # A Release Review Builds the Release Line's Entry; Every Other Run Builds the Development Entry.
+    - name: Build the Site and Check Its Links
+      run: mise run docs:build --archive ${{ inputs.profile == 'release' && inputs.channel != 'nightly' && '--release' || '' }}
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: build-docs-${{ env.PROFILE }}
+        path: target/docs/hyphos-docs.zip
+        if-no-files-found: error
+        retention-days: 7
+        compression-level: 0
+    - uses: ./.github/actions/save-caches
+      with:
+        setup: ${{ steps.setup.outputs.steps }}

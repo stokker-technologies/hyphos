@@ -47,6 +47,26 @@ jobs:
       channel: nightly
       profile: release
     if: needs.freshness.outputs.build == 'true'
+  docs:
+    name: Build
+    uses: ./.github/workflows/validate-build-docs.yml
+    needs:
+    - freshness
+    with:
+      channel: nightly
+      profile: release
+    if: needs.freshness.outputs.build == 'true'
+  docs_image:
+    name: Release
+    uses: ./.github/workflows/publish-docs.yml
+    needs:
+    - docs
+    with:
+      channel: nightly
+    permissions:
+      actions: read
+      contents: read
+      packages: write
   build_product:
     name: Build
     uses: ./.github/workflows/validate-build-product.yml
@@ -193,6 +213,8 @@ jobs:
     needs:
     - freshness
     - check
+    - docs
+    - docs_image
     - build_product
     - build_tests
     - package

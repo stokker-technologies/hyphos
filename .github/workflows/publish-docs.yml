@@ -1,0 +1,70 @@
+name: Release / Publish Documentation
+'on':
+  workflow_call:
+    inputs:
+      channel:
+        description: stable or nightly
+        type: string
+        required: true
+      build-run:
+        description: Run That Built the Documentation; Empty Means This Run
+        type: string
+        default: ''
+permissions:
+  contents: read
+env:
+  MISE_LOCKED: '1'
+  UV_CACHE_DIR: ${{ github.workspace }}/.cache/uv
+jobs:
+  docs_image:
+    name: Publish / Docs Image
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    permissions:
+      actions: read
+      contents: read
+      packages: write
+    env:
+      MISE_ENABLE_TOOLS: python,uv
+      IMAGE: ghcr.io/stokker-technologies/hyphos-docs
+    concurrency:
+      group: ${{ inputs.channel }}-docs-image
+      cancel-in-progress: false
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+    - uses: ./.github/actions/setup
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: build-docs-release
+        path: target/docs
+        run-id: ${{ inputs.build-run || github.run_id }}
+        github-token: ${{ github.token }}
+    - name: Assemble the Image Content
+      run: mise run docs:image ${{ inputs.channel == 'stable' && '--release' || '' }}
+    - name: Build the Image
+      run: |
+        docker build --file sites/docs/Dockerfile --build-context "site=sites/docs" \
+          --build-arg "REVISION=$GITHUB_SHA" --tag "$IMAGE:candidate" target/docs/image
+    - name: Check the Image Serves the Site
+      run: |
+        container="$(docker run --detach --read-only --publish 127.0.0.1:8080:8080 "$IMAGE:candidate")"
+        trap 'docker logs "$container"; docker rm --force "$container"' EXIT
+        curl --fail --silent --show-error --retry 10 --retry-delay 1 --retry-all-errors http://127.0.0.1:8080/healthz
+        for page in "" "docs.json"; do
+          curl --fail --silent --show-error --output /dev/null "http://127.0.0.1:8080/products/hyphos/docs/$page"
+        done
+    - name: Authenticate to the Registry
+      env:
+        TOKEN: ${{ github.token }}
+      run: printf '%s' "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+    # A Release Publishes Its Version and Moves latest; Nightly Moves Only nightly.
+    - name: Publish the Image
+      env:
+        TAGS: ${{ inputs.channel == 'stable' && format('{0} latest', github.ref_name) || 'nightly' }}
+      run: |
+        for tag in $TAGS; do
+          docker tag "$IMAGE:candidate" "$IMAGE:${tag#v}"
+          docker push "$IMAGE:${tag#v}"
+        done

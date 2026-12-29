@@ -26,5 +26,5 @@ mise run dev:cli -- --device <id> flash hyphos-node-sidecar
 ```
 
 `build` writes `target/hyphos/<binary>.uf2`. The
-[board guide](board/README.md) covers wiring, hardware safety, flashing, node
-authoring, and field debugging.
+[documentation](../../docs/index.md) covers wiring, hardware safety, flashing,
+node authoring, and field debugging.

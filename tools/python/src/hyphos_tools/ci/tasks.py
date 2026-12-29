@@ -27,9 +27,9 @@ from ..process import spawn_flags
 # === Constants === #
 
 LANGUAGES = {
-    "format": ("toml", "rust", "python"),
-    "lint": ("python", "rust"),
-    "check": ("repository", "rust", "python"),
+    "format": ("toml", "rust", "python", "docs"),
+    "lint": ("python", "rust", "docs"),
+    "check": ("repository", "rust", "python", "docs"),
     "test": ("python", "rust"),
     "package": ("rust", "python"),
 }
@@ -84,7 +84,7 @@ def plan(operation: str, options: argparse.Namespace) -> list[list[str]]:
 def main(arguments: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("operation", choices=("format", "lint", "check", "build", "test", "package"))
-    parser.add_argument("--language", choices=("rust", "python", "toml", "repository"))
+    parser.add_argument("--language", choices=("rust", "python", "docs", "toml", "repository"))
     parser.add_argument("--layer", choices=("unit", "integration", "acceptance"))
     parser.add_argument("--profile", choices=("dev", "release"), default="dev")
     parser.add_argument("--artifact", choices=("product", "tests"), default="product")

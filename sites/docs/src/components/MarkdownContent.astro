@@ -1,0 +1,31 @@
+---
+// Hyphos — SPDX-License-Identifier: Apache-2.0
+// Starlight's Page Body, With the Language Groups of src/tabs.ts as Its Synced Tabs.
+import { TabItem, Tabs } from "@astrojs/starlight/components";
+import Default from "@astrojs/starlight/components/MarkdownContent.astro";
+import { TAB, TABS } from "../tabs";
+
+const html = await Astro.slots.render("default");
+// Splitting on One Capture Group Leaves the Groups' Contents at the Odd Positions.
+const parts = html.split(new RegExp(`<${TABS}>(.*?)</${TABS}>`, "s"));
+const tabs = (group: string) =>
+  [...group.matchAll(new RegExp(`<${TAB} label="([^"]*)">(.*?)</${TAB}>`, "gs"))].map(([, label, content]) => ({ label, content }));
+---
+
+<Default>
+  {
+    parts.map((part, index) =>
+      index % 2 === 0 ? (
+        <Fragment set:html={part} />
+      ) : (
+        <Tabs syncKey="language">
+          {tabs(part).map(({ label, content }) => (
+            <TabItem label={label}>
+              <Fragment set:html={content} />
+            </TabItem>
+          ))}
+        </Tabs>
+      ),
+    )
+  }
+</Default>

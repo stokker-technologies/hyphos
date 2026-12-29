@@ -290,7 +290,7 @@ def main() -> None:
                 "Use host software and firmware from the same revision and wire protocol version.\n"
                 "Attach suitable antennas before powering radio firmware. Read the board safety guide:\n"
                 "https://github.com/stokker-technologies/hyphos/blob/dev/"
-                "examples/feather/board/README.md\n"
+                "docs/explanation/hardware-safety.md\n"
             ).encode()
             packaged = ZipFile(firmware / "hyphos-firmware-feather-rp2040.zip", "w")
             try:

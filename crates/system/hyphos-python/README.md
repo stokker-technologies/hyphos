@@ -38,6 +38,6 @@ A gateway on USB reaches boards by radio: connect a `GatewayNode`, then `gateway
 Wheels are for Python 3.10 and later on Linux and Windows, x86_64. Keep the package and the board's firmware on the
 same Hyphos version.
 
-[Python API](https://github.com/stokker-technologies/hyphos/blob/dev/crates/system/hyphos/README.md#python-host-api) ·
+[Python API](https://github.com/stokker-technologies/hyphos/blob/dev/docs/reference/python.md) ·
 [Write a node](https://github.com/stokker-technologies/hyphos#write-a-node) ·
 [Flash a board](https://github.com/stokker-technologies/hyphos#flash)

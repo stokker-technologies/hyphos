@@ -31,13 +31,14 @@ from ..process import spawn_flags
 PLAN = {
     "dependencies": {
         "check": [],
+        "docs": [],
         "build_product": [],
         "build_tests": [],
         "package": ["build_product"],
         "rehearsal": ["package"],
     },
     # A Changed Path Matching No Rule Selects the Full Graph.
-    "rules": [{"include": [r"docs/.*", r".*\.md"], "exclude": [], "jobs": ["check"]}],
+    "rules": [{"include": [r"docs/.*", r"sites/docs/.*", r".*\.md"], "exclude": [], "jobs": ["check", "docs"]}],
 }
 
 # === Types === #
@@ -109,7 +110,7 @@ def scope(selected: set[str], value: str = "", graph: set[str] | None = None) ->
         return set(graph) if graph is not None else _jobs(PLAN)
     selected = selected - {"rehearsal"}
     if value == "build":
-        return selected & {"check", "build_product", "build_tests"}
+        return selected & {"check", "docs", "build_product", "build_tests"}
     if value == "draft":
         # Draft Reviews Run No Jobs; Only the Ready Review's Validation Counts as Evidence.
         return set()
