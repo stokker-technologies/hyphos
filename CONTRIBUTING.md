@@ -39,6 +39,10 @@ to verify the built wheel against Python stubs, or `mise run screenshots` to dra
 the example nodes' screens and the `hyphos` command into `docs/screenshots` (on Linux
 or macOS); `--check` checks the committed set against its `manifest.json`.
 
+The logo is drawn once, in `branding/logo.svg`: the group `base` is the simplified logo
+and `detail` completes the detailed one. After changing it, run `mise run logo` to
+regenerate the other files in `branding/`; never edit those by hand.
+
 Build outputs live under `target/build/<profile>/<target>/`, package outputs under
 `target/package/<profile>/<target>/<language>/`, and reports under
 `target/tests/<profile>/<target>/`; the examples use `linux-x86_64`, and Windows
