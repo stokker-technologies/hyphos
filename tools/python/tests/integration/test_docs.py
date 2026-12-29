@@ -119,6 +119,13 @@ class DocumentationSiteTests(unittest.TestCase):
             source.close()
         return path
 
+    def test_favicon_follows_the_browser_theme(self) -> None:
+        root = Path(__file__).resolve().parents[4]
+        light, dark = ((root / path).read_text(encoding="utf-8") for path in site.ICONS)
+        self.assertIn("prefers-color-scheme: dark) { rect { fill: #DDD9C8; } }", site.favicon(light, dark))
+        with self.assertRaises(policy.ToolError):
+            site.favicon(light, "<svg></svg>")
+
     def test_release_entry_is_the_release_line(self) -> None:
         with mock.patch.object(site.policy, "policy", return_value={"value": "1.12.3"}):
             self.assertEqual(site.entry(Path.cwd(), release=True), "1.12")

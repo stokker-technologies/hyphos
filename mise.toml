@@ -302,6 +302,11 @@ usage = 'flag "--profile <profile>" default="dev"'
 run = "{{vars.tools}} hyphos_tools.package.product --language rust --profile {{usage.profile}} --firmware-converter {{vars.firmware_converter}}"
 run_windows = "{{vars.tools}} hyphos_tools.package.product --language rust --profile {{usage.profile}}"
 
+[tasks.logo]
+hide = true
+description = "Generate the Logo Files"
+run = "uv run --script tools/logo.py"
+
 [tasks.screenshots]
 hide = true
 description = "Draw the Node Screens and the hyphos Command into docs/screenshots"

@@ -37,7 +37,9 @@ SITE = "sites/docs"
 OUTPUT = "target/docs"
 ARCHIVE = "hyphos-docs.zip"
 STAMP = "docs.json"
-FAVICON = "sites/docs/assets/favicon.svg"
+# The Generated Logos Behind the Icon, in Its Two Inks, and Behind the Link Preview.
+ICONS = ("branding/simplified-free-light-plain.svg", "branding/simplified-free-dark-plain.svg")
+PREVIEW = "branding/detailed-tile-dark-edge.png"
 DEVELOPMENT = "dev"
 # The Public Path of the Site; sites/docs/Caddyfile Serves the Image Under the Same Path.
 BASE = "/products/hyphos/docs/"
@@ -87,7 +89,9 @@ def build(directory: Path, *, release: bool = False, archive: bool = False) -> P
         shutil.rmtree(output)
     # The Content Cache Keeps Rendered Pages That Name Style Sheets of an Earlier Build.
     _astro(directory, selected, "build", "--force")
-    shutil.copyfile(directory / FAVICON, output / "favicon.svg")
+    light, dark = ((directory / path).read_text(encoding="utf-8") for path in ICONS)
+    (output / "favicon.svg").write_text(favicon(light, dark), encoding="utf-8")
+    shutil.copyfile(directory / PREVIEW, output / "preview.png")
     broken = links(output, BASE)
     if broken:
         raise policy.ToolError("Build Documentation: Broken Links:\n" + "\n".join(broken))
@@ -141,6 +145,16 @@ def links(output: Path, base: str) -> list[str]:
             if missing_page or missing_heading:
                 broken.append(f"{page.relative_to(output).as_posix()}: {reference}")
     return broken
+
+
+def favicon(light: str, dark: str) -> str:
+    """The Light Icon, Taking the Dark Icon's Ink Where the Browser Is Dark."""
+    ink = r'<rect [^>]*fill="(#[0-9A-Fa-f]{6})"'
+    matched = re.search(ink, dark)
+    if matched is None or re.search(ink, light) is None:
+        raise policy.ToolError("Build Documentation: The Icons in branding/ Have No Ink Rectangle")
+    style = f"<style>@media (prefers-color-scheme: dark) {{ rect {{ fill: {matched[1]}; }} }}</style>"
+    return light.replace("</svg>", f"{style}\n</svg>")
 
 
 def pack(output: Path, destination: Path) -> None:

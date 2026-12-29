@@ -1,8 +1,5 @@
 <h1 align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/stokker-technologies/hyphos/dev/assets/logos/transparent-on-dark.svg">
-    <img src="https://raw.githubusercontent.com/stokker-technologies/hyphos/dev/assets/logos/transparent-on-light.svg" width="140" alt="">
-  </picture>
+  <img src="https://raw.githubusercontent.com/stokker-technologies/hyphos/dev/branding/detailed-tile-dark-edge.svg" width="170" alt="">
   <br>
   Hyphos for Python
 </h1>

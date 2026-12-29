@@ -12,12 +12,13 @@ import { remarkTabs } from "./src/tabs";
 // The Docs Task Selects the Path, Entry and Source Revision; Direct Runs Preview the Development Entry.
 const root = fileURLToPath(new URL("../..", import.meta.url));
 const entry = process.env.DOCS_ENTRY ?? "dev";
+const site = "https://stokkertechnologies.ch";
 const base = process.env.DOCS_BASE ?? "/products/hyphos/docs/";
 const source = process.env.DOCS_SOURCE ?? "https://github.com/stokker-technologies/hyphos/blob/dev/";
 
 export default defineConfig({
   // The Sitemap and Canonical Links Need the Full Public Address.
-  site: "https://stokkertechnologies.ch",
+  site,
   base,
   outDir: `../../target/docs/${entry}`,
   // Product Pages Link Here, and Getting Started Has No Page of Its Own.
@@ -31,11 +32,18 @@ export default defineConfig({
       // Notes Such as :::caution Render Only in Directories Starlight Processes.
       markdown: { processedDirs: ["../../docs"] },
       logo: {
-        light: "../../assets/logos/transparent-on-light.svg",
-        dark: "../../assets/logos/transparent-on-dark.svg",
+        light: "../../branding/simplified-free-light-plain.svg",
+        dark: "../../branding/simplified-free-dark-plain.svg",
         replacesTitle: false,
       },
       components: { MarkdownContent: "./src/components/MarkdownContent.astro" },
+      // The Build Makes These Files From branding/ for the Entry.
+      favicon: "/favicon.svg",
+      head: [
+        { tag: "meta", attrs: { property: "og:image", content: `${site}${base}preview.png` } },
+        { tag: "meta", attrs: { property: "og:image:alt", content: "The Hyphos logo" } },
+        { tag: "meta", attrs: { name: "twitter:card", content: "summary" } },
+      ],
       customCss: ["./src/theme.css", "./src/diagrams.css"],
       expressiveCode: {
         customizeTheme(theme) {
