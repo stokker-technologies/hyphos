@@ -39,7 +39,9 @@ taplo = "0.10.0"
 "aqua:d2lang/d2" = "0.12.0"
 
 # Release and Signing
+"aqua:rustsec/rustsec/cargo-audit" = "0.23.0"
 git-cliff = "2.14.2"
+minisign = "2.0.1"
 
 # Project Statistics
 "aqua:boyter/scc" = "4.1.0"
@@ -79,6 +81,10 @@ run = "{{vars.tools}} hyphos_tools.ci.tasks check"
 description = "Build Products, Wheels and Linux Firmware or the Tests Artifact"
 run = "{{vars.tools}} hyphos_tools.ci.tasks build"
 
+[tasks.audit]
+description = "Refuse Known Vulnerabilities Without an Accepted Exception"
+run = "{{vars.tools}} hyphos_tools.release.supply"
+
 [tasks.test]
 description = "Test Languages and Layers"
 run = "{{vars.tools}} hyphos_tools.ci.tasks test"
@@ -107,11 +113,20 @@ run = "{{vars.tools}} hyphos_tools.release.run prepare"
 
 [tasks."release:publish"]
 description = "Publish a Tagged GitHub Release"
-run = [{ task = "release:publish:assets" }, { task = "release:publish:finalize" }]
+run = [
+  { task = "release:publish:stage" },
+  { task = "release:publish:sign" },
+  { task = "release:publish:assets" },
+  { task = "release:publish:finalize" },
+]
 
 [tasks."release:rehearse"]
 description = "Stage the Release Downloads and Dry-Run Every Registry Without Credentials"
 run = "{{vars.tools}} hyphos_tools.release.run rehearse"
+
+[tasks."release:key"]
+description = "Check That the Signing Key Belongs to the Declared Public Key"
+run = "{{vars.tools}} hyphos_tools.release.run key"
 
 [tasks."release:tag"]
 description = "Tag the Merged Release Review and Fast-Forward Main"
@@ -372,6 +387,16 @@ run = "{{vars.tools}} hyphos_tools.ci.review"
 hide = true
 description = "Publish the Mutable Nightly Prerelease"
 run = "{{vars.tools}} hyphos_tools.release.nightly"
+
+[tasks."release:publish:stage"]
+hide = true
+description = "Stage the Release Downloads, Compliance Archive and Checksums"
+run = "{{vars.tools}} hyphos_tools.release.run stage"
+
+[tasks."release:publish:sign"]
+hide = true
+description = "Sign the Staged Checksums"
+run = "{{vars.tools}} hyphos_tools.release.run sign"
 
 [tasks."release:publish:assets"]
 hide = true

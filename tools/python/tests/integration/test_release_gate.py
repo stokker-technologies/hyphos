@@ -109,12 +109,20 @@ class ReleaseGateTests(unittest.TestCase):
         stage = self.enterContext(patch.object(release_run, "stage_packages"))
         pins = self.enterContext(patch.object(registry.pins, "check", return_value=False))
         python = self.enterContext(patch.object(registry, "python"))
+        audit = self.enterContext(patch.object(release_run.supply, "check"))
+        sign = self.enterContext(patch.object(release_run.signing, "rehearse"))
+        self.enterContext(patch.object(release_run, "release_text", return_value="text"))
         for channel in ("stable", "nightly"):
             with self.subTest(channel=channel):
                 release_run.rehearse(ROOT, settings, channel=channel)
-                stage.assert_called_with(ROOT, settings, profile="release", targets=["linux-x86_64"], channel=channel)
+                stage.assert_called_with(
+                    ROOT, settings, profile="release", targets=["linux-x86_64"], channel=channel, complete=channel == "stable"
+                )
                 self.assertEqual(pins.call_args.kwargs["warn"], channel == "nightly")
                 python.assert_called_with(ROOT, dry_run=True)
+                sign.assert_called_with(ROOT, settings)
+        # Only The Release Review Stops On A Known Vulnerability; A Nightly Has Its Own Audit Job.
+        audit.assert_called_once_with(ROOT)
 
     def test_screenshot_check_compares_the_set_with_its_manifest(self) -> None:
         screenshots = release_run.screenshots

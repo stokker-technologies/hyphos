@@ -40,7 +40,8 @@ ROOT = Path(__file__).resolve().parents[4]
 OLD = "b" * 40
 NEW = "a" * 40
 LATER = "c" * 40
-VERSION = policy.policy(ROOT, "version")["value"]
+# A Nightly Names Its Files After The Next Release, Whatever The Project's Version Is.
+VERSION = "9.8.7"
 
 # === Types === #
 
@@ -56,20 +57,17 @@ class FreshnessTests(unittest.TestCase):
         "assets": [
             {"name": name, "state": "uploaded", "size": 1}
             for name in (
-                "release.json",
                 "SHA256SUMS",
                 f"hyphos-compliance-{VERSION}.zip",
                 f"hyphos-firmware-{VERSION}-thumbv6m-none-eabi.zip",
                 f"hyphos-cli-{VERSION}-x86_64-unknown-linux-gnu.tar.gz",
                 f"hyphos-cli-{VERSION}-x86_64-pc-windows-msvc.zip",
-                f"hyphos-{VERSION}-cp310-abi3-manylinux_2_34_x86_64.whl",
-                f"hyphos-{VERSION}-cp310-abi3-win_amd64.whl",
             )
         ],
     }
 
     def fresh(self, release: dict, tagged: str = NEW) -> bool:
-        return nightly_freshness.fresh(self.SETTINGS, VERSION, release, tagged, NEW)
+        return nightly_freshness.fresh(self.SETTINGS, release, tagged, NEW)
 
     def test_only_a_complete_published_current_nightly_is_fresh(self):
         release = self.RELEASE
@@ -77,7 +75,7 @@ class FreshnessTests(unittest.TestCase):
         self.assertFalse(self.fresh(release, OLD))
         for changes in ({"draft": True}, {"prerelease": False}, {"body": ""}):
             self.assertFalse(self.fresh({**release, **changes}))
-        # Every staged download is required: indexes, compliance, firmware, each target's CLI and wheel.
+        # Every staged download is required: checksums, compliance, firmware and each target's CLI.
         for index in range(len(release["assets"])):
             missing = {**release, "assets": release["assets"][:index] + release["assets"][index + 1 :]}
             with self.subTest(missing=release["assets"][index]["name"]):
@@ -87,7 +85,7 @@ class FreshnessTests(unittest.TestCase):
             incomplete["assets"][-1].update(state=state, size=size)
             self.assertFalse(self.fresh(incomplete))
         mismatched = copy.deepcopy(release)
-        mismatched["assets"][4]["name"] = "hyphos-cli-0.1.8-x86_64-unknown-linux-gnu.tar.gz"
+        mismatched["assets"][3]["name"] = "hyphos-cli-0.1.8-x86_64-unknown-linux-gnu.tar.gz"
         self.assertFalse(self.fresh(mismatched))
 
     def main(self, release: dict | Exception | None, tagged: str = NEW) -> str:

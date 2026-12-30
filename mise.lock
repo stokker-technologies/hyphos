@@ -183,6 +183,53 @@ checksum_source = "mise-versions"
 url = "https://github.com/nextest-rs/nextest/releases/download/cargo-nextest-0.9.154/cargo-nextest-0.9.154-x86_64-pc-windows-msvc.tar.gz"
 url_api = "https://api.github.com/repos/nextest-rs/nextest/releases/assets/882050556"
 
+[[tools."aqua:rustsec/rustsec/cargo-audit"]]
+version = "0.23.0"
+backend = "aqua:rustsec/rustsec/cargo-audit"
+specifiers = ["0.23.0"]
+
+[tools."aqua:rustsec/rustsec/cargo-audit"."platforms.linux-arm64"]
+checksum = "sha256:00eff3158429b9629abe8748e971f29f99ee53d4cff54a25072cbb15167bdda8"
+checksum_source = "mise-versions"
+url = "https://github.com/rustsec/rustsec/releases/download/cargo-audit/v0.23.0/cargo-audit-aarch64-unknown-linux-gnu-v0.23.0.tgz"
+url_api = "https://api.github.com/repos/rustsec/rustsec/releases/assets/731640864"
+
+[tools."aqua:rustsec/rustsec/cargo-audit"."platforms.linux-arm64-musl"]
+checksum = "sha256:00eff3158429b9629abe8748e971f29f99ee53d4cff54a25072cbb15167bdda8"
+checksum_source = "mise-versions"
+url = "https://github.com/rustsec/rustsec/releases/download/cargo-audit/v0.23.0/cargo-audit-aarch64-unknown-linux-gnu-v0.23.0.tgz"
+url_api = "https://api.github.com/repos/rustsec/rustsec/releases/assets/731640864"
+
+[tools."aqua:rustsec/rustsec/cargo-audit"."platforms.linux-x64"]
+checksum = "sha256:b77993532b253fcbf550996d7716465ec3d734d4e74e7f87bfb65a19add0fb59"
+checksum_source = "mise-versions"
+url = "https://github.com/rustsec/rustsec/releases/download/cargo-audit/v0.23.0/cargo-audit-x86_64-unknown-linux-gnu-v0.23.0.tgz"
+url_api = "https://api.github.com/repos/rustsec/rustsec/releases/assets/731640338"
+
+[tools."aqua:rustsec/rustsec/cargo-audit"."platforms.linux-x64-musl"]
+checksum = "sha256:4f01c74ed84b2dffd0b1d37012a62cdf2a92c96e25bdf8eec7fcc0d4d3eb7811"
+checksum_source = "mise-versions"
+url = "https://github.com/rustsec/rustsec/releases/download/cargo-audit/v0.23.0/cargo-audit-x86_64-unknown-linux-musl-v0.23.0.tgz"
+url_api = "https://api.github.com/repos/rustsec/rustsec/releases/assets/731642913"
+
+[tools."aqua:rustsec/rustsec/cargo-audit"."platforms.macos-arm64"]
+checksum = "sha256:84101204e5b8013c9a8d7251766aebdef3e7fa1a3ef040cde44d65b48b8c4056"
+checksum_source = "mise-versions"
+url = "https://github.com/rustsec/rustsec/releases/download/cargo-audit/v0.23.0/cargo-audit-aarch64-apple-darwin-v0.23.0.tgz"
+url_api = "https://api.github.com/repos/rustsec/rustsec/releases/assets/731649369"
+
+[tools."aqua:rustsec/rustsec/cargo-audit"."platforms.macos-x64"]
+checksum = "sha256:845ec02452dd233c292be887700ac99a38a697299423081ee0d8ea1a0c961464"
+checksum_source = "mise-versions"
+url = "https://github.com/rustsec/rustsec/releases/download/cargo-audit/v0.23.0/cargo-audit-x86_64-apple-darwin-v0.23.0.tgz"
+url_api = "https://api.github.com/repos/rustsec/rustsec/releases/assets/731639243"
+
+[tools."aqua:rustsec/rustsec/cargo-audit"."platforms.windows-x64"]
+checksum = "sha256:aafeb61206730029601a72e669a12231f8674427e6248d02f6cb382cb36d56b4"
+checksum_source = "mise-versions"
+url = "https://github.com/rustsec/rustsec/releases/download/cargo-audit/v0.23.0/cargo-audit-x86_64-pc-windows-msvc-v0.23.0.zip"
+url_api = "https://api.github.com/repos/rustsec/rustsec/releases/assets/731651972"
+
 [[tools."aqua:taiki-e/cargo-llvm-cov"]]
 version = "0.9.4"
 backend = "aqua:taiki-e/cargo-llvm-cov"
@@ -354,6 +401,48 @@ url = "https://dl.google.com/go/go1.27.5.windows-amd64.zip"
 version = "1.7.13-0.20260417151945-fd33e9f582a0"
 backend = "go:github.com/rhysd/actionlint/cmd/actionlint"
 specifiers = ["v1.7.13-0.20260417151945-fd33e9f582a0"]
+
+[[tools.minisign]]
+version = "2.0.1"
+backend = "aqua:jedisct1/minisign"
+specifiers = ["2.0.1"]
+unsupported_platforms = ["macos-x64"]
+
+[tools.minisign."platforms.linux-arm64"]
+checksum = "sha256:a6e6f0eb5affcd13b730fcd04acc0537c9260ef03eee0b510af2c35255c4273d"
+url = "https://github.com/jedisct1/minisign/releases/download/2.0.1/minisign-2.0.1-linux.tar.gz"
+url_api = "https://api.github.com/repos/jedisct1/minisign/releases/assets/852230440"
+provenance = "minisign"
+
+[tools.minisign."platforms.linux-arm64-musl"]
+checksum = "sha256:a6e6f0eb5affcd13b730fcd04acc0537c9260ef03eee0b510af2c35255c4273d"
+url = "https://github.com/jedisct1/minisign/releases/download/2.0.1/minisign-2.0.1-linux.tar.gz"
+url_api = "https://api.github.com/repos/jedisct1/minisign/releases/assets/852230440"
+provenance = "minisign"
+
+[tools.minisign."platforms.linux-x64"]
+checksum = "sha256:a6e6f0eb5affcd13b730fcd04acc0537c9260ef03eee0b510af2c35255c4273d"
+url = "https://github.com/jedisct1/minisign/releases/download/2.0.1/minisign-2.0.1-linux.tar.gz"
+url_api = "https://api.github.com/repos/jedisct1/minisign/releases/assets/852230440"
+provenance = "minisign"
+
+[tools.minisign."platforms.linux-x64-musl"]
+checksum = "sha256:a6e6f0eb5affcd13b730fcd04acc0537c9260ef03eee0b510af2c35255c4273d"
+url = "https://github.com/jedisct1/minisign/releases/download/2.0.1/minisign-2.0.1-linux.tar.gz"
+url_api = "https://api.github.com/repos/jedisct1/minisign/releases/assets/852230440"
+provenance = "minisign"
+
+[tools.minisign."platforms.macos-arm64"]
+checksum = "sha256:ee31659a00637be255009ebfe056a3cd99d7fce08bc4e48dfdabf7e89c95aea6"
+url = "https://github.com/jedisct1/minisign/releases/download/2.0.1/minisign-2.0.1-macos.zip"
+url_api = "https://api.github.com/repos/jedisct1/minisign/releases/assets/852230531"
+provenance = "minisign"
+
+[tools.minisign."platforms.windows-x64"]
+checksum = "sha256:c96dba875b7b8ad9c0e5f1341182ee1854f03f8b0315dfd7faa39a9770297bf9"
+url = "https://github.com/jedisct1/minisign/releases/download/2.0.1/minisign-2.0.1-win64.zip"
+url_api = "https://api.github.com/repos/jedisct1/minisign/releases/assets/852230552"
+provenance = "minisign"
 
 [[tools.node]]
 version = "26.15.1"

@@ -1,0 +1,18 @@
+# ***
+#
+# Hyphos
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+# ***
+
+# Known vulnerabilities a release may ship with. `mise run audit` refuses every other one, and every entry past its end date.
+# The compliance archive of each release has a copy of this file.
+#
+# [[advisory]]
+# id = "RUSTSEC-0000-0000"
+# package = "example"
+# version = "1.2.3"
+# reason = "Why Hyphos is not affected or cannot update yet, and what removes this entry"
+# owner = "Who reviews it"
+# expires = 2027-01-31

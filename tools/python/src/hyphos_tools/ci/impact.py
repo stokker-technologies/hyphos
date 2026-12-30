@@ -35,7 +35,7 @@ PLAN = {
         "build_product": [],
         "build_tests": [],
         "package": ["build_product"],
-        "rehearsal": ["package"],
+        "rehearsal": ["build_tests", "package"],
     },
     # A Changed Path Matching No Rule Selects the Full Graph.
     "rules": [{"include": [r"docs/.*", r"sites/docs/.*", r".*\.md"], "exclude": [], "jobs": ["check", "docs"]}],
