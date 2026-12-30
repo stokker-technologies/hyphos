@@ -1,8 +1,9 @@
 name: Updates
-run-name: Updates / Weekly
+run-name: Updates / Nightly
 'on':
   schedule:
-  - cron: 0 4 * * 1
+  # The Second Run Merges What the First One Opened Once Its Tests Are Green.
+  - cron: 0 1,5 * * *
   workflow_dispatch: {}
 permissions:
   contents: read
@@ -11,16 +12,26 @@ concurrency:
   cancel-in-progress: false
 jobs:
   renovate:
-    # Raises Every Pinned Version in One Review (.github/renovate.json); GitHub Signs the Commit.
+    # Opens Security Fixes Every Night and Other Updates Weekly (.github/renovate.json); GitHub Signs the Commits.
     name: Updates / Renovate
     if: github.ref == 'refs/heads/dev'
     runs-on: ubuntu-26.04
     timeout-minutes: 60
     environment: release
     steps:
+    # The Organization's App Opens the Review, So Its Own Validation Runs.
+    - name: Create the App Token
+      id: app
+      uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+      with:
+        client-id: ${{ vars.STKR_BOT_CLIENT_ID }}
+        private-key: ${{ secrets.STKR_BOT_PRIVATE_KEY }}
+        permission-contents: write
+        permission-pull-requests: write
+        permission-workflows: write
     - uses: renovatebot/github-action@6207c0d561960041bfbfef7521f6603c895b286a # v48.0.4
       with:
-        token: ${{ secrets.RELEASE_TOKEN }}
+        token: ${{ steps.app.outputs.token }}
       env:
         RENOVATE_REPOSITORIES: ${{ github.repository }}
         RENOVATE_ONBOARDING: 'false'
