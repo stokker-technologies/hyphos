@@ -146,6 +146,7 @@ jobs:
     uses: ./.github/workflows/publish.yml
     needs:
     - impact
+    - build_tests
     - package
     with:
       channel: stable
@@ -153,8 +154,9 @@ jobs:
       build-run: ${{ github.run_id }}
       rehearse: true
     if: 'needs.impact.result == ''success'' && !cancelled() && contains(fromJSON(needs.impact.outputs.jobs), ''rehearsal'') && needs.package.result
-      == ''success'''
+      == ''success'' && needs.build_tests.result == ''success'''
     permissions:
       contents: write
       actions: read
       id-token: write
+      attestations: write

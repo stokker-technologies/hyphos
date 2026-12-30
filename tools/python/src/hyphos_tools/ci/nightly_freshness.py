@@ -12,6 +12,7 @@
 
 # Standard Library Imports
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -19,8 +20,8 @@ from pathlib import Path
 
 # Local Imports
 from .. import policy
-from ..package.product import wheel_inventory
-from ..release import layout, nightly, registry, run
+from ..package.product import definitions
+from ..release import layout, nightly, registry
 
 # Type Checking Imports
 
@@ -35,7 +36,7 @@ from ..release import layout, nightly, registry, run
 # === Public Functions === #
 
 
-def fresh(settings: dict, version: str, release: dict, tagged: str | None, sha: str) -> bool:
+def fresh(settings: dict, release: dict, tagged: str | None, sha: str) -> bool:
     """Whether The Published Nightly Is This Commit's And Carries Every Download A Nightly Stages."""
     if release.get("draft", True) or not release.get("prerelease") or tagged != sha:
         return False
@@ -43,39 +44,24 @@ def fresh(settings: dict, version: str, release: dict, tagged: str | None, sha: 
         return False
     assets = {item["name"] for item in release.get("assets", []) if item.get("state") == "uploaded" and item.get("size", 0) > 0}
     product = settings["product"]
-    required = {run.INDEX, run.SUMS, f"{product}-compliance-{version}.zip"}
-    required |= {
-        item["name"].format(product=product, version=version, target=item.get("target", ""))
-        for item in settings.get("assets", [])
-        if "name" in item
-    }
-    if not required <= assets:
+    # The Compliance Archive Names The Version Every Other Download Must Share.
+    versions = [match[1] for name in assets if (match := re.fullmatch(rf"{re.escape(product)}-compliance-(.+)\.zip", name))]
+    if len(versions) != 1:
         return False
-    executables = set()
-    for name in assets:
-        try:
-            kind = layout.classify(settings, name)
-        except policy.ToolError:
-            continue
-        if kind["kind"] == "cli" and name.startswith(f"{product}-cli-{version}-"):
-            executables.add(f"{kind['os']}-{kind['arch']}")
-    if not set(settings["targets"]) <= executables:
-        return False
-    try:
-        wheel_inventory(sorted(assets), settings["targets"], version)
-    except ValueError:
-        return False
-    return True
+    required = {layout.SUMS}
+    required |= {item["name"].format(product=product, version=versions[0]) for item in settings.get("assets", [])}
+    for target in settings["targets"]:
+        required |= {item["output"] for item in definitions(policy.root(), target, versions[0]) if item["release"]}
+    return required <= assets
 
 
 def main() -> None:
     directory = policy.root()
     settings = policy.policy(directory, "release")
-    version = policy.policy(directory, "version")["value"]
     sha = os.environ["GITHUB_SHA"]
     # Read The Published Release; A Tag Alone Does Not Establish Publication. Only A Missing Release Answers None.
     release = registry.document(settings, f"releases/tags/{nightly.TAG}")
-    build = release is None or not fresh(settings, version, release, registry.remote_tag(settings, nightly.TAG), sha)
+    build = release is None or not fresh(settings, release, registry.remote_tag(settings, nightly.TAG), sha)
 
     # Workflow Concurrency Serializes Duplicate Runs; A Queued Run Cannot Suppress This One.
     destination = Path(os.environ["GITHUB_OUTPUT"])

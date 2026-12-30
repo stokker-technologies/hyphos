@@ -47,6 +47,21 @@ jobs:
       channel: nightly
       profile: release
     if: needs.freshness.outputs.build == 'true'
+  audit:
+    # Advisory for the Nightly Itself; a Failure Shows in the Suite Results and Fails the Run. A Release Stops on It.
+    name: Check / Audit
+    needs:
+    - freshness
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    env:
+      MISE_ENABLE_TOOLS: python,rust,uv,aqua:rustsec/rustsec/cargo-audit
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+    - uses: ./.github/actions/setup
+    - run: mise run audit
   docs:
     name: Build
     uses: ./.github/workflows/validate-build-docs.yml
@@ -181,6 +196,7 @@ jobs:
       contents: write
       actions: read
       id-token: write
+      attestations: write
     secrets: inherit
   verify:
     name: Release
@@ -207,12 +223,14 @@ jobs:
       contents: write
       actions: read
       id-token: write
+      attestations: write
   report:
     name: Release
     uses: ./.github/workflows/publish.yml
     needs:
     - freshness
     - check
+    - audit
     - docs
     - docs_image
     - build_product
@@ -233,3 +251,4 @@ jobs:
       contents: write
       actions: read
       id-token: write
+      attestations: write

@@ -77,10 +77,10 @@ def wheel(directory: Path, selected: str, version: str) -> Path:
     return source
 
 
-def definitions(directory: Path, target: str) -> list[dict]:
-    """Resolve Declared Products Without Looking At Native Compiler Directories."""
+def definitions(directory: Path, target: str, version: str | None = None) -> list[dict]:
+    """Resolve Declared Products, Named With The Project's Version Unless Another Is Given."""
     config = policy.config(directory)
-    version = config.get("version", {}).get("value")
+    version = version or config.get("version", {}).get("value")
     result = []
     for item in config.get("package", {}).get("executables", []):
         triple = item["targets"].get(target)
@@ -97,20 +97,23 @@ def definitions(directory: Path, target: str) -> list[dict]:
         raise policy.ToolError("package output names collide")
     for item in result:
         name = item["output"]
-        if re.fullmatch(r"[A-Za-z0-9_.-]+", name) is None or name in {".", "..", "SHA256SUMS", "release.json", "platform.json"}:
+        if re.fullmatch(r"[A-Za-z0-9_.-]+", name) is None or name in {".", "..", "SHA256SUMS", "platform.json"}:
             raise policy.ToolError("unsafe or reserved package output name")
     return result
 
 
-def packaged(directory: Path, profile: str, target: str) -> list[dict]:
-    """Only Explicitly Shipped Tools Enter The Release."""
+def packaged(directory: Path, profile: str, target: str, version: str) -> list[dict]:
+    """The Shipped Tools As Packaged, With Their Names In A Release Of This Version."""
     root = paths.output(directory, "package", profile, target)
-    result = [
-        {"target": target, "path": (root / item["language"] / item["output"]).relative_to(directory).as_posix(), "name": item["output"]}
-        for item in definitions(directory, target)
+    return [
+        {
+            "target": target,
+            "path": (root / item["language"] / item["output"]).relative_to(directory).as_posix(),
+            "name": published["output"],
+        }
+        for item, published in zip(definitions(directory, target), definitions(directory, target, version), strict=True)
         if item["release"]
     ]
-    return result
 
 
 def binary_bytes(source: Path, name: str) -> bytes:
@@ -134,9 +137,9 @@ def binary_bytes(source: Path, name: str) -> bytes:
             stream.close()
 
 
-def verify(directory: Path, profile: str, target: str, root: Path | None = None) -> None:
-    """Execute Packaged Native Bytes In An Isolated Installation Directory."""
-    for item in definitions(directory, target):
+def verify(directory: Path, profile: str, target: str, root: Path | None = None, version: str | None = None) -> None:
+    """Execute Packaged Native Bytes, Or Those Staged In root Under version, In An Isolated Installation Directory."""
+    for item in definitions(directory, target, version):
         # Staged release downloads hold only the executables that ship.
         if root is not None and not item["release"]:
             continue
@@ -158,14 +161,14 @@ def verify(directory: Path, profile: str, target: str, root: Path | None = None)
             )
 
 
-def installed(directory: Path, settings: dict, root: Path, target: str) -> None:
+def installed(directory: Path, settings: dict, root: Path, target: str, version: str) -> None:
     """Install Every Shipped Executable Through mise From The Published Assets And Compare Its Exact Bytes."""
-    version = settings["tag"].removeprefix("v")
+    release = settings["tag"].removeprefix("v")
     environment = {name: value for name, value in os.environ.items() if name != "MISE_ENABLE_TOOLS"}
-    for item in definitions(directory, target):
+    for item in definitions(directory, target, version):
         if not item["release"]:
             continue
-        tool = f"github:{settings['repository']}[asset_pattern={item['output']},bin={item['binary']}]@{version}"
+        tool = f"github:{settings['repository']}[asset_pattern={item['output']},bin={item['binary']}]@{release}"
         with temporary.directory() as install:
             subprocess.run(
                 ["mise", "install-into", tool, str(install)],

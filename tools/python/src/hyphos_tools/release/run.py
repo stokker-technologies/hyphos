@@ -20,7 +20,6 @@ import shutil
 import subprocess
 import sys
 import urllib.parse
-from datetime import UTC, datetime
 from pathlib import Path
 
 # Third Party Imports
@@ -31,7 +30,7 @@ from ..package import product
 from ..package.changelog import notes
 from ..process import spawn_flags
 from ..test import archive
-from . import compliance, layout, pins, registry, version
+from . import compliance, layout, pins, registry, signing, supply, text, version
 
 # Type Checking Imports
 
@@ -40,14 +39,6 @@ from . import compliance, layout, pins, registry, version
 # === Constants === #
 
 STABLE = r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)"
-SUMS = "SHA256SUMS"
-INDEX = "release.json"
-# The Firmware Images Ship For This ABI Whatever Host Builds Them.
-FIRMWARE_TRIPLE = "thumbv6m-none-eabi"
-STATE = "published.json"
-# Staged downloads live under <target>/; compliance, release.json, SHA256SUMS and the publication state span targets and live under any/.
-ASSETS = "target/release-assets"
-SHARED = "any"
 # Both Registry Identities Belong To The Protected Native Release Workflow.
 RELEASE_WORKFLOW = "release.yml"
 SCREENSHOTS_BRANCH = "chore/release-screenshots"
@@ -56,8 +47,11 @@ VERBS = [
     "review",
     "show",
     "rehearse",
+    "key",
     "tag",
     "crates",
+    "stage",
+    "sign",
     "publish",
     "python",
     "finalize",
@@ -100,18 +94,15 @@ def native_target(settings: dict) -> str:
     return selected
 
 
-def assets(directory: Path, settings: dict, selected: str, tag: str, profile: str) -> list[dict]:
+def assets(directory: Path, settings: dict, selected: str, version: str, profile: str) -> list[dict]:
     """The Release Downloads Of One Target, From Its Existing Package Of The Profile."""
-    version = tag[1:]
-    wheel = product.wheel(directory / "target/package" / profile / selected / "python", selected, version)
     declared = [
         {key: item[key].format(profile=profile, target=selected, product=settings["product"], version=version) for key in ("name", "path")}
         for item in settings.get("assets", [])
         if item["target"] == selected
     ]
-    declared += product.packaged(directory, profile, selected)
-    declared.append({"name": wheel.name, "path": wheel.relative_to(directory).as_posix()})
-    reserved = {SUMS, STATE, INDEX, "upload.json"}
+    declared += product.packaged(directory, profile, selected, version)
+    reserved = {layout.SUMS, layout.SIGNATURE, *layout.RESERVED}
     for item in declared:
         if item["name"] in reserved or re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9_.-]*", item["name"]) is None:
             raise policy.ToolError(f"invalid release asset name: {item['name']}")
@@ -121,68 +112,63 @@ def assets(directory: Path, settings: dict, selected: str, tag: str, profile: st
     return declared
 
 
-def stage(
-    directory: Path,
-    settings: dict,
-    tag: str,
-    targets: list[str],
-    profile: str | None = None,
-    *,
-    release_notes: str | None = None,
-    channel: str = "stable",
-) -> list[dict]:
-    """Copy Each Target's Release Downloads Into target/release-assets/<target>/; Compliance, release.json And SHA256SUMS Into any/."""
-    profile = policy.profile() if profile is None else profile
+def stage(directory: Path, settings: dict, version: str, targets: list[str], profile: str, *, complete: bool) -> list[dict]:
+    """Copy Each Target's Release Downloads Into target/release-assets/<target>/; Compliance, SHA256SUMS And The Changelog Into any/."""
     root = _root(directory)
-    # Only the staged targets and the shared checksums are replaced; another target's staging stays untouched.
-    for owned in [*targets, SHARED]:
+    # Only the staged targets and the shared files are replaced; another target's staging stays untouched.
+    for owned in [*targets, layout.SHARED]:
         destination = policy.inside(root, owned)
         if destination == root or destination.is_symlink():
             raise policy.ToolError("unsafe release staging target")
         if destination.exists():
             shutil.rmtree(destination)
-    shared = root / SHARED
+    shared = root / layout.SHARED
     shared.mkdir(parents=True)
     files = []
-    with temporary.directory() as inventories:
-        # Notices cover every shipped ABI: each host target's executables and wheels, and the firmware's.
+    with temporary.directory() as evidence:
+        # Notices cover every shipped ABI: each host target's executables and the firmware's.
         triples = [layout.triple(directory, selected) for selected in targets]
-        triples += sorted({FIRMWARE_TRIPLE} - set(triples))
-        compliance.generate(directory, settings["product"], triples, inventories)
+        triples += sorted({layout.FIRMWARE_TRIPLE} - set(triples))
+        compliance.generate(directory, settings["product"], triples, evidence)
+        found = compliance.evidence(directory, settings, version, profile, evidence, complete=complete)
         for selected in targets:
             # Only the native target's executables can run here; other targets arrive verified by their Package jobs.
             if selected == paths.target():
                 product.verify(directory, profile, selected)
             (root / selected).mkdir(parents=True)
-            for asset in assets(directory, settings, selected, tag, profile):
+            for asset in assets(directory, settings, selected, version, profile):
                 # Downloads publish side by side, so a name must be unique across every target.
                 if any(item["name"].casefold() == asset["name"].casefold() for item in files):
                     raise policy.ToolError(f"release download names collide across targets: {asset['name']}")
                 destination = policy.inside(root / selected, asset["name"])
                 shutil.copyfile(policy.inside(directory, asset["path"]), destination)
-                if destination.name.startswith(f"{settings['product']}-cli-"):
-                    compliance.archive(inventories, destination)
-                files.append(_describe(root, destination))
-        bundle = shared / f"{settings['product']}-compliance-{tag[1:]}.zip"
-        compliance.package(inventories, bundle)
-        files.append(_describe(root, bundle))
-    content = notes(directory, tag) if release_notes is None else release_notes
-    manifest = layout.downloads(
-        settings,
-        version=tag[1:],
-        channel=channel,
-        tag=tag if channel == "stable" else channel,
-        published=datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        files=files,
-        sums="".join(f"{item['sha256']}  {item['name']}\n" for item in files),
-    )
-    document = {"notes": content, "pub_date": manifest["pub_date"], "downloads": manifest}
-    policy.write_json(shared / INDEX, document)
-    files.append(_describe(root, shared / INDEX))
-    (shared / SUMS).write_text("".join(f"{item['sha256']}  {item['name']}\n" for item in files), encoding="utf-8")
-    files.append(_describe(root, shared / SUMS))
-    layout.upload_manifest(directory, root, files)
+                compliance.archive(evidence / compliance.LICENSES, destination)
+                files.append(layout.describe(directory, destination))
+        bundle = shared / f"{settings['product']}-compliance-{version}.zip"
+        compliance.package(evidence, bundle)
+        files.append(layout.describe(directory, bundle))
+    (shared / layout.CHANGELOG).write_text(text.changelog(notes(directory, "v" + version), found), encoding="utf-8", newline="\n")
+    (shared / layout.SUMS).write_text("".join(f"{item['sha256']}  {item['name']}\n" for item in files), encoding="utf-8", newline="\n")
+    files.append(layout.describe(directory, shared / layout.SUMS))
+    layout.upload_manifest(directory, version, files)
     return files
+
+
+def release_text(directory: Path, settings: dict, tag: str) -> str:
+    """The Release Text Of The Staged Uploads Under One Tag."""
+    changes = (_root(directory) / layout.SHARED / layout.CHANGELOG).read_text(encoding="utf-8")
+    names = [item["name"] for item in layout.uploads(directory)]
+    return text.body(settings, tag, layout.version(directory), names, changes)
+
+
+def next_version(directory: Path) -> str:
+    """The Version A Nightly's Files Carry: The Next Release's, So They Never Share A Name With A Published One."""
+    current = release_tag(directory)[1:]
+    try:
+        return planned_version(directory, current)
+    except NothingToRelease:
+        major, minor, patch = current.split(".")
+        return f"{major}.{minor}.{int(patch) + 1}"
 
 
 def planned_version(directory: Path, current: str) -> str:
@@ -261,53 +247,62 @@ def show(directory: Path, settings: dict) -> None:
 
 
 def stage_packages(
-    directory: Path, settings: dict, *, profile: str, targets: list[str], release_notes: str | None = None, channel: str = "stable"
+    directory: Path, settings: dict, *, profile: str, targets: list[str], channel: str = "stable", complete: bool = False
 ) -> None:
-    """Stage Every Target's Packages Like A Release And Run The Native Download From Them, Offline."""
-    tag = release_tag(directory)
+    """Stage Every Target's Packages Like A Release And Run The Native Download From Them."""
     version.run(directory, "check")
+    name = next_version(directory) if channel == "nightly" else release_tag(directory)[1:]
     root = _root(directory)
     missing = [selected for selected in targets if not (directory / "target/package" / profile / selected).is_dir()]
     if missing:
         raise policy.ToolError(f"{profile} packages are missing for release targets: {', '.join(missing)}")
-    stage(directory, settings, tag, targets, profile=profile, release_notes=release_notes, channel=channel)
+    stage(directory, settings, name, targets, profile, complete=complete)
     files = layout.uploads(directory, staged=True)
-    _checksums(root / SHARED / SUMS, {item["name"]: item for item in files})
+    _checksums(root / layout.SHARED / layout.SUMS, {item["name"]: item for item in files})
     native = paths.target()
     if native in targets:
         # The staged bytes themselves run, from an isolated directory, exactly as a user's download would.
-        product.verify(directory, profile, native, root / native)
-    print(f"staged {len(files) - 1} download(s) and {SUMS} for {', '.join(targets)} in {root.relative_to(directory)}")
+        product.verify(directory, profile, native, root / native, name)
+    print(f"staged {len(files) - 1} download(s) and {layout.SUMS} for {', '.join(targets)} in {root.relative_to(directory)}")
 
 
-def publish(directory: Path, settings: dict) -> None:
-    """Stage And Publish Exactly The Manifest's Downloads From The Protected Release Tag."""
-    tag = release_tag(directory)
-    sha = _revision(directory)
-    version.run(directory, "check")
-    registry.require_tag(directory, tag)
+def stage_release(directory: Path, settings: dict) -> None:
+    """Stage Every Target From The Protected Release Tag, Ready To Sign And Publish."""
+    registry.require_tag(directory, release_tag(directory))
     pins.check(directory)
     _refuse_overrides(directory)
     targets = list(settings.get("targets", []))
     if not targets:
         raise policy.ToolError("release.targets must declare the required OS/architecture targets")
-    root = _root(directory)
-    stage(directory, settings, tag, targets)
+    stage_packages(directory, settings, profile=policy.profile(), targets=targets, complete=True)
+
+
+def publish(directory: Path, settings: dict) -> None:
+    """Draft The Release With Exactly The Staged Downloads From The Protected Release Tag."""
+    tag = release_tag(directory)
+    sha = _revision(directory)
+    registry.require_tag(directory, tag)
     files = layout.uploads(directory, staged=True)
+    names = {item["name"] for item in files}
+    if layout.version(directory) != tag[1:]:
+        raise policy.ToolError("the staged downloads belong to another version")
+    if signing.public_key(settings) is not None and layout.SIGNATURE not in names:
+        raise policy.ToolError(f"{layout.SUMS} is not signed; run release:publish:sign first")
     state = {"sha": sha, "tag": tag, "name": tag, "files": {}}
-    release = registry.draft(settings, tag, sha, notes(directory, tag, tagged=True))
+    release = registry.draft(settings, tag, sha, release_text(directory, settings, tag))
     state["release_id"] = release["id"]
+    destination = _root(directory) / layout.SHARED / layout.STATE
     for item in files:
         data = _bytes(directory, item)
         state["files"][item["name"]] = {**item, "endpoint": registry.upload(settings, release["id"], item, data)}
-        policy.write_json(root / SHARED / STATE, state)
-    policy.write_json(root / SHARED / STATE, state)
+        policy.write_json(destination, state)
+    policy.write_json(destination, state)
 
 
 def finalize(directory: Path, settings: dict) -> None:
     """Verify Every Manifest Download Before Making The Release Visible."""
     root = _root(directory)
-    state = json.loads((root / SHARED / STATE).read_text(encoding="utf-8"))
+    state = json.loads((root / layout.SHARED / layout.STATE).read_text(encoding="utf-8"))
     if state.get("sha") != _revision(directory) or state.get("tag") != release_tag(directory):
         raise policy.ToolError("the staged publication belongs to another revision or version")
     inventory = {item["name"]: item for item in layout.uploads(directory, staged=True)}
@@ -344,14 +339,15 @@ def verify(directory: Path, settings: dict, *, tag: str | None = None) -> None:
     downloads = {item["name"]: f"releases/assets/{item['id']}" for item in registry.pages(settings, f"releases/{remote['id']}/assets")}
     if set(downloads) != set(inventory):
         raise policy.ToolError("published downloads differ from upload.json")
-    product.wheel_inventory(list(downloads), settings["targets"], release_tag(directory)[1:])
     with temporary.directory() as root:
         for name, item in inventory.items():
             data = registry.verify_download(settings, downloads[name], item)
             policy.inside(root, name).write_bytes(data)
-        _checksums(root / SUMS, inventory)
+        _checksums(root / layout.SUMS, inventory)
+        if tag != "nightly":
+            signing.verify(directory, settings, root)
         native = native_target(settings)
-        product.installed(directory, {**settings, "tag": tag}, root, native)
+        product.installed(directory, {**settings, "tag": tag}, root, native, layout.version(directory))
     policy.write_json(directory / "target/state/release-publication.json", {"sha": sha, "tag": tag, "verified": True})
 
 
@@ -419,7 +415,11 @@ def rehearse(directory: Path, settings: dict, *, target: str | None = None, prof
     targets = list(settings.get("targets", [])) if selected == "all" else [selected]
     with policy.credential_free(settings, profile=profile):
         _refuse_overrides(directory)
-        stage_packages(directory, settings, profile=profile, targets=targets, channel=channel)
+        if channel == "stable":
+            supply.check(directory)
+        stage_packages(directory, settings, profile=profile, targets=targets, channel=channel, complete=hosted and channel == "stable")
+        signing.rehearse(directory, settings)
+        print(release_text(directory, settings, "nightly" if channel == "nightly" else release_tag(directory)))
         registry.rehearse_crates(directory, channel=channel)
         registry.python(directory, dry_run=True)
     print(f"release rehearsal passed using staged {profile}-profile packages on the {channel} channel")
@@ -460,8 +460,11 @@ def run(directory: Path, verb: str, *, target: str | None = None, profile: str |
         "review": review,
         "show": show,
         "rehearse": lambda directory, settings: rehearse(directory, settings, target=target, profile=profile or "release", channel=channel),
+        "key": signing.check,
         "tag": tag,
         "crates": crates,
+        "stage": stage_release,
+        "sign": signing.sign,
         "publish": publish,
         "python": lambda directory, settings: registry.python(directory, dry_run=False),
         "finalize": finalize,
@@ -498,7 +501,7 @@ def _open_review(directory: Path, settings: dict, current: dict | None, branch: 
 
 
 def _checksums(path: Path, inventory: dict) -> None:
-    expected = {name: item["sha256"] for name, item in inventory.items() if name != SUMS}
+    expected = {name: item["sha256"] for name, item in inventory.items() if name not in {layout.SUMS, layout.SIGNATURE}}
     actual = {}
     for line in path.read_text(encoding="utf-8").splitlines():
         digest, separator, name = line.partition("  ")
@@ -575,11 +578,6 @@ def _bytes(root: Path, item: dict) -> bytes:
     return data
 
 
-def _describe(root: Path, path: Path) -> dict:
-    data = path.read_bytes()
-    return {"name": path.name, "path": path.relative_to(root).as_posix(), "sha256": hashlib.sha256(data).hexdigest(), "size": len(data)}
-
-
 def _policy_version(directory: Path, value: str) -> None:
     """Write `[version] value` In The Project Policy, Keeping Every Other Line."""
     path = directory / "tools/project.toml"
@@ -639,7 +637,7 @@ def _revision(directory: Path) -> str:
 
 
 def _root(directory: Path) -> Path:
-    return policy.inside(directory, ASSETS)
+    return policy.inside(directory, layout.ASSETS)
 
 
 def _run(directory: Path, command: list[str], secret: str) -> str:

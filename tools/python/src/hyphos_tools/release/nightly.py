@@ -10,7 +10,6 @@
 # === Imports === #
 
 # Standard Library Imports
-import json
 import os
 import re
 import sys
@@ -61,18 +60,12 @@ def publish(directory: Path) -> None:
         raise policy.ToolError(f"{TAG} checkout must match the source CI commit")
 
     source_run = f"[{identifier}]({url})"
-    previous = registry.document(settings, f"releases/tags/{TAG}")
-    previous_notes = (previous or {}).get("body", "")
-
     with policy.credential_free(settings, profile=PROFILE):
         run._refuse_overrides(directory)
-        content = _notes(directory, settings, sha, source_run, previous_notes)
-        run.stage_packages(
-            directory, settings, profile=PROFILE, targets=list(settings.get("targets", [])), release_notes=content, channel=TAG
-        )
+        run.stage_packages(directory, settings, profile=PROFILE, targets=list(settings.get("targets", [])), channel=TAG)
 
     files = layout.uploads(directory, staged=True)
-    notes = json.loads((directory / run.ASSETS / run.SHARED / run.INDEX).read_text(encoding="utf-8"))["notes"]
+    notes = f"{SUMMARY}\n\n{run.release_text(directory, settings, TAG)}\n{_build(directory, settings, sha, source_run)}"
     _github(directory, settings, files, sha, identifier, notes)
 
 
@@ -95,19 +88,20 @@ def _superseded(release: dict | None, identifier: str, field: str) -> bool:
     return previous is not None and int(previous[1]) > int(identifier)
 
 
-def _notes(directory: Path, settings: dict, sha: str, source_run: str, previous: str) -> str:
+def _build(directory: Path, settings: dict, sha: str, source_run: str) -> str:
+    """Name The Commit, Version And Run Of This Build And How To Use It."""
     repository = settings.get("repository") or os.environ.get("GITHUB_REPOSITORY")
     project = f"https://github.com/{repository}"
     commit = f"{project}/commit/{sha}"
     subject = policy.execute(directory, ["git", "log", "-1", "--format=%s", sha], capture=True).strip().replace("|", "\\|")
     version = policy.policy(directory, "version")["value"]
     lines = [
-        SUMMARY,
+        "## Build",
         "",
         "| | |",
         "|---|---|",
         f"| Commit | [`{sha[:8]}`]({commit}) {subject} |",
-        f"| Version | {version} ({PROFILE} profile) |",
+        f"| Version | {layout.version(directory)}, not yet released; the command still reports {version} |",
     ]
     manifest = directory / "Cargo.toml"
     if manifest.is_file():
@@ -146,24 +140,6 @@ def _notes(directory: Path, settings: dict, sha: str, source_run: str, previous:
     )
     dependency = settings["product"] + ' = { git = "' + project + '", branch = "dev" }'
     lines.extend(["Libraries through Cargo:", "", "```toml", dependency, "```", ""])
-    previous_commit = re.search(r"/commit/([0-9a-f]{40,64})\)", previous)
-    if previous_commit and previous_commit[1] != sha:
-        revision = previous_commit[1]
-        try:
-            present = policy.execute(
-                directory,
-                ["git", "rev-parse", "--verify", "--quiet", revision + "^{commit}"],
-                capture=True,
-            )
-        except policy.ToolError:
-            present = ""
-        if present.strip() == revision:
-            changes = policy.execute(
-                directory,
-                ["git", "log", "--format=- %s", "-20", f"{revision}..{sha}"],
-                capture=True,
-            )
-            lines.extend(["### Changes Since The Previous Build", "", changes.strip(), ""])
     lines.append("The tag and source archives identify this build; use the commit link for its permanent revision.")
     return "\n".join(lines) + "\n"
 

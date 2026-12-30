@@ -35,6 +35,7 @@ tests need a board.
 | `mise run test` | Run every Rust and Python test lane over the two builds above, then name the lanes that failed |
 | `mise run test -- --language rust --layer unit` | Run one language and layer |
 | `mise run package -- --profile dev` | Assemble existing CLI, wheel, and firmware artifacts |
+| `mise run audit` | Refuse known vulnerabilities in `Cargo.lock` that have no accepted exception |
 
 Hidden steps stay runnable by name, such as `mise run check:python:generated --profile dev`
 to verify the built wheel against Python stubs, or `mise run screenshots` to draw
@@ -143,11 +144,15 @@ are out, `Release / Screenshots` draws `docs/screenshots` from the tag and opens
 or refreshes a small review into `dev`; if it fails, `dev` keeps the previous
 pictures. git-cliff
 (`tools/config/cliff.toml`) plans the version; release notes come from
-Conventional Commits at tag time. Downloads follow the Dokime and Harmos layout
-(see [Downloads](../reference/downloads.md)): `hyphos-cli-<version>-<triple>` archives that mise
-installs, the `thumbv6m-none-eabi` firmware ZIP, wheels, the compliance ZIP,
-`release.json` and `SHA256SUMS`. Release verification installs the published
+Conventional Commits at tag time. Give a change that fixes a vulnerability the `security` scope, such as
+`fix(security): …`, and it is listed under Security. Release files, their names and the release text follow the
+layout all Stokker Technologies products share (see [Downloads](../reference/downloads.md)). Release verification installs the published
 CLI through mise. The CLI crate does not publish to crates.io.
+
+Nightly and every release audit the Rust dependencies. If an update can't remove a finding, record it in
+`tools/config/supply-chain-exceptions.toml` with a reason, an owner and an end date. An unaccepted finding turns Nightly red and
+stops the release before anything is tagged. `SHA256SUMS` is signed once `signing_public_key` is declared in `tools/project.toml` and the
+`release` environment holds `STKR_SIGNING_KEY`; `mise run release:key` checks that the two belong together.
 
 Use one pull request into `dev` and squash immediately when provider protections permit it. Ordinary dev pushes run the checks and the Product and Tests builds with their tests, and save the caches reviews restore; reviews also run packaging. Only dev saves caches, and Check / CI / Caches keeps the newest cache of each family. Release reviews run the full release gate and rehearsal on the exact tree that is tagged. Never bypass existing protections. Nightly publication waits for Product, whose Python tests must pass, and for packaging, while the Rust tests and coverage run independently; a started publisher is never cancelled. Nightly runs every four hours or on manual dispatch, one run at a time. It skips a commit that is already published as nightly or that another running or queued Nightly has.
 
