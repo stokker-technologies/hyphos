@@ -48,8 +48,8 @@ provider = "github"
 repository = "stokker-technologies/hyphos"
 targets = ["linux-x86_64", "windows-x86_64"]
 tests = ["unit-rust", "integration-rust", "acceptance-rust", "acceptance-python"]
-
-# Once STKR_SIGNING_KEY is stored in the release environment, its minisign public key goes here as signing_public_key.
+# The minisign Key All Stokker Technologies Products Share; STKR_SIGNING_KEY in the release Environment Is Its Secret Half.
+signing_public_key = "RWRe8Q6mgoOQfRrmgCHjIKyCuz7rWG8PdnPiffl/XED88VzbGDWEo1f0"
 
 [[release.assets]]
 name = "{product}-firmware-{version}-thumbv6m-none-eabi.zip"

@@ -151,8 +151,9 @@ CLI through mise. The CLI crate does not publish to crates.io.
 
 Nightly and every release audit the Rust dependencies. If an update can't remove a finding, record it in
 `tools/config/supply-chain-exceptions.toml` with a reason, an owner and an end date. An unaccepted finding turns Nightly red and
-stops the release before anything is tagged. `SHA256SUMS` is signed once `signing_public_key` is declared in `tools/project.toml` and the
-`release` environment holds `STKR_SIGNING_KEY`; `mise run release:key` checks that the two belong together.
+stops the release before anything is tagged. Stable releases sign `SHA256SUMS` with `STKR_SIGNING_KEY` from the
+`release` environment. `mise run release:key` checks that it belongs to `signing_public_key` in `tools/project.toml`, each time the
+release review is refreshed and again before a tag.
 
 Use one pull request into `dev` and squash immediately when provider protections permit it. Ordinary dev pushes run the checks and the Product and Tests builds with their tests, and save the caches reviews restore; reviews also run packaging. Only dev saves caches, and Check / CI / Caches keeps the newest cache of each family. Release reviews run the full release gate and rehearsal on the exact tree that is tagged. Never bypass existing protections. Nightly publication waits for Product, whose Python tests must pass, and for packaging, while the Rust tests and coverage run independently; a started publisher is never cancelled. Nightly runs every four hours or on manual dispatch, one run at a time. It skips a commit that is already published as nightly or that another running or queued Nightly has.
 

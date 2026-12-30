@@ -57,7 +57,7 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 120
     env:
-      MISE_ENABLE_TOOLS: python,rust,uv,git-cliff
+      MISE_ENABLE_TOOLS: python,rust,uv,git-cliff,minisign
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
@@ -67,6 +67,10 @@ jobs:
       uses: ./.github/actions/setup
       with:
         caches: true
+    # Publishes Nothing: a Key That Doesn't Match Shows on dev, Long Before a Release Needs It.
+    - run: mise run release:key
+      env:
+        STKR_SIGNING_KEY: ${{ secrets.STKR_SIGNING_KEY }}
     - run: mise run release:prepare -- --review
       env:
         RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
