@@ -7,8 +7,8 @@
       "width": 2168,
       "height": 440
     },
-    "revision": "abcaa25cc4db3ff9ca93abec627e3ce01db7faf6",
-    "captured_at": "2026-12-27T14:17:51Z"
+    "revision": "fca5e54673d2c778470153f864b63a265b37bb3c",
+    "captured_at": "2027-01-01T11:24:04Z"
   },
   {
     "scene": "command-describe",
@@ -18,8 +18,8 @@
       "width": 2168,
       "height": 240
     },
-    "revision": "abcaa25cc4db3ff9ca93abec627e3ce01db7faf6",
-    "captured_at": "2026-12-27T14:17:51Z"
+    "revision": "fca5e54673d2c778470153f864b63a265b37bb3c",
+    "captured_at": "2027-01-01T11:24:04Z"
   },
   {
     "scene": "command-diagnostics",
@@ -29,8 +29,8 @@
       "width": 2168,
       "height": 240
     },
-    "revision": "abcaa25cc4db3ff9ca93abec627e3ce01db7faf6",
-    "captured_at": "2026-12-27T14:17:51Z"
+    "revision": "fca5e54673d2c778470153f864b63a265b37bb3c",
+    "captured_at": "2027-01-01T11:24:04Z"
   },
   {
     "scene": "command-events",
@@ -40,8 +40,8 @@
       "width": 2168,
       "height": 1000
     },
-    "revision": "abcaa25cc4db3ff9ca93abec627e3ce01db7faf6",
-    "captured_at": "2026-12-27T14:17:51Z"
+    "revision": "fca5e54673d2c778470153f864b63a265b37bb3c",
+    "captured_at": "2027-01-01T11:24:04Z"
   },
   {
     "scene": "command-gpio",
@@ -51,8 +51,8 @@
       "width": 2168,
       "height": 280
     },
-    "revision": "abcaa25cc4db3ff9ca93abec627e3ce01db7faf6",
-    "captured_at": "2026-12-27T14:17:51Z"
+    "revision": "fca5e54673d2c778470153f864b63a265b37bb3c",
+    "captured_at": "2027-01-01T11:24:04Z"
   },
   {
     "scene": "command-help",
@@ -62,8 +62,8 @@
       "width": 2168,
       "height": 1320
     },
-    "revision": "abcaa25cc4db3ff9ca93abec627e3ce01db7faf6",
-    "captured_at": "2026-12-27T14:17:51Z"
+    "revision": "fca5e54673d2c778470153f864b63a265b37bb3c",
+    "captured_at": "2027-01-01T11:24:04Z"
   },
   {
     "scene": "command-nodes",
@@ -73,8 +73,8 @@
       "width": 2168,
       "height": 440
     },
-    "revision": "abcaa25cc4db3ff9ca93abec627e3ce01db7faf6",
-    "captured_at": "2026-12-27T14:17:51Z"
+    "revision": "fca5e54673d2c778470153f864b63a265b37bb3c",
+    "captured_at": "2027-01-01T11:24:04Z"
   },
   {
     "scene": "command-status",
@@ -84,8 +84,8 @@
       "width": 2168,
       "height": 320
     },
-    "revision": "abcaa25cc4db3ff9ca93abec627e3ce01db7faf6",
-    "captured_at": "2026-12-27T14:17:51Z"
+    "revision": "fca5e54673d2c778470153f864b63a265b37bb3c",
+    "captured_at": "2027-01-01T11:24:04Z"
   },
   {
     "scene": "gateway",
@@ -95,8 +95,8 @@
       "width": 1280,
       "height": 960
     },
-    "revision": "abcaa25cc4db3ff9ca93abec627e3ce01db7faf6",
-    "captured_at": "2026-12-27T14:17:51Z"
+    "revision": "fca5e54673d2c778470153f864b63a265b37bb3c",
+    "captured_at": "2027-01-01T11:24:04Z"
   },
   {
     "scene": "gateway-failed",
@@ -106,8 +106,8 @@
       "width": 1280,
       "height": 960
     },
-    "revision": "abcaa25cc4db3ff9ca93abec627e3ce01db7faf6",
-    "captured_at": "2026-12-27T14:17:51Z"
+    "revision": "fca5e54673d2c778470153f864b63a265b37bb3c",
+    "captured_at": "2027-01-01T11:24:04Z"
   },
   {
     "scene": "gateway-idle",
@@ -117,8 +117,8 @@
       "width": 1280,
       "height": 960
     },
-    "revision": "abcaa25cc4db3ff9ca93abec627e3ce01db7faf6",
-    "captured_at": "2026-12-27T14:17:51Z"
+    "revision": "fca5e54673d2c778470153f864b63a265b37bb3c",
+    "captured_at": "2027-01-01T11:24:04Z"
   },
   {
     "scene": "gateway-nearby",
@@ -128,8 +128,8 @@
       "width": 1280,
       "height": 960
     },
-    "revision": "abcaa25cc4db3ff9ca93abec627e3ce01db7faf6",
-    "captured_at": "2026-12-27T14:17:51Z"
+    "revision": "fca5e54673d2c778470153f864b63a265b37bb3c",
+    "captured_at": "2027-01-01T11:24:04Z"
   },
   {
     "scene": "gateway-pending",
@@ -139,8 +139,8 @@
       "width": 1280,
       "height": 960
     },
-    "revision": "abcaa25cc4db3ff9ca93abec627e3ce01db7faf6",
-    "captured_at": "2026-12-27T14:17:51Z"
+    "revision": "fca5e54673d2c778470153f864b63a265b37bb3c",
+    "captured_at": "2027-01-01T11:24:04Z"
   },
   {
     "scene": "sidecar",
@@ -150,8 +150,8 @@
       "width": 1024,
       "height": 512
     },
-    "revision": "abcaa25cc4db3ff9ca93abec627e3ce01db7faf6",
-    "captured_at": "2026-12-27T14:17:51Z"
+    "revision": "fca5e54673d2c778470153f864b63a265b37bb3c",
+    "captured_at": "2027-01-01T11:24:04Z"
   },
   {
     "scene": "sidecar-failed",
@@ -161,8 +161,8 @@
       "width": 1024,
       "height": 512
     },
-    "revision": "abcaa25cc4db3ff9ca93abec627e3ce01db7faf6",
-    "captured_at": "2026-12-27T14:17:51Z"
+    "revision": "fca5e54673d2c778470153f864b63a265b37bb3c",
+    "captured_at": "2027-01-01T11:24:04Z"
   },
   {
     "scene": "sidecar-nearby",
@@ -172,7 +172,7 @@
       "width": 1024,
       "height": 512
     },
-    "revision": "abcaa25cc4db3ff9ca93abec627e3ce01db7faf6",
-    "captured_at": "2026-12-27T14:17:51Z"
+    "revision": "fca5e54673d2c778470153f864b63a265b37bb3c",
+    "captured_at": "2027-01-01T11:24:04Z"
   }
 ]
